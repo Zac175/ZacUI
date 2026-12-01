@@ -227,6 +227,13 @@ function PV.Fill(f, d)
     local r, g, b
     if online then r, g, b = ns.HealthColorFor(cfg, d.isPlayer, d.class, d.reaction)
     else r, g, b = 0.45, 0.45, 0.45 end
+    -- (a sample has no unit: its facts for a text format that names one, Elements.lua)
+    local facts = f._sampleFacts
+    if not facts then facts = {} f._sampleFacts = facts end
+    facts.name, facts.level = d.name or "", tostring(d.level or 60)
+    facts.class = (d.class and LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[d.class]) or ""
+    facts.race, facts.group = d.race or "", tostring(d.group or 1)
+    facts.power, facts.powermax = d.pp or 0, d.maxPp or 100
     ns.PaintHealth(f, d.hp, d.maxHp, d.guid, online, d.status, r, g, b)
     -- the frame's opacity is the sample's to set: offline dims, out of range fades
     local alpha = 1

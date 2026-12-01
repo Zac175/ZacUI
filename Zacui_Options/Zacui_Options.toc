@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Options|r
 ## Notes: ZacUI's settings window and its pages. Loads by itself the first time you open the settings (/zui).
 ## Author: Zac
-## Version: 3.0.21
+## Version: 3.0.22
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -33,6 +33,7 @@ Core\Config_Preview.lua
 Core\Config_Window.lua
 Core\Config_PagesMain.lua
 Core\Config_PagesStyle.lua
+Core\Config_PagesSnippets.lua
 Core\Config_PagesMotion.lua
 Core\Config_PagesMinimap.lua
 Core\Config_PagesFlavor.lua
@@ -75,6 +76,7 @@ Meter\Meter_PreviewDrag.lua
 # ---------- Zacui_Nameplates ----------
 Nameplates\Config_PagesNameplates.lua
 Nameplates\Config_PagesNPScripts.lua
+Nameplates\Config_PagesNPLists.lua
 Nameplates\NP_PreviewDrag.lua
 
 # ---------- Zacui_QoL ----------
@@ -85,6 +87,8 @@ SBT\Config_PagesSCT.lua
 
 # ---------- Zacui_UnitFrames ----------
 UnitFrames\Options.lua
+UnitFrames\Options_Effects.lua
+UnitFrames\Options_Tags.lua
 UnitFrames\PreviewDrag.lua
 
 # ---------- Zacui_Windows ----------

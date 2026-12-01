@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Nameplates|r
 ## Notes: ZacUI nameplates, plate scripts, soft targeting and the crosshair. Replaces Plater.
 ## Author: Zac
-## Version: 3.0.21
+## Version: 3.0.22
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -29,11 +29,16 @@ Features\NP_Auras.lua
 Features\NP_Extras.lua
 Features\NP_Threat.lua
 Core\NP_Scripts.lua
+Core\NP_Effects.lua
+# What you decided about one creature or one spell (name, size, hidden; cast name, sound), and both lists as text
+Core\NP_Lists.lua
 Features\NP_SoftTarget.lua
 Features\NP_Debuffs.lua
 Core\NP_Preview.lua
 Crosshair\Crosshair_Core.lua
 Crosshair\NP_Crosshair.lua
+# the crosshair handed to and from the standalone Zac's Crosshair
+Crosshair\NP_CrosshairHandoff.lua
 
 # This part's settings pages load on demand with ZacUI's settings window:
 # the Zacui_Options addon, Nameplates folder (2026-11-13).

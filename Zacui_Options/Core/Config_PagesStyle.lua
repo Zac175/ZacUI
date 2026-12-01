@@ -92,6 +92,10 @@ local function UpdateFontPreview(canvas, P)
     UI.PaintBox(st.bar)
 end
 
+-- what is typed on the "Your files" tab and what it last said, kept while
+-- the page redraws itself
+local filesForm, filesNote = { kind = "font" }, nil
+
 -- ============================================================
 -- FONT
 -- ============================================================
@@ -295,10 +299,85 @@ RegisterPage("Font", function(L)
         end
     end
 
+    -- ------------------------------------------------------------
+    -- YOUR FILES (Core_CustomMedia): a file named once is in every picker
+    -- ------------------------------------------------------------
+    local function Tab_files()
+        local CM = ns.CustomMedia
+        if not CM then
+            L:Notice("warn", "This part is new: close the game completely and start it again to load it.")
+            return
+        end
+        L:Card("Your own files")
+        L:Desc("A font, a bar texture, a sound, a border or a background of your own. Name it once here and "
+            .. "it is listed in every font, texture and sound picker in ZacUI, and in other addons that use "
+            .. "the shared media list.")
+        L:Desc("The game only opens files inside its Interface\\AddOns folder, and only sees a new file "
+            .. "after it has been closed and started again. Put the file in a folder of your own there "
+            .. "(not inside ZacUI's folders: an update replaces those), then type where it is. The whole "
+            .. "path from Windows works, and so does just MyFolder\\file.ttf.")
+        local list = CM.List()
+        local rowW = math.min(520, L:Room())
+        for i, e in ipairs(list) do
+            local row = UI.Holder(L.current)
+            row:SetSize(rowW, 18)
+            local del = UI.Button(row, "x", { width = 16, height = 14, size = F.SMALL,
+                tooltip = "Takes it off your list. Pickers stop listing it after the next /reload.",
+                onClick = function()
+                    CM.Remove(i)
+                    filesNote = "Removed. Pickers stop listing it after the next /reload."
+                    RefreshConfig()
+                end })
+            del:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -2)
+            local text = UI.Font(row, F.SMALL, { cat = "text", key = "white", justify = "LEFT",
+                text = (CM.KIND_NAME[e.kind] or "?") .. ":  " .. tostring(e.name) .. "   |cff888888" .. tostring(e.path) .. "|r" })
+            text:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -3)
+            text:SetPoint("RIGHT", del, "LEFT", -6, 0)
+            text:SetWordWrap(false)
+            L:Row(row, 20)
+        end
+        if #list == 0 then L:Desc("Nothing added yet.") end
+        L:EndCard()
+
+        L:Card("Add a file")
+        local kind = UI.Dropdown(L.current, { width = 180,
+            items = function()
+                local items = {}
+                for _, k in ipairs(CM.KINDS) do items[#items + 1] = { text = CM.KIND_NAME[k], value = k } end
+                return items
+            end,
+            selected = function() return CM.KIND_NAME[filesForm.kind] or CM.KIND_NAME.font end,
+            onSelect = function(v) filesForm.kind = v end })
+        L:Row(kind, M.DROPDOWN_H + 6)
+        local nameBox = UI.EditBox(L.current, { width = 240, hint = "The name pickers will show" })
+        nameBox:SetText(filesForm.name or "")
+        L:Row(nameBox, M.BUTTON_H + 6)
+        local pathBox = UI.EditBox(L.current, { width = math.min(440, L:Room()), hint = "MyMedia\\MyFont.ttf" })
+        pathBox:SetText(filesForm.path or "")
+        L:Row(pathBox, M.BUTTON_H + 6)
+        local add = UI.Button(L.current, "Add", { width = 90,
+            onClick = function()
+                filesForm.name, filesForm.path = nameBox:GetText(), pathBox:GetText()
+                local e, why = CM.Add(filesForm.kind or "font", filesForm.name, filesForm.path)
+                if e then
+                    filesForm.name, filesForm.path = "", ""
+                    filesNote = "Added " .. e.name .. " (" .. e.path .. "). It is in the pickers now. If it shows "
+                        .. "as blank or silent, the game has not seen the file yet: close the game and start it again."
+                else
+                    filesNote = why
+                end
+                RefreshConfig()
+            end })
+        L:Row(add, M.BUTTON_H + 6)
+        if filesNote and filesNote ~= "" then L:Desc(filesNote) end
+        L:EndCard()
+    end
+
     L:Tabs({
         { id = "font", label = "Font", build = Tab_font },
         { id = "texture", label = "Bar texture", build = Tab_texture },
         { id = "where", label = "Where it goes", build = Tab_where },
+        { id = "files", label = "Your files", build = Tab_files },
     })
 end)
 

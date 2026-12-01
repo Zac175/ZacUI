@@ -836,6 +836,11 @@ local function TabGeneral(L, cfg)
     end, 20)
     L:EndCard()
 
+    -- a rule per piece for when it shows (cfg.visibility; nothing saved = as it always was)
+    if HUD.VisibilityCard and WH.Display and WH.Display.VIS_PIECES then
+        HUD.VisibilityCard(L, cfg, "warrior", WH.Display.VIS_PIECES, WH.Display.VisFrames)
+    end
+
     -- Spec defaults: which icons start on follows the spec
     L:Card("Spec defaults")
     L:Desc("Which icons start on follows your spec: its own cooldowns, buffs and target debuffs, "

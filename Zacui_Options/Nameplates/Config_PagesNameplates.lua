@@ -1351,121 +1351,8 @@ RegisterPage("Nameplates", function(L)
         BindSlider(L, d.auras, "spacing", "Space between icons", { min = 0, max = 10, format = PX })
         L:EndCard()
 
-        -- ============================================================
-        L:Card("NPC colours")
-        L:Desc("Force a bar colour for specific creatures. Names fill in as you "
-            .. "see each creature; entries without names have never been seen on "
-            .. "this client.")
-        local function NpcRow(id, label)
-            local row = UI.Holder(L.current)
-            row:SetSize(340, 16)
-            local sw = UI.ColorPicker(row, { label = label,
-                get = function() return d.npcColors[id] or { 1, 1, 1 } end,
-                set = ColorSet(d.npcColors, id) })
-            sw:SetPoint("LEFT")
-            local del = UI.Button(row, "x", { width = 16, height = 14,
-                size = F.SMALL,
-                onClick = function()
-                    d.npcColors[id] = nil
-                    NPRefresh()
-                    RefreshConfig()
-                end })
-            del:SetPoint("RIGHT")
-            L:Row(row, 19)
-        end
-        local named, unnamed = {}, 0
-        for id in pairs(d.npcColors) do
-            if d.npcNames[id] then
-                named[#named + 1] = id
-            else
-                unnamed = unnamed + 1
-            end
-        end
-        table.sort(named, function(a, b)
-            return (d.npcNames[a] or "") < (d.npcNames[b] or "")
-        end)
-        for _, id in ipairs(named) do
-            NpcRow(id, ("%s  |cff888888(%d)|r"):format(d.npcNames[id], id))
-        end
-        if unnamed > 0 then
-            L:Desc(("...plus %d not seen on this realm yet."):format(unnamed))
-        end
-        local addRow = L.current
-        local addTarget = UI.Button(addRow, "Add current target", { width = 130,
-            tooltip = "Adds whatever you are targeting, coloured white - then "
-                .. "click its swatch to pick the colour.",
-            onClick = function()
-                local id = NP.NpcIdFromUnit and NP.NpcIdFromUnit("target")
-                if not id then
-                    Print("target something first (a creature, not a player).")
-                    return
-                end
-                d.npcColors[id] = d.npcColors[id] or { 1, 1, 1 }
-                d.npcNames[id] = ns.Nameplates.SafeName("target")
-                NPRefresh()
-                RefreshConfig()
-            end })
-        local purge = UI.Button(addRow, "Drop unseen entries", { width = 140,
-            tooltip = "Removes every entry whose creature has never been "
-                .. "seen on this client.",
-            onClick = function()
-                local dropped = 0
-                for id in pairs(d.npcColors) do
-                    if not d.npcNames[id] then
-                        d.npcColors[id] = nil
-                        dropped = dropped + 1
-                    end
-                end
-                Print(dropped .. " unused npc colours removed.")
-                NPRefresh()
-                RefreshConfig()
-            end })
-        L:Flow({ addTarget, purge }, 8, 4)
-        L:EndCard()
-
-        -- ============================================================
-        L:Card("Cast alerts")
-        L:Desc("Force a cast bar colour for specific spells.")
-        local alertIds = {}
-        for id in pairs(d.castAlerts) do alertIds[#alertIds + 1] = id end
-        table.sort(alertIds)
-        for _, id in ipairs(alertIds) do
-            local row = UI.Holder(L.current)
-            row:SetSize(340, 16)
-            local spellName = GetSpellInfo and GetSpellInfo(id)
-            local sw = UI.ColorPicker(row, {
-                label = ("%s  |cff888888(%d)|r"):format(spellName or "?", id),
-                get = function() return d.castAlerts[id] or { 1, 0.1, 0.1 } end,
-                set = ColorSet(d.castAlerts, id) })
-            sw:SetPoint("LEFT")
-            local del = UI.Button(row, "x", { width = 16, height = 14,
-                size = F.SMALL,
-                onClick = function()
-                    d.castAlerts[id] = nil
-                    NPRefresh()
-                    RefreshConfig()
-                end })
-            del:SetPoint("RIGHT")
-            L:Row(row, 19)
-        end
-        local castAdd = UI.Holder(L.current)
-        castAdd:SetSize(320, M.BUTTON_H)
-        local eb = UI.EditBox(castAdd, { width = 110, hint = "spell ID" })
-        eb:SetPoint("LEFT")
-        local addBtn = UI.Button(castAdd, "Add", { width = 60,
-            onClick = function()
-                local id = tonumber(eb.GetText and eb:GetText() or "")
-                if not id or not (GetSpellInfo and GetSpellInfo(id)) then
-                    Print("that is not a spell id this client knows.")
-                    return
-                end
-                d.castAlerts[id] = d.castAlerts[id] or { 1, 0.1, 0.1 }
-                NPRefresh()
-                RefreshConfig()
-            end })
-        addBtn:SetPoint("LEFT", eb, "RIGHT", 8, 0)
-        L:Row(castAdd, M.BUTTON_H + 4)
-        L:EndCard()
+        -- (the "NPC colours" and "Cast alerts" lists that stood here are on the
+        -- NPCs & casts tab now, with more per entry: Config_PagesNPLists.lua)
     end
 
     -- ============================================================
@@ -1883,6 +1770,12 @@ RegisterPage("Nameplates", function(L)
         { id = "pos", label = "Position", build = Tab_pos },
         { id = "adv", label = "Advanced", build = Tab_adv },
         { id = "soft", label = "Soft target & crosshair", build = Tab_soft },
+        -- one creature / one spell at a time (Config_PagesNPLists.lua, loaded after this file)
+        { id = "lists", label = "NPCs & casts", build = function(TL)
+            local build = ns.Nameplates and ns.Nameplates.ListsTab
+            if build then return build(TL) end
+            TL:Notice("warn", "This part is new: close the game completely and start it again to load it.")
+        end },
         -- the plate scripts page, as a tab here rather than a row of its own
         { id = "scripts", label = "Scripts", build = function(TL)
             local page = ns.ConfigPages and ns.ConfigPages["PlateScripts"]

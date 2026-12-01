@@ -269,6 +269,8 @@ local function PaintCast(cb, notInterruptible)
     local d = DB()
     -- a cast-alert entry for this spell outranks the normal palette
     local alert = cb.spellID and d.castAlerts[cb.spellID]
+    -- (a spell the cast list keeps by its name, every rank: NP_Lists)
+    if not alert and cb.spellName and NP.Lists then alert = NP.Lists.CastColorByName(d, cb.spellName) end
     local c = alert
         or (notInterruptible and d.castbar.uninterruptible)
         or (cb.channeling and d.castbar.channel)
@@ -288,7 +290,7 @@ function NP.StopCast(f)
     local cb = f.cast
     local wasCasting = cb:IsShown()
     if cb._zMotion and ns.Motion then ns.Motion.Stop(cb) end
-    cb.startMS, cb.endMS, cb.channeling, cb.spellID = nil, nil, nil, nil
+    cb.startMS, cb.endMS, cb.channeling, cb.spellID, cb.spellName = nil, nil, nil, nil, nil
     cb._scriptKey = nil
     cb:Hide()
     if wasCasting and NP.Scripts then NP.Scripts.CastStop(f) end
@@ -362,6 +364,8 @@ function NP.CheckCast(f)
     if cb._scriptKey ~= key then
         cb._scriptKey = key
         if NP.Scripts then NP.Scripts.CastStart(f, spellID, name) end
+        -- (the cast list's sound for this spell: NP_Lists)
+        if NP.Lists and d.castMore then NP.Lists.CastStarted(spellID, name) end
     end
 end
 
@@ -379,7 +383,7 @@ function NP.FillHiddenCast(f, name, texture, channeling)
     if not (ns.CastDuration and ns.ShowCastTimer) then return false end
     local dur = ns.CastDuration(f.unit, channeling)
     if not dur or not ns.ShowCastTimer(cb, dur, channeling) then return false end
-    cb.startMS, cb.endMS, cb.channeling, cb.spellID = nil, nil, channeling, nil
+    cb.startMS, cb.endMS, cb.channeling, cb.spellID, cb.spellName = nil, nil, channeling, nil, nil
     cb._scriptKey = nil
     cb._zTimer = true
     pcall(cb.spell.SetText, cb.spell, name)
@@ -404,13 +408,19 @@ function NP.FillCast(f, name, texture, startMS, endMS, notInterruptible, spellID
     local cb = f.cast
     local d = DB()
     local text = name
+    -- (the name the cast list gives this spell's bar: NP_Lists)
+    if d.castMore and NP.Lists then
+        local more = NP.Lists.CastMore(spellID, name)
+        if more and more.name then text = more.name end
+    end
     if tn and d.extras.castTargetName then
-        text = ("%s |c%s[%s]|r"):format(name, color or "ffffffff", tn)
+        text = ("%s |c%s[%s]|r"):format(text, color or "ffffffff", tn)
     end
     -- (after a hidden cast on WoW Forever: back to the 0-1 fill)
     if cb._zTimer then cb._zTimer = nil cb:SetMinMaxValues(0, 1) end
     cb.startMS, cb.endMS, cb.channeling = startMS, endMS, channeling
     cb.spellID = spellID
+    cb.spellName = name
     cb.spell:SetText(text)
     cb.icon:SetTexture(texture)
     PaintCast(cb, notInterruptible)

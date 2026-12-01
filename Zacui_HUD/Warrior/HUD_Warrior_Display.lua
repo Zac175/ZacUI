@@ -35,6 +35,8 @@ function D:SetPreview(on)
     D.preview = on and true or false
     if D.InvalidateLayout then D:InvalidateLayout() end
     if WH.Wake then WH.Wake() end
+    -- (the pieces' visibility rules stand aside while everything is shown)
+    if HUD.VisibilityRefreshAll then HUD.VisibilityRefreshAll() end
 end
 -- Edit Mode shows the HUD itself while its boxes are placed
 if HUD.EditPreview then
@@ -92,6 +94,14 @@ D.Colors = WCol
 -- holder; the holder is what ZacUI's mover registry positions, so a
 -- scaled anchor still reports plain UIParent offsets when dragged.
 local anchors, holders = {}, {}
+-- the pieces a visibility rule can be given (the rule is saved under the anchor's key)
+D.VIS_PIECES = {
+    { text = "Cooldown grid", value = "Main" }, { text = "Active buffs", value = "AuraRow" },
+    { text = "Target debuffs", value = "DebuffRow" }, { text = "Stance icon", value = "Stance" },
+    { text = "Execute helper", value = "Execute" }, { text = "Rage bar", value = "RageBar" },
+    { text = "Swing timers", value = "Swing" },
+}
+D.VisFrames = anchors
 
 local function MakeAnchor(key, w, h)
     local holder = CreateFrame("Frame", "ZacUIHUD_Warrior_" .. key .. "_Holder", UIParent)
@@ -229,6 +239,13 @@ local function RegisterMovers()
     HUD.RegisterMover("whSwing", "Warrior HUD Swing Timers", holders.Swing, cfg.resources.swing,
         Sc(function(c) return c.resources and c.resources.swing end, "Swing"))
     HUD.RegisterMover("whDebuffRow", "Warrior HUD Target Debuffs", holders.DebuffRow, cfg.debuffRow, Sc(function(c) return c.debuffRow end, "DebuffRow"))
+
+    -- when each piece shows (General > "When each piece shows"; nothing saved = never touched)
+    if HUD.VisibilityRegister then
+        for _, piece in ipairs(D.VIS_PIECES) do
+            HUD.VisibilityRegister(anchors[piece.value], WH.Store, piece.value, function() return D.preview end)
+        end
+    end
 
     -- Whole-HUD mover: dragging the handle shifts every member anchor by
     -- the same delta (HUD_Shared carries the delta to the members).

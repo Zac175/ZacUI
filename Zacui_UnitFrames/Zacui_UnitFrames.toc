@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Unit frames|r
 ## Notes: ZacUI's unit frames: player, target, pet, party and raid frames with incoming heals. The addon that used to be ZacUF.
 ## Author: Zac
-## Version: 3.0.21
+## Version: 3.0.22
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Unit Frames
 ## Dependencies: Zacui
@@ -55,6 +55,9 @@ Elements\Portrait.lua
 # style, WoW Forever); after Portrait.lua, whose StyleElements it wraps
 Core\Kit.lua
 Elements\Glows.lua
+Elements\Effects.lua
+# Your own text pieces for the name and health text formats (Lua): [mine]
+Elements\Tags.lua
 Frames\Units.lua
 Frames\Groups.lua
 # Classic WoW UI: the raid is the old raid frames (built from the

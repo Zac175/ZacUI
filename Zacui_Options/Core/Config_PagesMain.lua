@@ -1039,6 +1039,17 @@ RegisterPage("Buffs", function(L)
         Kit.Check(L, "Show stack counts", BuffCfg, "showCount",
             "The number on an aura that stacks.", { defaultOn = true })
         L:EndCard()
+        -- when the rows show (auraStyle.visibility; nothing saved = always, as before)
+        if BL.VisibilityChanged then
+            L:Card("When the buffs show")
+            local vg, vs = ns.CustomAccess(BuffCfg, "visibility", nil, BL.VisibilityChanged)
+            L:Add(UI.VisibilityPicker(L.current, { width = UI.CardInnerWidth(L), get = vg, set = vs,
+                shows = { "always", "combat", "nocombat", "group", "raid", "instance", "target", "resting", "never" },
+                fields = { show = true, alpha = true, combatAlpha = true, fadeIn = true, fadeOut = true } }), 6)
+            L:Desc("For the buff, debuff and weapon enchant rows together. They only fade: a buff that is faded out "
+                .. "can still be clicked where it is.")
+            L:EndCard()
+        end
         -- which of them show: the aura filter (off until it is changed)
         local AF = ns.AuraFilter
         if AF and AF.PanelFor and AF.Def("player_buffs") then

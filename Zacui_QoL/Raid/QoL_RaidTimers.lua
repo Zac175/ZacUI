@@ -4,8 +4,10 @@
 --
 -- Sources: DBM and BigWigs pull / break messages, the raid packs' break
 -- call, and Blizzard's own /countdown. ZacUI's own /pull and /break
--- (Zacui_RaidTools) send all of those at once. Each running timer is saved by its end in server time, so
--- after a reload or a relog the bar comes back with the right time left.
+-- (Zacui_RaidTools) send all of those at once. Each running timer is saved
+-- by its end in server time, for this character (ZacUICharDB.timers, see
+-- Running below), so after a reload or a relog the bar comes back with
+-- the right time left.
 -- A TIMER THAT STARTED WITHOUT YOU (2026-11-22, Zac: "break pull timers
 -- etc. dont show if i join the group late or im logged out when its
 -- started needs to work from ingame timer dbm bigwigs etc."). Logging in,
@@ -47,20 +49,32 @@ local KINDS = { "brk", "pull" }        -- top to bottom
 local LABEL = { brk = "Break", pull = "Pull" }
 
 -- WHAT WAS ASKED AND WHAT CAME BACK (2026-11-22, Zac: "the pull timer
--- stuff still not working"). The last sixty things this file asked, was
--- told or refused, each with the second it happened: `/zui timers` prints
--- them, so what the game and the other clients really did can be read
--- instead of guessed. Written only on those rare moments (never per DBM
--- message), kept for the session.
-local trace, TRACE_MAX = {}, 60
+-- stuff still not working"). What this file asked, was told, refused or
+-- put on a bar, each with the time it happened: `/zui timers` prints the
+-- last sixty, so what the game and the other clients really did can be
+-- read instead of guessed. Written only on those rare moments (never per
+-- DBM message).
+-- KEPT THROUGH A RELOAD AND A RELOG (2026-11-29, "the pull and break timer
+-- stuff still doesnt work"): the cases that fail are the ones with a relog
+-- in them, and a list kept for the session was empty right when it was
+-- wanted. The last LOG_MAX lines are saved in ZacUIDB.timerLog, a key of
+-- its own outside the settings, so no profile or export carries it.
+local LOG_MAX, REPORT_MAX = 150, 60
+local function Log()
+    if type(ZacUIDB) ~= "table" then return nil end
+    if type(ZacUIDB.timerLog) ~= "table" then ZacUIDB.timerLog = {} end
+    return ZacUIDB.timerLog
+end
 local function Trace(fmt, ...)
     local ok, line = pcall(string.format, fmt, ...)
     if not ok then line = tostring(fmt) end
-    trace[#trace + 1] = string.format("%.1f  %s", GetTime(), line)
-    if #trace > TRACE_MAX then table.remove(trace, 1) end
+    local log = Log()
+    if not log then return end
+    log[#log + 1] = string.format("%s %s  %s", date("%m-%d %H:%M:%S"), tostring(UnitName("player")), line)
+    while #log > LOG_MAX do table.remove(log, 1) end
 end
 RT.Trace = Trace
-function RT.TraceLines() return trace end
+function RT.TraceLines() return Log() or {} end
 local function Vis(msg) return (tostring(msg):gsub("\t", "<tab>")) end
 
 local COLOUR = { brk = "blue", pull = "red" }
@@ -104,12 +118,47 @@ local function DB()
     -- Blizzard's own countdown (the ornate bar /countdown shows and the
     -- big numbers at its end) is hidden while ours runs - one pull timer
     if d.hideBlizz == nil then d.hideBlizz = true end
-    d.active = d.active or {}          -- [kind] = { endAt = server time, dur, sender }
     if ns.FillDefaults then ns.FillDefaults(d, RT.DEFAULTS)
     else for k, v in pairs(RT.DEFAULTS) do if d[k] == nil then d[k] = v end end end
     return d
 end
 RT.DB = DB
+
+-- THE RUNNING TIMERS ARE THIS CHARACTER'S, NOT A SETTING (2026-11-30, Zac:
+-- "every time im logged out or join the raid late and there is a timer
+-- going i dont see it ... if im logged in i see the timer"). They were
+-- kept in the settings above (raidTimers.active), and settings travel: a
+-- profile is a copy of them, and whatever puts a profile on a character at
+-- load (ZacUI's own profiles, a layout addon that keeps several characters
+-- alike) put another character's old timers over this one's. The break
+-- saved at logout was gone at the next login, and a finished one came
+-- back in its place. Now: ZacUICharDB.timers, saved for this character
+-- alone, in no profile and no export.
+--   [kind] = { endAt = server time, dur, sender }
+-- Once, a timer still running in the old place comes along; after that
+-- the old place is not read again and is emptied whenever it reappears.
+local function Running()
+    if type(ZacUICharDB) ~= "table" then ZacUICharDB = {} end
+    local d = QoL.DB().raidTimers
+    local r = ZacUICharDB.timers
+    if type(r) ~= "table" then
+        r = {}
+        ZacUICharDB.timers = r
+        local old = type(d) == "table" and d.active
+        if type(old) == "table" then
+            local now = GetServerTime()
+            for _, kind in ipairs(KINDS) do
+                local t = old[kind]
+                if type(t) == "table" and (tonumber(t.endAt) or 0) > now then
+                    r[kind] = { endAt = t.endAt, dur = t.dur, sender = t.sender }
+                end
+            end
+        end
+    end
+    if type(d) == "table" and d.active ~= nil then d.active = nil end
+    return r
+end
+RT.Running = Running
 
 -- ============================================================
 -- THE BARS
@@ -449,7 +498,7 @@ local function Layout()
     local now = GetServerTime()
     local gap = tonumber(d.gap) or GAP
     for _, kind in ipairs(KINDS) do
-        local t = d.active[kind]
+        local t = Running()[kind]
         local b = Bar(kind)
         if t and d[kind] and t.endAt > now then
             any = true
@@ -494,15 +543,16 @@ local function Tick()
     local precise = GetTime()
     local any, relayout = false, false
     local h = holder
+    local run = Running()
     for _, kind in ipairs(KINDS) do
-        local t = d.active[kind]
+        local t = run[kind]
         local b = bars[kind]
         if t then
             -- server time is whole seconds; the local clock smooths it
             if not localEnd[kind] then localEnd[kind] = precise + (t.endAt - now) end
             local left = localEnd[kind] - precise
             if left <= 0 or t.endAt <= now - 1 then
-                d.active[kind] = nil
+                run[kind] = nil
                 localEnd[kind] = nil
                 relayout = true
             else
@@ -548,6 +598,77 @@ end
 -- ============================================================
 -- STARTING AND STOPPING
 -- ============================================================
+-- HOW THE BAR REALLY STANDS ON THE SCREEN (2026-11-29, Zac: "the
+-- pull/break thing is no visible bar so i cant actually see the timer").
+-- Nothing in the files, his settings or the error catcher says why, so a
+-- moment after a bar starts the log gets what the game itself answers for
+-- it: shown or not, how see-through, how big, where on how big a screen,
+-- on which layer, under which parent. One line per bar start.
+local function N(v) return tonumber(v) or -1 end
+-- WHAT STANDS OVER IT (2026-11-30: the sample bars are seen, alone in a
+-- city; in a raid they are not). Up to six frames of the screen, two
+-- levels deep, that are on show over the bar's middle and drawn above it:
+-- a name (or its parent's), its layer and its size. Screen-wide holders
+-- are left out. Looked at once per bar start, never while a bar runs.
+local STRATA = { WORLD = 0, BACKGROUND = 1, LOW = 2, MEDIUM = 3, HIGH = 4, DIALOG = 5,
+    FULLSCREEN = 6, FULLSCREEN_DIALOG = 7, TOOLTIP = 8 }
+local function Over(b)
+    local x, y = b:GetCenter()
+    local s = b:GetEffectiveScale()
+    if not (x and y and s) then return "?" end
+    x, y = x * s, y * s
+    local rank, level = STRATA[b:GetFrameStrata()] or 3, b:GetFrameLevel() or 0
+    local screen = (UIParent:GetWidth() or 0) * (UIParent:GetHeight() or 0) * (UIParent:GetEffectiveScale() or 1) ^ 2
+    local out = {}
+    local function Look(f, depth, under)
+        if #out >= 6 or f == holder or (f.IsForbidden and f:IsForbidden()) then return end
+        if not (f.IsVisible and f:IsVisible()) then return end
+        local fs = f:GetEffectiveScale()
+        local l, bt, w, h = f:GetRect()
+        if l and bt and w and h and fs then
+            l, bt, w, h = l * fs, bt * fs, w * fs, h * fs
+            local r = STRATA[f:GetFrameStrata()] or 3
+            if x >= l and x <= l + w and y >= bt and y <= bt + h and w * h < screen * 0.4
+                and (r > rank or (r == rank and (f:GetFrameLevel() or 0) > level))
+                and (tonumber(f.GetEffectiveAlpha and f:GetEffectiveAlpha()) or 1) > 0.05 then
+                out[#out + 1] = string.format("%s (%s %d, %.0f x %.0f)", tostring((f.GetName and f:GetName()) or under or "unnamed"),
+                    tostring(f:GetFrameStrata()), f:GetFrameLevel() or 0, w, h)
+            end
+        end
+        if depth < 2 and f.GetChildren then
+            local name = (f.GetName and f:GetName()) or under
+            for _, c in ipairs({ f:GetChildren() }) do Look(c, depth + 1, name and (name .. ">child") or nil) end
+        end
+    end
+    for _, c in ipairs({ UIParent:GetChildren() }) do Look(c, 1, nil) end
+    return #out > 0 and table.concat(out, "; ") or "nothing"
+end
+function RT.Probe(kind)
+    local b, h = bars[kind], holder
+    if not b then Trace("  %s bar on screen: NO BAR WAS MADE", LABEL[kind] or tostring(kind)) return end
+    local parent = h and h.GetParent and h:GetParent()
+    Trace("  %s bar on screen: shown %s, visible %s, alpha %.2f (in effect %.2f), scale %.2f, %.0f x %.0f at left %.0f top %.0f of a %.0f x %.0f screen, layer %s %d, leaving %s, animating %s; holder shown %s under %s (shown %s, scale %.2f)",
+        LABEL[kind] or tostring(kind), tostring(b:IsShown()), tostring(b:IsVisible()), N(b:GetAlpha()),
+        N(b.GetEffectiveAlpha and b:GetEffectiveAlpha()), N(b:GetEffectiveScale()), N(b:GetWidth()), N(b:GetHeight()),
+        N(b:GetLeft()), N(b:GetTop()), N(UIParent:GetWidth()), N(UIParent:GetHeight()),
+        tostring(b:GetFrameStrata()), N(b:GetFrameLevel()), tostring(b._zOut and true or false),
+        tostring(Motion and Motion.IsPlaying(b) and true or false), tostring(h and h:IsShown()),
+        tostring(parent and parent.GetName and parent:GetName() or parent), tostring(parent and parent.IsShown and parent:IsShown()),
+        N(parent and parent.GetEffectiveScale and parent:GetEffectiveScale()))
+    local ok, over = pcall(Over, b)
+    Trace("  drawn over its middle: %s", ok and over or ("could not be read: " .. tostring(over)))
+end
+-- (the log: a bar that started, whether it is one that is drawn, and a
+-- moment later how it stands on the screen)
+function RT.Note(kind)
+    local d = DB()
+    local t = Running()[kind]
+    if not t then return end
+    Trace("%s bar: %.0f s of %.0f, by %s%s", LABEL[kind] or tostring(kind), t.endAt - GetServerTime(), t.dur or 0,
+        tostring(t.sender or "?"), d[kind] and "" or " (NOT SHOWN: that bar is switched off)")
+    if d[kind] then C_Timer.After(0.8, function() RT.Probe(kind) end) end
+end
+
 -- seconds: the time left. total: the timer's whole length when the
 -- source says so and it is more than what is left (the game's countdown
 -- reaching a client partway); the bar then starts part empty.
@@ -556,8 +677,9 @@ function RT.Set(kind, seconds, sender, total)
     if not d.enabled then return end
     seconds = tonumber(seconds)
     if not seconds then return end
+    local run = Running()
     if seconds <= 0 then
-        d.active[kind] = nil
+        run[kind] = nil
         localEnd[kind] = nil
     else
         seconds = math.min(seconds, 3600)
@@ -565,13 +687,14 @@ function RT.Set(kind, seconds, sender, total)
         local dur = (total and total > seconds) and math.min(total, 3600) or seconds
         -- one pull reaches us several ways (countdown, DBM, BigWigs) a
         -- moment apart; the same timer again must not nudge the bar
-        local cur, le = d.active[kind], localEnd[kind]
+        local cur, le = run[kind], localEnd[kind]
         if cur and le and cur.dur == dur and math.abs((le - GetTime()) - seconds) < 1.5 then
             if not cur.sender and sender then cur.sender = sender cur.class = nil Layout() end
             return
         end
-        d.active[kind] = { endAt = GetServerTime() + seconds, dur = dur, sender = sender }
+        run[kind] = { endAt = GetServerTime() + seconds, dur = dur, sender = sender }
         localEnd[kind] = GetTime() + seconds
+        RT.Note(kind)
     end
     Layout()
     StartTicker()
@@ -587,18 +710,30 @@ function RT.Fill(kind, left, dur, who)
     if not (d.enabled and LABEL[kind]) then return false end
     left, dur = tonumber(left), tonumber(dur)
     if not left or left <= 0 or left > 3600 then return false end
-    local mine = d.active[kind]
+    local run = Running()
+    local mine = run[kind]
     local now = GetServerTime()
     if mine and math.abs((mine.endAt - now) - left) < 3 then return false end
-    d.active[kind] = { endAt = now + left, dur = (dur and dur >= left and dur <= 3600) and dur or left,
+    run[kind] = { endAt = now + left, dur = (dur and dur >= left and dur <= 3600) and dur or left,
         sender = (who and who ~= "") and who or nil }
     localEnd[kind] = GetTime() + left
+    RT.Note(kind)
     if Layout() then StartTicker() end
     Tick()
     return true
 end
 
 local Short = ns.ShortName
+-- A player's name the way the game takes it for a group member: the bare
+-- name for someone of your own realm, Name-Realm for anyone else. (The
+-- bare name of a player from another realm finds nobody: 2026-11-29, a DBM
+-- answer from another realm of the cluster was asked for and then refused
+-- as "not in the group".)
+local function UnitNameOf(name)
+    if not name then return nil end
+    if Ambiguate then return Ambiguate(name, "none") end
+    return name
+end
 
 -- DBM: tab-separated, with "PT" (pull) or "BT" (break) followed by the
 -- seconds somewhere in it (the fields before it vary by DBM version).
@@ -695,8 +830,9 @@ local askSeq = 0
 -- the assistants, then everyone else; online, not asked in the last ten
 -- seconds. A member from another realm of the cluster is whispered as
 -- Name-Realm (2026-11-22: they were left out, and on a realm cluster that
--- is most of a raid, the leader often among them). `key` is the name as
--- an answer's sender comes back shortened, so the two can be matched.
+-- is most of a raid, the leader often among them). `key` is that member
+-- the way the game names them (UnitNameOf), which an answer's sender is
+-- turned into as well, so the two can be matched.
 local function ModCandidates()
     local list = {}
     local n = (GetNumGroupMembers and GetNumGroupMembers()) or 0
@@ -708,8 +844,9 @@ local function ModCandidates()
         if UnitExists(unit) and not UnitIsUnit(unit, "player") and UnitIsConnected(unit) then
             local name, realm = UnitName(unit)
             if name and name ~= "" and name ~= UNKNOWNOBJECT then
-                local full = (realm and realm ~= "") and (name .. "-" .. realm) or name
-                local key = Short(full) or full
+                -- (a realm is written without its spaces in a player's full name)
+                local full = (realm and realm ~= "") and (name .. "-" .. realm:gsub("%s+", "")) or name
+                local key = UnitNameOf(full)
                 if not (askedAt[key] and now - askedAt[key] < ASK_TRUST) then
                     local score = (modUsers[key] and 4 or 0)
                         + ((UnitIsGroupLeader and UnitIsGroupLeader(unit)) and 2 or 0)
@@ -730,8 +867,11 @@ local function AskModsRound(seq, round, rounds)
     if seq ~= askSeq then return end
     local d = DB()
     if not (d.enabled and d.brk and d.askMods) then return end
-    -- a break bar is up (one answered, or it was never missing): done
-    if d.active.brk then return end
+    -- a break bar is up (one answered, or it was never missing): done.
+    -- (One still running: a finished break left in the saved table
+    -- stopped the asking for good, 2026-11-29.)
+    local brk = Running().brk
+    if brk and (tonumber(brk.endAt) or 0) > GetServerTime() then return end
     local grouped = IsInGroup and IsInGroup()
     local list = grouped and ModCandidates() or {}
     Trace("DBM round %d of %d: in a group %s, %d members, %d to ask", round, rounds, tostring(grouped and true or false),
@@ -776,7 +916,7 @@ end
 -- a DBM client's whispered answer: taken only from someone this client
 -- asked, in the last ten seconds, who is in the group
 local function FromDBMWhisper(msg, sender)
-    local who = Short(sender)
+    local who = UnitNameOf(sender)
     local at = who and askedAt[who]
     if not (at and GetTime() - at <= ASK_TRUST) then
         if msg:find("BTR3", 1, true) then Trace("DBM answer from %s NOT taken (not asked in the last %d s): %s", tostring(sender), ASK_TRUST, Vis(msg)) end
@@ -806,7 +946,7 @@ local function AnswerSync(sender)
     if not (d.enabled and d.sync) then return end
     local now = GetServerTime()
     for _, kind in ipairs(KINDS) do
-        local t = d.active[kind]
+        local t = Running()[kind]
         if t and t.endAt > now + 1 then
             Send(string.format("T\t%s\t%d\t%d\t%s", kind, t.endAt - now, t.dur or 0, t.sender or ""),
                 "WHISPER", sender)
@@ -890,7 +1030,7 @@ local function OnEvent(_, event, ...)
         elseif GROUP_CHANNELS[channel] then
             if dbm then
                 -- (who runs DBM here: the first to ask next time)
-                local who = Short(sender)
+                local who = UnitNameOf(sender)
                 if who then modUsers[who] = true end
                 FromDBM(msg, sender)
             elseif prefix == "BigWigs" then FromBigWigs(msg, sender) end
@@ -915,7 +1055,7 @@ local function OnEvent(_, event, ...)
         -- saved timers come back with their time left; then ask the group
         local login, reload = ...
         Trace("entering the world (login %s, reload %s)", tostring(login), tostring(reload))
-        for kind, t in pairs(d.active) do t._localEnd = nil localEnd[kind] = nil end
+        for kind, t in pairs(Running()) do t._localEnd = nil localEnd[kind] = nil end
         if Layout() then StartTicker() end
         Tick()
         inGroup = (IsInGroup and IsInGroup()) and true or false
@@ -947,7 +1087,10 @@ function RT.Apply()
         HookBlizzard()
         ev:RegisterEvent("CHAT_MSG_ADDON")
         ev:RegisterEvent("PLAYER_ENTERING_WORLD")
-        pcall(ev.RegisterEvent, ev, "START_PLAYER_COUNTDOWN")
+        -- (the pull timer of both boss mods is this event and nothing else)
+        if not pcall(ev.RegisterEvent, ev, "START_PLAYER_COUNTDOWN") then
+            Trace("THIS CLIENT HAS NO START_PLAYER_COUNTDOWN: no pull timer can be seen")
+        end
         pcall(ev.RegisterEvent, ev, "CANCEL_PLAYER_COUNTDOWN")
         pcall(ev.RegisterEvent, ev, "GROUP_JOINED")
         ev:RegisterEvent("GROUP_ROSTER_UPDATE")
@@ -966,7 +1109,7 @@ function RT.Apply()
 end
 
 -- `/zui timers`: the settings that decide it, what is running, and the
--- trace above, into the chat window.
+-- last of the log above, into the chat window.
 function RT.Report()
     local d = DB()
     local function P(line) if ns.Print then ns.Print(line) else print("ZacUI: " .. line) end end
@@ -977,15 +1120,24 @@ function RT.Report()
         (GetNumGroupMembers and GetNumGroupMembers()) or 0))
     local now = GetServerTime()
     for _, kind in ipairs(KINDS) do
-        local t = d.active[kind]
+        local t = Running()[kind]
         P(string.format("  %s: %s", LABEL[kind] or kind, t and string.format("%d s left of %d, by %s", t.endAt - now, t.dur or 0, tostring(t.sender or "?")) or "none running"))
     end
-    if #trace == 0 then P("  Nothing asked or heard yet this session.") end
-    for _, line in ipairs(trace) do P("  " .. line) end
-    P(string.format("  (now %.1f)", GetTime()))
+    local log = Log() or {}
+    if #log == 0 then P("  Nothing asked or heard yet.") end
+    for i = math.max(1, #log - REPORT_MAX + 1), #log do P("  " .. log[i]) end
+    P("  (now " .. date("%m-%d %H:%M:%S") .. ")")
 end
 ns.SlashCommands = ns.SlashCommands or {}
-ns.SlashCommands.timers = function() RT.Report() end
+-- `/zui timers test`: both sample bars, then the report with how they stand
+ns.SlashCommands.timers = function(rest)
+    if type(rest) == "string" and rest:lower():find("test", 1, true) then
+        RT.Test()
+        C_Timer.After(1.2, RT.Report)
+        return
+    end
+    RT.Report()
+end
 
 -- A sample of both bars for 15 seconds, to see and place them.
 function RT.Test()

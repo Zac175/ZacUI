@@ -1281,10 +1281,13 @@ local function OnUnitAdded(unit)
     -- her adds - "boss nameplates should never fade")
     f.isBoss = (UnitClassification(unit) == "worldboss" or UnitLevel(unit) == -1) and true or false
 
-    -- learn creature names for the npc-color list in the config
+    -- learn creature names for the NPC list in the config (NP_Lists: any
+    -- listed creature, not only one with a colour)
     if npcId then
         local d = DB()
-        if d.npcColors[npcId] and not d.npcNames[npcId] then
+        if NP.Lists then
+            if not d.npcNames[npcId] then NP.Lists.NpcSeen(npcId, UnitName(unit)) end
+        elseif d.npcColors[npcId] and not d.npcNames[npcId] then
             d.npcNames[npcId] = UnitName(unit)
         end
     end
@@ -1355,10 +1358,30 @@ end
 -- the fade / size animations are on (Nameplates > Animation) and sets
 -- them at once otherwise - and always when there is no NP_FX at all.
 local function PlateAlpha(f, a, instant)
+    -- (an effect's own opacity for this plate comes first: NP_Effects)
+    local own = f._znpFxAlpha
+    if own then a = own end
+    -- (a creature the NPC list hides: NP_Lists)
+    local id = f.npcId
+    if id then
+        local more = DB().npcMore
+        more = more and more[id]
+        if more and more.hide then a = 0 end
+    end
     local FX = NP.FX
     if FX then FX.Alpha(f, a, instant) else f:SetAlpha(a) end
 end
 local function PlateScale(f, s, instant)
+    -- (an effect's size for this plate multiplies whatever it would be: NP_Effects)
+    local times = f._znpFxScale
+    if times then s = s * times end
+    -- (a creature's own size from the NPC list multiplies it too: NP_Lists)
+    local id = f.npcId
+    if id then
+        local more = DB().npcMore
+        more = more and more[id]
+        if more and more.scale then s = s * more.scale end
+    end
     local FX = NP.FX
     if FX then FX.Scale(f, s, instant) elseif f:GetScale() ~= s then f:SetScale(s) end
 end

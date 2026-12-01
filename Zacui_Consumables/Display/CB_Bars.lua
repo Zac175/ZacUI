@@ -1008,6 +1008,8 @@ local boot = CreateFrame("Frame")
 boot:RegisterEvent("PLAYER_LOGIN")
 boot:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
+    -- the bars as the standalone left them, when it ran last (CB_Handoff)
+    if CB.HandoffTake then pcall(CB.HandoffTake) end
     CB.Cfg()
     Live.Start()
 end)

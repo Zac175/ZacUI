@@ -766,7 +766,15 @@ function NP.UpdateName(f)
     if not f.unit then return end
     local unit = f.unit
     -- (WoW Forever: the surname as Core_Names says; elsewhere UnitName)
-    f.name:SetText((ns.UnitDisplayName and ns.UnitDisplayName(unit) or UnitName(unit)) or "")
+    local shown = (ns.UnitDisplayName and ns.UnitDisplayName(unit) or UnitName(unit)) or ""
+    -- (the name the NPC list gives this creature's plate: NP_Lists)
+    local id = f.npcId
+    if id then
+        local more = DB().npcMore
+        more = more and more[id]
+        if more and more.name then shown = more.name end
+    end
+    f.name:SetText(shown)
     if NP.CheckPriority then NP.CheckPriority(f) end
 
     -- The marker is a full-size texture centred on the bar, sized in
@@ -798,6 +806,9 @@ function NP.FillName(f, name, isPlayer, class, lvl)
         local cc = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
         if cc then r, g, b = cc.r, cc.g, cc.b end
     end
+    -- (an effect's name colour for this plate comes over both: NP_Effects)
+    local fxName = f._znpFxName
+    if fxName then r, g, b = fxName[1], fxName[2], fxName[3] end
     -- kept, so the important state's name colour (d.states) can be taken
     -- back off without working the colour out again
     local nc0 = f._npNameRGBA or {}
@@ -1020,6 +1031,10 @@ function NP.UpdateColor(f, fk)
     -- always driven, so a recycled frame never keeps a stale glow / edge
     NP.SetAggroGlow(f, glowOn)
     NP.SetThreatEdge(f, edge)
+    -- an effect's own colour for the bar, over all of the above while the
+    -- effect is on this plate (NP_Effects: Effects.BarColor)
+    local fx = f._znpFxBar
+    if fx then r, g, b = fx[1], fx[2], fx[3] end
     f.health:SetStatusBarColor(r, g, b, 1)
     -- the important state's own look (d.states.important), over the usual
     f._npImportant = important and true or nil

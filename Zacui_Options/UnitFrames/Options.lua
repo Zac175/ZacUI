@@ -1083,24 +1083,44 @@ local function TabText(L)
         L:EndCard()
     end
 
+    -- (your own pieces, Options_Tags.lua: offered beside the built-in ones, and
+    -- shown in a format's sample as they read for you)
+    local Tg = ns.Tags
+    local function Pieces(base) return Tg and Tg.Tokens(base) or base end
+    local function Mine(spec, values)
+        local tags = Tg and ns.FormatTags and ns.FormatTags(spec)
+        if tags then Tg.Fill(values, tags, nil) end
+        return values
+    end
+
     local fg, fs, fd = FontBinding("name", 12, function() return db.name.size end, function(v) db.name.size = v end)
     local ng, nset = Access(cfg, "formats", "name")
     Text("Name", { key = "name", fontGet = fg, fontSet = fs, fontDefaults = fd, sample = "Zaccw  Holyclone",
-        formatGet = ng, formatSet = nset, formatKinds = { name = true },
-        formatSample = function(spec) return Z.FormatText(spec, nil, { name = "Zaccwarrior" }, { name = "name" }, "name") end,
-        desc = "The font is for every frame; the format and the position are for this frame. Its colour is per frame, on the Look tab." })
+        formatGet = ng, formatSet = nset, formatKinds = { name = true }, formatTokens = Pieces(ns.NAME_FORMAT_TOKENS),
+        formatSample = function(spec)
+            return Z.FormatText(spec, nil, Mine(spec, { name = "Zaccwarrior", level = "60", class = "Warrior", race = "Orc", group = "1" }),
+                { name = "name" }, "name")
+        end,
+        desc = "The font is for every frame; the format and the position are for this frame. Its colour is per frame, "
+            .. "on the Look tab. The format can also show [level], [class], [race] and, on raid frames, [group]." })
 
     fg, fs, fd = FontBinding("health", 11)
     local hg, hset = Access(cfg, "formats", "healthText")
     local cg, cset = ArrColor(db.colors, "healthText", 0.85, 0.85, 0.85, 1)
     Text("Health text", { key = "healthText", fontGet = fg, fontSet = fs, fontDefaults = fd, sample = "72%  3.0k  Dead",
         colorGet = cg, colorSet = cset, colorLabel = "Colour (all frames)",
-        formatGet = hg, formatSet = hset, formatKinds = { number = true, percent = true }, formatTokens = ns.HP_FORMAT_TOKENS,
+        formatGet = hg, formatSet = hset, formatKinds = { number = true, percent = true }, formatTokens = Pieces(ns.HP_FORMAT_TOKENS),
         formatSample = function(spec)
             return Z.FormatText(spec, ns.HP_FORMAT_DEFAULTS[cfg.healthText] or ns.HP_FORMAT_DEFAULTS.percent,
-                { cur = 30500, max = 42000, deficit = 11500, pct = 72.6 }, ns.HP_FORMAT_KINDS)
+                Mine(spec, { cur = 30500, max = 42000, deficit = 11500, pct = 72.6, name = "Zaccwarrior", level = "60",
+                    class = "Warrior", race = "Orc", group = "1", power = 4200, powermax = 6000, powerpct = 70 }), ns.HP_FORMAT_KINDS)
         end,
-        desc = "What it shows is the Health text choice on the General tab; the format changes how it reads." })
+        desc = "What it shows is the Health text choice on the General tab; the format changes how it reads, and can "
+            .. "add [name], [level], [class], [race], [group], and the unit's power: [power], [powermax], "
+            .. "[powerpct]. On a frame whose power bar is switched off, /reload once after adding a power piece." })
+
+    -- (text pieces of your own, for the two formats above: Options_Tags.lua, loaded after this file)
+    if ns.UFTagsCard then ns.UFTagsCard(L) end
 
     fg, fs, fd = FontBinding("castbar", 11)
     local tg, tset = ArrColor(db.castbar, "textColor", 0.85, 0.85, 0.85, 1)
@@ -1577,6 +1597,11 @@ local TABS = {
     { id = "anim",     label = "Animation", build = TabAnimation },
     { id = "pos",      label = "Position",  build = TabPosition },
     { id = "heals",    label = "Heals",     build = TabHeals },
+    -- (effects, "when this, wear that": Options_Effects.lua, loaded after this file)
+    { id = "fx",       label = "Effects",   build = function(L)
+        if ns.UFEffectsTab then return ns.UFEffectsTab(L) end
+        L:Notice("warn", "This part is new: close the game completely and start it again to load it.")
+    end },
     { id = "adv",      label = "Advanced",  build = TabAdvanced },
 }
 

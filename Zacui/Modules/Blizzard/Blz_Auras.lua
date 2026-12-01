@@ -1296,6 +1296,24 @@ ns.BuffLook = {
     end,
 }
 
+-- WHEN THE ROWS SHOW (2026-11-30, the customization audit: the buff rows
+-- were the one always-on piece without ZacUI's visibility rule). The rule
+-- is auraStyle.visibility, in ZacUI's visibility shape (UIF_Custom); with
+-- nothing saved the rows are never touched. Only their opacity moves, so a
+-- faded-out buff can still be clicked where it is.
+local VIS_FRAMES = { "BuffFrame", "DebuffFrame", "TemporaryEnchantFrame" }
+local function RowsRule() return Look().visibility end
+ns.BuffLook.VisibilityFrames = VIS_FRAMES
+-- (the settings page, after the rule changed)
+ns.BuffLook.VisibilityChanged = function()
+    local Vis = ns.Visibility
+    if not (Vis and Vis.Refresh) then return end
+    for _, name in ipairs(VIS_FRAMES) do
+        local f = _G[name]
+        if f then Vis.Refresh(f) end
+    end
+end
+
 Modules.auras = function()
     -- Blizzard relayouts the container whenever auras change, which would
     -- undo the stride, so it is re-applied after each of those passes
@@ -1311,6 +1329,14 @@ Modules.auras = function()
         ZUI._auraStrideHooked = true
         ApplyAuraExpand()
         ApplyAuraStride()
+    end
+    -- when the rows show (above): each row's frame under the one rule
+    if not ZUI._auraVisHooked and ns.Visibility and ns.Visibility.Register then
+        ZUI._auraVisHooked = true
+        for _, name in ipairs(VIS_FRAMES) do
+            local f = _G[name]
+            if f then ns.Visibility.Register(f, RowsRule, { control = "alpha" }) end
+        end
     end
 
     -- every button this file has styled, for a restyle on a settings change

@@ -450,6 +450,15 @@ end
 local W
 
 local holders = {}
+-- the pieces a visibility rule can be given (the rule is saved under the anchor's key)
+PR.VIS_PIECES = {
+    { text = "Cooldown grid", value = "Main" }, { text = "Active buffs", value = "AuraRow" },
+    { text = "Target debuffs", value = "Debuffs" }, { text = "Reminders", value = "Reminders" },
+    { text = "Mana and five-second rule", value = "Mana" }, { text = "Wand bar", value = "Wand" },
+    { text = "Cast bar", value = "CastBar" },
+}
+PR.VIS_NAME, PR.VisFrames = {}, {}
+for _, piece in ipairs(PR.VIS_PIECES) do PR.VIS_NAME[piece.value] = piece.text end
 local function MakeAnchor(key, w, h)
     local holder = CreateFrame("Frame", "ZacUIHUD_Priest_" .. key .. "_Holder", UIParent)
     holder:SetSize(w or 26, h or 26)
@@ -459,6 +468,11 @@ local function MakeAnchor(key, w, h)
     f:SetFrameStrata(HUD_STRATA)
     f:SetPoint("CENTER", holder, "CENTER", 0, 0)
     holders[key] = holder
+    -- when this piece shows (General > "When each piece shows"; nothing saved = never touched)
+    if PR.VIS_NAME[key] and HUD.VisibilityRegister then
+        PR.VisFrames[key] = f
+        HUD.VisibilityRegister(f, function() return PR.Store and PR.Store() end, key, function() return PR.preview end)
+    end
     return f
 end
 
@@ -2095,7 +2109,13 @@ local function Refresh() PR.Display:Refresh() end
 if HUD.EditPreview then
     HUD.EditPreview(function() local c = PR.Store() return c and c.enabled and true or false end,
         function() return PR.preview end,
-        function(v) PR.preview = v and true or false LIVE.preview = PR.preview Refresh() end)
+        function(v)
+            PR.preview = v and true or false
+            LIVE.preview = PR.preview
+            Refresh()
+            -- (the pieces' visibility rules stand aside while everything is shown)
+            if HUD.VisibilityRefreshAll then HUD.VisibilityRefreshAll() end
+        end)
 end
 
 local function Tab_General(L, cfg)
@@ -2110,8 +2130,12 @@ local function Tab_General(L, cfg)
         PR.preview = v
         LIVE.preview = v
         Refresh()
+        if HUD.VisibilityRefreshAll then HUD.VisibilityRefreshAll() end
     end, nil, "Forces every enabled piece visible where it sits, to line things up. Not saved.")
     L:EndCard()
+
+    -- a rule per piece for when it shows (cfg.visibility; nothing saved = as it always was)
+    if HUD.VisibilityCard then HUD.VisibilityCard(L, cfg, "priest", PR.VIS_PIECES, PR.VisFrames) end
 
     -- the spec in force for the ticks below (your pick, else the talents')
     local function Role() return RoleFor(LIVE, cfg) end

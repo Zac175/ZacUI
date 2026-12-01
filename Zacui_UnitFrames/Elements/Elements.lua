@@ -716,7 +716,8 @@ function ns.RegisterFrameEvents(frame)
 
     -- (a game look's kit draws the power bar on its art: it runs whatever
     -- the frame's own power switch says)
-    if cfg.power or frame._zKitKind then
+    -- (...and so does a health text that shows a power piece, power bar or not)
+    if cfg.power or frame._zKitKind or (type(cfg.formats) == "table" and ns.FormatWantsPower(cfg.formats.healthText)) then
         frame:RegisterUnitEvent("UNIT_POWER_UPDATE", unit)
         frame:RegisterUnitEvent("UNIT_MAXPOWER", unit)
         frame:RegisterUnitEvent("UNIT_DISPLAYPOWER", unit)
@@ -1075,6 +1076,9 @@ local function hiddenNumber(v)
     return "%d", v
 end
 local function PaintHiddenHealth(frame, unit, cur, max, online, status, r, g, b)
+    -- (an effect's bar colour for this frame comes over it: Effects.lua)
+    local fxBar = frame._fxBar
+    if fxBar then r, g, b = fxBar[1], fxBar[2], fxBar[3] end
     local hb = frame.Health
     local Z = _G.ZacUI
     if not (Z and Z.ShowBar) then return end
@@ -1150,6 +1154,135 @@ ns.HP_FORMAT_KINDS = { cur = "number", max = "number", deficit = "number", pct =
 ns.HP_FORMAT_TOKENS = { { token = "cur", label = "Current" }, { token = "max", label = "Most" },
     { token = "deficit", label = "Missing" }, { token = "pct", label = "Percent" } }
 
+-- FACTS ABOUT THE UNIT, for any of the frame's texts (2026-11-30, Zac: "this
+-- needs to be super customizable"): [name] [level] [class] [race] [group]
+-- can be written into the name's and the health text's own format, next to
+-- that text's own pieces - "[name] [level]", "[cur] / [max]  [class]".
+-- They are read only for a format that names one, once per unit (the frame
+-- keeps them until its unit or its name changes), so a frame without such a
+-- format does none of this work. [group] is the raid group of a raid
+-- frame's unit; elsewhere it is empty.
+ns.UNIT_FACT_TOKENS = { { token = "level", label = "Level" }, { token = "class", label = "Class" },
+    { token = "race", label = "Race" }, { token = "group", label = "Raid group" } }
+local FACT = { name = true, level = true, class = true, race = true, group = true }
+ns.NAME_FORMAT_TOKENS = { { token = "name", label = "Name" } }
+for _, t in ipairs(ns.UNIT_FACT_TOKENS) do
+    ns.NAME_FORMAT_TOKENS[#ns.NAME_FORMAT_TOKENS + 1] = t
+    ns.HP_FORMAT_TOKENS[#ns.HP_FORMAT_TOKENS + 1] = t
+end
+ns.HP_FORMAT_TOKENS[#ns.HP_FORMAT_TOKENS + 1] = { token = "name", label = "Name" }
+ns.HP_FORMAT_KINDS.name = "name"
+-- THE UNIT'S POWER in the health text: [power] [powermax] [powerpct] (mana,
+-- rage, energy - whatever the unit has). A health text that names one is
+-- redrawn on the unit's power changes too (ns.UpdatePower), and a frame
+-- whose power bar is switched off listens for them just for this.
+local POWER = { power = true, powermax = true, powerpct = true }
+ns.HP_FORMAT_TOKENS[#ns.HP_FORMAT_TOKENS + 1] = { token = "power", label = "Power" }
+ns.HP_FORMAT_TOKENS[#ns.HP_FORMAT_TOKENS + 1] = { token = "powermax", label = "Most power" }
+ns.HP_FORMAT_TOKENS[#ns.HP_FORMAT_TOKENS + 1] = { token = "powerpct", label = "Power percent" }
+ns.HP_FORMAT_KINDS.power, ns.HP_FORMAT_KINDS.powermax, ns.HP_FORMAT_KINDS.powerpct = "number", "number", "percent"
+
+-- does this format's template name a fact? (kept per template text, beside
+-- the saved table and not in it)
+local wants = setmetatable({}, { __mode = "k" })
+-- own: a piece that is the text's own and no fact to it ([name] in the name)
+-- Third result: the user's own pieces the template names (Tags.lua), as a
+-- list, or nil. Their list can change under a template that did not, so
+-- the answer is kept per template text AND per state of that list.
+local function WantsFacts(fmt, own)
+    local tpl = fmt.template
+    local w = wants[fmt]
+    if not w then w = {} wants[fmt] = w end
+    local Tg = ns.Tags
+    local gen = Tg and Tg.Gen() or 0
+    if w.tpl ~= tpl or w.gen ~= gen then
+        -- (what is kept does not depend on `own`: the two callers of one
+        -- format may ask with and without it)
+        w.tpl, w.gen, w.fact, w.power, w.tags = tpl, gen, nil, false, nil
+        if type(tpl) == "string" then
+            for tok in tpl:gmatch("%[(%w+)%]") do
+                if FACT[tok] then
+                    w.fact = w.fact or {}
+                    w.fact[tok] = true
+                end
+                if POWER[tok] then w.power = true end
+                if Tg and Tg.Has(tok) then
+                    w.tags = w.tags or {}
+                    w.tags[#w.tags + 1] = tok
+                end
+            end
+        end
+    end
+    local any = false
+    if w.fact then
+        for tok in pairs(w.fact) do
+            if tok ~= own then any = true break end
+        end
+    end
+    return any, w.power, w.tags
+end
+ns.FormatWantsFacts = WantsFacts
+-- the user's own pieces a format names: a list, or nil
+function ns.FormatTags(fmt)
+    if type(fmt) ~= "table" then return nil end
+    local _, _, tags = WantsFacts(fmt)
+    return tags
+end
+-- does this health text format show a power piece?
+function ns.FormatWantsPower(fmt)
+    if type(fmt) ~= "table" then return false end
+    local _, power = WantsFacts(fmt)
+    return power and true or false
+end
+
+-- a value the game may hide (WoW Forever): as nothing
+local function Shown(v)
+    if v == nil or (issecretvalue ~= nil and issecretvalue(v)) then return nil end
+    return v
+end
+
+-- The unit's facts as text, kept on the frame for its unit. A settings
+-- preview's sample frame has no unit: it carries its own (frame._sampleFacts).
+function ns.UnitFacts(frame)
+    local unit = frame.unit
+    if not unit then return frame._sampleFacts end
+    local guid = Shown(UnitGUID(unit))
+    local t = frame._facts
+    if t and guid and frame._factGuid == guid then return t end
+    if not t then t = {} frame._facts = t end
+    frame._factGuid = guid
+    local Zc = _G.ZacUI
+    t.name = Shown((Zc and Zc.UnitDisplayName) and Zc.UnitDisplayName(unit) or UnitName(unit)) or ""
+    local lvl = Shown(UnitLevel(unit))
+    t.level = (type(lvl) == "number" and lvl > 0) and tostring(lvl) or "??"
+    t.class = Shown((UnitClass(unit))) or ""
+    t.race = Shown(UnitRace and (UnitRace(unit))) or ""
+    t.group = ""
+    local n = type(unit) == "string" and tonumber(unit:match("^raid(%d+)$"))
+    if n and GetRaidRosterInfo then
+        local _, _, sub = GetRaidRosterInfo(n)
+        sub = Shown(sub)
+        if type(sub) == "number" then t.group = tostring(sub) end
+    end
+    return t
+end
+
+-- the facts a format asks for, put beside a text's own values (and taken
+-- back out by the caller's next fill: the value tables are reused)
+local function AddFacts(frame, fmt, v, own)
+    if not WantsFacts(fmt, own) then
+        v.level, v.class, v.race, v.group = nil, nil, nil, nil
+        return false
+    end
+    local t = ns.UnitFacts(frame)
+    if not t then
+        v.level, v.class, v.race, v.group = nil, nil, nil, nil
+        return false
+    end
+    v.level, v.class, v.race, v.group = t.level, t.class, t.race, t.group
+    return true, t
+end
+
 -- The frame's visibility rule (ZacUI's visibility shape, cfg.visibility),
 -- composed with its own offline dim: the evaluator says what it wants, this
 -- moves the alpha. Alpha only - safe on the secure frames in combat.
@@ -1181,6 +1314,9 @@ function ns.PaintHealth(frame, cur, max, guid, online, status, r, g, b)
     end
     SmoothValue(hb, cur, guid)
 
+    -- (an effect's bar colour for this frame comes over it: Effects.lua)
+    local fxBar = frame._fxBar
+    if fxBar then r, g, b = fxBar[1], fxBar[2], fxBar[3] end
     -- Bar colour: grey when offline, else class/reaction. Only push to the texture
     -- when it actually changed - the class colour is constant for a raid member, so
     -- this skips a SetStatusBarColor on every single damage tick.
@@ -1207,11 +1343,28 @@ function ns.PaintHealth(frame, cur, max, guid, online, status, r, g, b)
         if not v then v = {} frame._hpVals = v end
         v.cur, v.max, v.deficit = cur, max, max - cur
         v.pct = max > 0 and (cur / max * 100) or 0
+        -- (the unit's facts, only for a format that names one)
+        local has, facts = AddFacts(frame, fmt, v)
+        v.name = has and facts.name or nil
+        -- (the unit's power, only for a format that names a power piece)
+        v.power, v.powermax, v.powerpct = nil, nil, nil
+        if ns.FormatWantsPower(fmt) then
+            local pc, pm
+            if frame.unit then pc, pm = Shown(UnitPower(frame.unit)), Shown(UnitPowerMax(frame.unit))
+            elseif frame._sampleFacts then pc, pm = frame._sampleFacts.power, frame._sampleFacts.powermax end
+            if type(pc) == "number" and type(pm) == "number" then
+                v.power, v.powermax, v.powerpct = pc, pm, pm > 0 and (pc / pm * 100) or 0
+            end
+        end
+        -- (the user's own pieces, only for a format that names one: Tags.lua)
+        local _, _, tags = WantsFacts(fmt)
+        if tags then ns.Tags.Fill(v, tags, frame) end
         hb._pct = nil
         local Z = _G.ZacUI
         if Z and Z.FormatText then
             hb.text:SetText(Z.FormatText(fmt, HP_FORMAT_DEFAULTS[mode] or HP_FORMAT_DEFAULTS.percent, v, ns.HP_FORMAT_KINDS))
         end
+        if tags then ns.Tags.Unfill(v, tags) end
     elseif status then
         hb._pct = nil
         hb.text:SetText(status)
@@ -2019,6 +2172,12 @@ function ns.PowerEmptyApply(frame, max)
 end
 
 function ns.UpdatePower(frame)
+    -- (a health text that shows a power piece follows the power too)
+    do
+        local fm = frame.cfg and frame.cfg.formats
+        local hf = type(fm) == "table" and fm.healthText
+        if hf and frame.unit and frame.Health and ns.FormatWantsPower(hf) then ns.UpdateHealth(frame) end
+    end
     if not frame.Power or (frame.cfg and not frame.cfg.power and not frame._zKitKind) then return end
     local unit = frame.unit
     if not unit or not UnitExists(unit) then return end
@@ -2067,6 +2226,8 @@ function ns.PaintPower(frame, cur, max, guid, ptoken, ptype)
 end
 
 function ns.UpdateName(frame)
+    -- (a name update is when a unit's facts can have changed: read again)
+    frame._factGuid = nil
     if not frame.Name or (frame.cfg and not frame.cfg.name) then return end
     local unit = frame.unit
     -- (WoW Forever: the surname as Core_Names says; elsewhere UnitName)
@@ -2083,7 +2244,13 @@ function ns.PaintName(frame, text, r, g, b)
     local Z = fmt and _G.ZacUI
     if Z and Z.FormatText then
         nameVals.name = text or ""
+        -- (the unit's facts, only for a format that names one)
+        AddFacts(frame, fmt, nameVals, "name")
+        -- (the user's own pieces, only for a format that names one: Tags.lua)
+        local _, _, tags = WantsFacts(fmt, "name")
+        if tags then ns.Tags.Fill(nameVals, tags, frame) end
         text = Z.FormatText(fmt, nil, nameVals, NAME_KINDS, "name")
+        if tags then ns.Tags.Unfill(nameVals, tags) end
         nameVals.name = nil
     end
     -- match pass (ZacUI's look): a party / raid name is cut to its first 15
@@ -2102,6 +2269,9 @@ function ns.PaintName(frame, text, r, g, b)
     frame.Name:SetText(text or "")
     -- (a preview sample can come without a colour: white, never an error)
     if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then r, g, b = 1, 1, 1 end
+    -- (an effect's name colour for this frame comes over it: Effects.lua)
+    local fxName = frame._fxName
+    if fxName then r, g, b = fxName[1], fxName[2], fxName[3] end
     frame.Name:SetTextColor(r, g, b)
 end
 

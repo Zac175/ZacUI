@@ -168,6 +168,8 @@ local MENU = {
               .. "copy string character alt preset" },
         { id = "import", label = "Import",  page = "Import",
           keywords = "import adopt readycheck match copy settings first run" },
+        { id = "snippets", label = "Custom Lua", page = "Snippets",
+          keywords = "lua code script snippet custom event login run own addon function" },
     } },
 
 }

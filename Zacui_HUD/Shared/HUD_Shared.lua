@@ -1155,6 +1155,59 @@ function HUD.Label(L, text, colorKey)
     return fs
 end
 
+-- WHEN A PIECE SHOWS (2026-11-30, the customization audit): ZacUI's
+-- visibility rule (UIF_Custom) for the pieces of a class HUD built on the
+-- older engine (warrior, priest), as the newer HUDs have it per row. The
+-- rule of a piece is store().visibility[key]; with nothing saved the piece
+-- is never touched. Only the piece's opacity moves. off(): true while the
+-- HUD's "show everything (test)" is on - the rule then stands aside, and
+-- the HUD calls HUD.VisibilityRefreshAll() when that switch moves.
+local visFrames = {}
+function HUD.VisibilityRegister(frame, store, key, off)
+    local Vis = ns.Visibility
+    if not (frame and Vis and Vis.Register) or frame._zHudVis then return end
+    frame._zHudVis = true
+    visFrames[#visFrames + 1] = frame
+    Vis.Register(frame, function()
+        if off and off() then return nil end
+        local cfg = store()
+        local v = type(cfg) == "table" and cfg.visibility
+        return type(v) == "table" and v[key] or nil
+    end, { control = "alpha" })
+end
+function HUD.VisibilityRefreshAll()
+    local Vis = ns.Visibility
+    if not (Vis and Vis.Refresh) then return end
+    for i = 1, #visFrames do Vis.Refresh(visFrames[i]) end
+end
+-- The card: one piece picked at a time (items = { { text, value = key } },
+-- frames = { [key] = frame }), its rule under it.
+local visPick = {}
+function HUD.VisibilityCard(L, cfg, id, items, frames)
+    L:Card("When each piece shows")
+    L:Desc("A rule per piece: always, only in combat, with a target... The piece fades by it; nothing saved shows it "
+        .. "as it always did.")
+    local cur = visPick[id]
+    local found = false
+    for _, it in ipairs(items) do if it.value == cur then found = true end end
+    if not found then cur = items[1].value end
+    HUD.Dropdown(L, 220, items, function()
+        for _, it in ipairs(items) do if it.value == cur then return it.text end end
+        return ""
+    end, function(v)
+        visPick[id] = v
+        HUD.RefreshPage()
+    end)
+    local vg, vs = ns.CustomAccess(cfg, "visibility", cur, function()
+        local f = frames and frames[cur]
+        if f and ns.Visibility and ns.Visibility.Refresh then ns.Visibility.Refresh(f) end
+    end)
+    L:Add(UI.VisibilityPicker(L.current, { width = UI.CardInnerWidth(L), get = vg, set = vs,
+        shows = { "always", "combat", "nocombat", "group", "raid", "instance", "target", "resting", "never" },
+        fields = { show = true, alpha = true, combatAlpha = true, fadeIn = true, fadeOut = true } }), 6)
+    L:EndCard()
+end
+
 -- The one switch for the HUDs' motion and polish (sliding rows, fade-in,
 -- the ready flash, sheen and bar edges). Shared by every HUD page.
 function HUD.MotionCheck(L)

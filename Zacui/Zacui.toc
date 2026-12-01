@@ -2,7 +2,7 @@
 ## Title: ZacUI
 ## Notes: Flat dark skin for the whole Classic Era interface - HUD, windows, and your other addons.
 ## Author: Zac
-## Version: 3.0.21
+## Version: 3.0.22
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## SavedVariables: ZacUIDB
 ## SavedVariablesPerCharacter: ZacUICharDB
@@ -85,6 +85,8 @@ Core\Core_Fonts.lua
 Core\Core_Registry.lua
 Core\Core_Profiles.lua
 Core\Core_SharedMedia.lua
+# Your own fonts, textures and sounds, named once and listed by every picker.
+Core\Core_CustomMedia.lua
 Core\Core_Media.lua
 # The Look: ZacUI's flat art or the game's own, read by every primitive
 # below at build time. After media (it names ZacUI's textures), before
@@ -102,6 +104,8 @@ Core\Core_Pixel.lua
 # before the UI framework (its builders call it).
 Core\Core_Finish.lua
 Core\Core_Services.lua
+# Your own Lua, run at login or on the game's events (Profiles > Custom Lua).
+Core\Core_Snippets.lua
 Core\Core_Encounter.lua
 # Each game version's raids: which kill ends one (clear timer, raid summary)
 Core\Core_FlavorRaids.lua

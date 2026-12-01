@@ -807,9 +807,13 @@ end
 -- positions instead of ours. So the same marker is drawn here, from the
 -- slot -> icon map Readycheck keeps (GearManager.charSheetQueued), and
 -- Readycheck's own are hidden while this sheet is up. Without Readycheck
--- there is no map and nothing is drawn.
+-- there is no map and nothing is drawn. The standalone gear manager
+-- (Zac's Gear Manager) is the same code under its own name: it runs only
+-- while Readycheck is off, so whichever is there is the one.
+local function GearHost() return _G.Readycheck or _G.ZacGearManager end
+
 local function QueueSource()
-    local RC = _G.Readycheck
+    local RC = GearHost()
     local GM = RC and RC.GearManager
     if type(GM) ~= "table" then return nil, nil end
     return GM, type(GM.charSheetQueued) == "table" and GM.charSheetQueued or nil
@@ -877,7 +881,7 @@ end
 -- itself, through the call Readycheck provides for exactly this. Readycheck
 -- decides whether its menus are on; nothing happens if it is not loaded.
 local function ReadycheckMenu(self)
-    local RC = _G.Readycheck
+    local RC = GearHost()
     local GM = RC and RC.GearManager
     if type(GM) == "table" and type(GM.ShowCharSheetMenu) == "function" then
         pcall(GM.ShowCharSheetMenu, GM, self.slotId, self)

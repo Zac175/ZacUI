@@ -28,6 +28,41 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.22",
+        date = "2026-12-01",
+        title = "Make it yours: effects, your own text, your own files and Lua",
+        sections = {
+            {
+                type = "added",
+                items = {
+                    { "Nameplates > Scripts > Effects: when something is true of a plate (a certain NPC or cast, low health, your target, a boss, a raid mark, aggro), the plate can glow, change colour, show a word or a picture, grow, fade or play a sound. No code needed. There are ready-made ones, and an effect can be shared as text.", feature = "nameplates" },
+                    { "Nameplates > NPCs & casts: for one creature, the name its plate shows, its size, or hide it. For one spell, the name on the cast bar and a sound when the cast starts. Add a spell by name to cover every rank. The NPC colours and cast alerts moved here from the Look tab.", feature = "nameplates" },
+                    { "Unit frames > Effects: the same for unit frames. Low health or power, a buff or debuff, a class, a raid group, aggro, out of range, dead or offline can make a frame glow, change colour, show a word or a picture, or play a sound.", feature = "unitframes" },
+                    { "Unit frames > Text: the name and the health text can also show level, class, race, raid group and power. You can write text pieces of your own in Lua.", feature = "unitframes" },
+                    "Fonts & Textures > Your files: add a font, bar texture, sound, border or background of your own once, and it is in every list.",
+                    "Profiles > Custom Lua: a few lines of your own Lua, run at login or when something happens in the game. An error in one never breaks the rest.",
+                    { "Buffs: choose when the buff rows show (always, in or out of combat, in a group, with a target and more).", feature = "buffs" },
+                    { "Warrior HUD: choose when each piece shows.", feature = "hud_warrior" },
+                    { "Priest HUD: choose when each piece shows.", feature = "hud_classes" },
+                },
+            },
+            {
+                type = "changed",
+                items = {
+                    { "Consumable bars: your settings carry over to and from Zac's Consumable Bars.", feature = "consbars" },
+                    { "Crosshair: your settings carry over to and from Zac's Crosshair.", feature = "nameplates" },
+                },
+            },
+            {
+                type = "fixed",
+                items = {
+                    { "Pull and break timers: a timer that was already running when you logged back in or joined the raid late did not show.", feature = "raid_timers" },
+                    { "Classic raid frames: in a raid, your own party was drawn over Group 1.", feature = "unitframes" },
+                },
+            },
+        },
+    },
+    {
         version = "3.0.21",
         date = "2026-11-27",
         title = "The website's new address, a raid timer that waits for the pull, and Oil of Immolation on the swing timer",
