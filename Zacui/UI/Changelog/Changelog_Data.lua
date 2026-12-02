@@ -28,6 +28,28 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.23", date = "2026-12-01", title = "New on-screen pieces, and nothing over an open window",
+        sections = {
+            { type = "added", items = {
+                { "Quality of life > On screen: a bar for your target's next swing on you, with parry haste.", feature = "qol_enemy_swing" },
+                { "Quality of life > On screen: a list of your group's healers and their mana.", feature = "qol_healer_mana" },
+                { "Quality of life > On screen: a combat timer that shows how long the fight has run.", feature = "qol_combat_timer" },
+                { "Type /zui cvars for a window with every game setting: search, change, pin the ones you want put back at login, and share them as text. It also has the spell queue window as a slider.", feature = "qol_game_settings" },
+                { "Type /zcopy to get the text under your mouse in a box, ready to copy.", feature = "qol_copy_text" },
+                { "Quality of life > Automation: keep the mouse inside the game window while you are in a fight.", feature = "qol_cursor_lock" },
+                { "Consumable bars: ZacUI can ask to add a consumable it does not know when one lands in your bags.", feature = "consbars" },
+            } },
+            { type = "changed", items = {
+                { "Threat meter: with a friendly target, it shows the enemy that player is fighting.", feature = "meter_threat" },
+                { "Threat meter settings: drag the corner of the sample window to size the real one.", feature = "meter_threat" },
+            } },
+            { type = "fixed", items = {
+                "Bars, icons, reminders and texts no longer draw over an open window: the game's options, the game menu, bags, panels and other addons' windows cover them, as the map already did. They come back when the window closes.",
+                "Threat meter and nameplates: when a boss is hitting you while the game still counts a player it cannot hit as the tank (an Invulnerability potion, Ice Block, a bubble), they now show the boss is on you, with the aggro warning. That player's row says immune.",
+            } },
+        },
+    },
+    {
         version = "3.0.22",
         date = "2026-12-01",
         title = "Make it yours: effects, your own text, your own files and Lua",

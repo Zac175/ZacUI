@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99QoL|r
 ## Notes: ZacUI quality of life: automation, mutes, raid performance mode. Replaces Leatrix Plus.
 ## Author: Zac
-## Version: 3.0.22
+## Version: 3.0.23
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -62,3 +62,14 @@ Displays\QoL_Distance.lua
 # the Zacui_Options addon, QoL folder (2026-11-13). What the page's file
 # did for the things on screen stays here: they follow every settings change.
 Core\QoL_Restyle.lua
+
+# From the NaowhForever audit (2026-12-01), each its own file, all off by default:
+# the combat timer, healer mana, /copy, the mouse kept in the window in a fight,
+# the game settings browser with pins and the spell queue slider.
+Displays\QoL_CombatTimer.lua
+Displays\QoL_HealerMana.lua
+Automation\QoL_CopyText.lua
+Automation\QoL_CursorLock.lua
+Automation\QoL_GameSettings.lua
+# The target's next swing on you, with parry haste (the audit's number 3).
+Displays\QoL_EnemySwing.lua

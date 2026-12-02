@@ -38,11 +38,12 @@ if not ns then return end
 local Meter = ns.Meter
 local Print = ns.Print
 
-local floor, max, abs, format = math.floor, math.max, math.abs, string.format
+local floor, max, min, abs, format = math.floor, math.max, math.min, math.abs, string.format
 local wipe, tsort = wipe, table.sort
 local UnitDetailedThreatSituation = UnitDetailedThreatSituation
 local UnitExists, UnitCanAttack, UnitName, UnitClass = UnitExists, UnitCanAttack, UnitName, UnitClass
 local IsInRaid, IsInGroup, GetNumGroupMembers = IsInRaid, IsInGroup, GetNumGroupMembers
+local UnitIsUnit, UnitBuff, GetTime = UnitIsUnit, UnitBuff, GetTime
 
 local ToK2 = Meter.ToK2
 local PercentColor = Meter.PercentColor
@@ -53,7 +54,8 @@ Meter.Threat = Threat
 
 local attachedWin = nil
 local ticker = nil
-local list = {}          -- { name, relPct, isTanking, role, class, absThreat, absPct }
+local list = {}          -- { name, relPct, isTanking, role, class, absThreat, absPct } (+ 8-10 the row's text,
+                         --   11 a word in place of the percent, 12 the unit, 13 its pull line: 1.1 in melee, 1.3 at range)
 local listByName = {}
 local listGuid = nil     -- the mob the list was measured against (the fast rows: same mob only)
 
@@ -246,9 +248,19 @@ local function AddCandidate(u)
         candidates[#candidates + 1] = u
     end
 end
+-- WITH A FRIENDLY TARGET (2026-12-01; a healer has the tank targeted):
+-- the enemy that player is fighting leads the chain, so the window and
+-- the reading show the fight you are healing. threat.friendTarget, on
+-- unless unticked. Nothing reports that mob's threat moving (the game's
+-- threat events name real unit tokens, never a target's target), so it
+-- is read at the scan's and the reader's own pace.
+local function FriendsEnemy()
+    return Meter.DB().threat.friendTarget ~= false
+end
 local function GatherCandidates()
     wipe(candidates)
     AddCandidate("target")
+    if #candidates == 0 and FriendsEnemy() then AddCandidate("targettarget") end
     AddCandidate("softenemy")
     if UnitExists("softenemy") and C_NamePlate and C_NamePlate.GetNamePlates then
         local guid = ns.SafeGUID("softenemy")   -- (nil while WoW Forever hides it)
@@ -265,6 +277,40 @@ local function GatherCandidates()
     end
     AddCandidate("mouseover")
     return #candidates
+end
+
+-- ============================================================
+-- WHO IT IS REALLY ON (2026-12-01, ns.RealTarget in Core_Services: the
+-- Noth kill it comes from is told there). The game names as "the tank"
+-- whoever has the most threat, even while the boss cannot hit that
+-- player and is on somebody else. So when the boss has settled on a
+-- player (half a second, not a cast) and the game names another tank,
+-- the one it is on has it: the list and your own reading are measured
+-- against that player, and when that player is you, you have aggro -
+-- the row, the voice, the glow.
+-- ============================================================
+local RealTarget = ns.RealTarget
+local Held, Looking = RealTarget.Held, RealTarget.Looking
+local OVER = 999                      -- (a percent against a holder with next to no threat)
+
+-- under something a boss's swings cannot go through (the game keeps such
+-- a player at the top of its threat list all the same): said on his row
+local IMMUNE = {
+    [3169] = true,                                   -- Limited Invulnerability Potion
+    [11958] = true,                                  -- Ice Block
+    [642] = true, [1020] = true,                     -- Divine Shield
+    [498] = true, [5573] = true,                     -- Divine Protection
+    [1022] = true, [5599] = true, [10278] = true,    -- Blessing of Protection
+}
+local IMMUNE_WORD = "immune"
+local function Unhittable(unit)
+    if not UnitBuff then return false end
+    for i = 1, 40 do
+        local name, _, _, _, _, _, _, _, _, id = UnitBuff(unit, i)
+        if not name then return false end
+        if IMMUNE[id] then return true end
+    end
+    return false
 end
 
 local function ReadThreat(unit, target)
@@ -296,11 +342,51 @@ local function ScanAgainst(target)
             e[5] = member.class
             e[6] = threatValue or 0
             e[7] = isTanking and 100 or (rawPct or 0)
+            e[11] = nil
+            e[12] = member.unit
+            -- this member's pull line (melee 1.1, range 1.3), off the game's two percentages
+            e[13] = (rawPct and threatPct and threatPct > 0 and rawPct / threatPct >= 1.2) and 1.3 or 1.1
             list[n] = e
         end
     end
     for i = #list, n + 1, -1 do list[i] = nil end
     return n
+end
+
+-- THE LIST AGAINST WHOEVER REALLY HAS IT (WHO IT IS REALLY ON, above).
+-- Nothing changes while the boss is on the player the game names (one
+-- compare). Otherwise the player it is on is the tank row at 100% and
+-- everyone else is their own threat over that player's, by their own
+-- pull line (110% in melee, 130% at range); a named tank the boss
+-- cannot hit says "immune" in place of his percent.
+local listHolder = nil        -- the guid of the player the rows were measured against (nil: the game's own tank)
+local function Settle(mob, guid, now)
+    listHolder = nil
+    local held = guid and Held(mob, guid, now)
+    if not held then return end
+    local named
+    for i = 1, #list do
+        if list[i][3] then named = list[i] break end
+    end
+    if named and UnitIsUnit(held, named[12]) then return end
+    local real
+    for i = 1, #list do
+        if UnitIsUnit(held, list[i][12]) then real = list[i] break end
+    end
+    if not real then return end              -- on someone the list does not hold
+    local base = max(real[6], 1)
+    for i = 1, #list do
+        local e = list[i]
+        if e == real then
+            e[2], e[3], e[7] = 100, true, 100
+        else
+            e[3] = false
+            e[7] = min(e[6] / base * 100, OVER)
+            e[2] = min(e[7] / e[13], OVER)
+        end
+    end
+    if named and Unhittable(named[12]) then named[11] = IMMUNE_WORD end
+    listHolder = Looking(guid)
 end
 
 local function ByAbsolute(a, b) return a[6] > b[6] end
@@ -431,7 +517,7 @@ function Threat.Paint(win, lst, playerName)
             row.rightText:SetText("+" .. ToK2(headroom)
                 .. " (" .. format("%.1f", 100 - me[2]) .. "%)")
             row:SetValue(me[2])
-            local r, g = PercentColor(me[2])
+            local r, g = PercentColor(min(me[2], 100))
             row.tex:SetVertexColor(r, g, 0, 1)
         end
     end
@@ -469,13 +555,15 @@ function Threat.Paint(win, lst, playerName)
             name = DIM_NAME .. name .. "|r"
         end
         MeDress(row, mine and (meStyle == "line" or meStyle == "outline") and meStyle or nil, mr, mg, mb)
-        local barA = (meStyle == "dim" and not mine) and DIM_BAR or 1
+        -- (a tank the boss cannot hit: his row dimmed, a word for his percent)
+        local word = t[11]
+        local barA = ((meStyle == "dim" and not mine) or word) and DIM_BAR or 1
         row.leftText:SetText(name)
         -- (the text is kept with its two numbers: a repaint that moved
         -- one row's numbers builds one row's text)
-        if t[8] ~= t[6] or t[9] ~= pct then
-            t[8], t[9] = t[6], pct
-            t[10] = ToK2(t[6]) .. " (" .. format("%.1f", pct) .. "%)"
+        if t[8] ~= t[6] or t[9] ~= pct or t[14] ~= word then
+            t[8], t[9], t[14] = t[6], pct, word
+            t[10] = ToK2(t[6]) .. " (" .. (word or format("%.1f", pct) .. "%") .. ")"
         end
         row.rightText:SetText(t[10])
         row:SetValue(pct)
@@ -483,11 +571,11 @@ function Threat.Paint(win, lst, playerName)
             -- the tank: colored by how close the best non-tank is
             local otherPct = 0
             for _, o in ipairs(lst) do
-                if not o[3] then otherPct = o[2] break end
+                if not o[3] and not o[11] then otherPct = min(o[2], 100) break end
             end
             row.tex:SetVertexColor(otherPct * 0.01, abs(otherPct - 100) * 0.01, 0, barA)
         else
-            local r, g = PercentColor(pct)
+            local r, g = PercentColor(min(pct, 100))
             row.tex:SetVertexColor(r, g, 0, barA)
         end
     end
@@ -503,10 +591,14 @@ local function Tick()
     end
     local playerName = Meter.playerName or UnitName("player")
     local found = 0
-    listGuid = nil
+    listGuid, listHolder = nil, nil
     for _, unit in ipairs(candidates) do
         found = ScanAgainst(unit)
-        if found > 0 then listGuid = ns.SafeGUID(unit) break end
+        if found > 0 then
+            listGuid = ns.SafeGUID(unit)
+            Settle(unit, listGuid, GetTime())
+            break
+        end
     end
     if found == 0 then HideRows() return end
     Threat.Paint(win, list, playerName)
@@ -517,9 +609,26 @@ end
 -- show was measured against that same mob, those two entries take the
 -- new numbers and the rows are painted again - no query here, and
 -- nothing at all when neither number moved. r = the reader's reading.
+local RequestRescan
+local askedFor = false        -- the holder the last early scan was asked for (false: none)
 local function FastRows(r)
     local win = attachedWin
     if not (win and ticker and listGuid and r.active and r.guid == listGuid) then return end
+    -- WHO IT IS REALLY ON: the reader measures against another player
+    -- than the rows do (the boss just settled on someone, or went back to
+    -- the game's tank) - the whole list is measured again now, once, not
+    -- at the next second; and rows measured against the player it is
+    -- really on wait for the scan (the two numbers below are the game's)
+    local holder = r.holder
+    if holder ~= listHolder then
+        if holder ~= askedFor then
+            askedFor = holder
+            RequestRescan()
+        end
+        return
+    end
+    askedFor = false
+    if listHolder then return end
     local playerName = Meter.playerName or UnitName("player")
     local tankName = r.tankUnit and r.tankName or nil
     local mine, tank
@@ -573,7 +682,7 @@ local function Rescan()
     if not ticker or not attachedWin then return end
     Tick()
 end
-local function RequestRescan()
+function RequestRescan()
     if rescanPending then return end
     rescanPending = true
     C_Timer.After(0.2, Rescan)
@@ -701,6 +810,12 @@ end
 --     pullIn     seconds until you pull at the rates you and the tank are
 --                going (nil = never), headroom, myRate, tankRate, factor,
 --                myValue, tankValue, tankUnit, tankName: THE TANK below
+--     real       true when tanking was read off the boss's own target
+--                (WHO IT IS REALLY ON): it is on you though the game
+--                names another tank
+--     holder     the guid of the player the boss is really on while the
+--                game names another tank (you when real; otherwise pct /
+--                raw / tankValue / tankUnit are against that player)
 --   ns.Threat.Refresh()   an option changed: start or stop as needed
 --
 -- A reader of it is { wants = fn() -> on, update = fn(reading, now,
@@ -770,6 +885,11 @@ end
 local function FindMob()
     local u, a, b, c, d, e = TryMob("target")
     if u then return u, a, b, c, d, e end
+    -- a friendly target: the enemy that player is fighting
+    if FriendsEnemy() then
+        u, a, b, c, d, e = TryMob("targettarget")
+        if u then return u, a, b, c, d, e end
+    end
     u, a, b, c, d, e = TryMob("softenemy")
     if u then return u, a, b, c, d, e end
     local plate = SoftPlate()
@@ -887,7 +1007,21 @@ function Reader.Predict(me, tank, myRate, tankRate, factor)
     return headroom / closing, headroom
 end
 
-local function Predict(r, mob, now, value)
+-- the boss is really on `held` (WHO IT IS REALLY ON) and that is not
+-- you: that player's threat, and - when the game names another tank -
+-- your own two percentages against that player instead
+local function Against(held, mob, r, value, factor)
+    local isTanking, _, _, _, hv = UnitDetailedThreatSituation(held, mob)
+    if ns.Hidden(isTanking, hv) or not hv then return nil end
+    if not isTanking then
+        r.raw = min(value / max(hv, 1) * 100, OVER)
+        r.pct = min(r.raw / factor, OVER)
+        r.holder = Looking(r.guid)
+    end
+    return held, hv
+end
+
+local function Predict(r, mob, now, value, held)
     r.pullIn, r.headroom, r.myRate, r.tankRate = nil, nil, nil, nil
     r.myValue, r.tankValue, r.tankUnit, r.tankName = value, nil, nil, nil
     if r.tanking or not value then
@@ -901,14 +1035,21 @@ local function Predict(r, mob, now, value)
     end
     r.factor = factor
     local tu, tv = TankOf(mob, r.guid, now)
+    local tid = tu
+    -- the boss is on someone other than that tank (one compare while it
+    -- is not): measured against the player it is on
+    if held and not (tu and UnitIsUnit(held, tu)) then
+        local hu, hv = Against(held, mob, r, value, factor)
+        if hu then tu, tv, tid = hu, hv, ns.SafeGUID(held) or held end
+    end
     if not tv and r.raw and r.raw > 0 then tv = value * 100 / r.raw end
     if not tv or tv <= 0 then return end
     r.tankUnit, r.tankValue = tu, tv
     if tu then r.tankName = UnitName(tu) end
     -- the window: a new mob or a new tank starts it over, and so does a
     -- threat drop (a fade, a taunt) - a rate across one means nothing
-    if ringGuid ~= r.guid or ringTankUnit ~= tu then RingReset(r.guid, tu) end
-    if ringN > 0 and (value < ringMe[ringHead] or tv < ringTank[ringHead]) then RingReset(r.guid, tu) end
+    if ringGuid ~= r.guid or ringTankUnit ~= tid then RingReset(r.guid, tid) end
+    if ringN > 0 and (value < ringMe[ringHead] or tv < ringTank[ringHead]) then RingReset(r.guid, tid) end
     ringHead = ringHead % RING + 1
     ringT[ringHead], ringMe[ringHead], ringTank[ringHead] = now, value, tv
     if ringN < RING then ringN = ringN + 1 end
@@ -942,6 +1083,15 @@ local function Read(now)
     r.unit, r.guid, r.status = unit, guid, status
     r.pct, r.raw = pct, raw or pct
     r.tanking = isTanking and true or false
+    -- WHO IT IS REALLY ON: settled on you though the game names another
+    -- tank - you have it; settled on another player - Predict measures
+    -- you against that one
+    r.real, r.holder = nil, nil
+    local held = Held(unit, guid, now)
+    if held and not r.tanking and UnitIsUnit(held, "player") then
+        r.tanking, r.real, r.holder, held = true, true, Looking(guid), nil
+        r.pct, r.raw = 100, 100
+    end
     local form = needsForm and GetShapeshiftForm and GetShapeshiftForm() or nil
     r.tankForm = TankForm(form)
     r.onPurpose = r.tanking and r.tankForm
@@ -961,7 +1111,7 @@ local function Read(now)
     r.stance = isWarrior and form or nil
     r.since = now - max(combatAt, seenAt[guid])
     r.settled = r.since >= THREAT_GRACE
-    Predict(r, unit, now, value)
+    Predict(r, unit, now, value, held)
     return r
 end
 
@@ -1044,6 +1194,12 @@ local threatEvents = CreateFrame("Frame")
 local otherEvents = CreateFrame("Frame")
 local otherUnit = nil
 local UNIT_EVENTS = type(threatEvents.RegisterUnitEvent) == "function"
+local function HoldPass()
+    if readTicker then Evaluate() end
+end
+RealTarget.OnTurn("Meter.threat", function()
+    if readTicker then C_Timer.After(RealTarget.HOLD + 0.02, HoldPass) end
+end)
 local function OnThreat(_, _, unit)
     if unit ~= "player" and unit ~= "target" and unit ~= reading.unit then return end
     stat.entered = stat.entered + 1
@@ -1061,6 +1217,7 @@ function FollowOther(unit)
     if unit then
         otherEvents:RegisterUnitEvent("UNIT_THREAT_LIST_UPDATE", unit)
         otherEvents:RegisterUnitEvent("UNIT_THREAT_SITUATION_UPDATE", unit)
+        otherEvents:RegisterUnitEvent("UNIT_TARGET", unit)      -- (the boss turning: WHO IT IS REALLY ON)
     end
 end
 
@@ -1071,6 +1228,7 @@ local function ReaderStart()
     if UNIT_EVENTS then
         threatEvents:RegisterUnitEvent("UNIT_THREAT_LIST_UPDATE", "player", "target")
         threatEvents:RegisterUnitEvent("UNIT_THREAT_SITUATION_UPDATE", "player", "target")
+        threatEvents:RegisterUnitEvent("UNIT_TARGET", "target")  -- (the boss turning: WHO IT IS REALLY ON)
     else
         threatEvents:RegisterEvent("UNIT_THREAT_LIST_UPDATE")
         threatEvents:RegisterEvent("UNIT_THREAT_SITUATION_UPDATE")
@@ -1084,6 +1242,7 @@ local function ReaderStop(keepSeen)
     if readTicker then readTicker:Cancel(); readTicker = nil end
     threatEvents:UnregisterEvent("UNIT_THREAT_LIST_UPDATE")
     threatEvents:UnregisterEvent("UNIT_THREAT_SITUATION_UPDATE")
+    if UNIT_EVENTS then threatEvents:UnregisterEvent("UNIT_TARGET") end
     FollowOther(nil)
     if not keepSeen then
         wipe(seenAt)

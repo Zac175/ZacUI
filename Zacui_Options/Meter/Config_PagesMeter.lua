@@ -339,6 +339,10 @@ local function FillMeter(P)
     local st, Meter = P.store, ns.Meter
     local win = st.win
     local threat = P.mode == "threat"
+    -- the corner sizes the window this mode draws (not the Header mode's
+    -- widened sample)
+    st.sizeMode = (P.mode ~= "header") and (threat and "threat" or "meter") or nil
+    if st.grip then st.grip:SetShown(st.sizeMode ~= nil) end
     local model = ModelWindow(threat)
     local w = math.max(100, tonumber(model.w) or 226)
     local h = math.max(50, tonumber(model.h) or 200)
@@ -445,6 +449,62 @@ local function BuildPreview(canvas, P)
     st.win = Meter.NewPreviewWindow(canvas, 226, 200)
     st.win.frame:SetPoint("CENTER", canvas, "CENTER", 0, 0)
     st.serial = 0
+    -- EDIT IN PLACE (2026-12-01): the sample window is a control too. Drag
+    -- its bottom-right corner and that is the window's width and height -
+    -- the threat window's in the Threat mode, the first meter window's
+    -- otherwise (ModelWindow) - exactly what the Position tab's two
+    -- sliders set. The sample follows the mouse; the saved size, the live
+    -- windows and the page are written once, when the corner is let go.
+    do
+        local f = st.win.frame
+        local grip = CreateFrame("Button", nil, f)
+        grip:SetSize(16, 16)
+        grip:SetPoint("BOTTOMRIGHT", 0, 0)
+        grip:SetFrameLevel(f:GetFrameLevel() + 20)
+        if UI.GripArt then UI.GripArt(grip) end
+        UI.Tooltip(grip, "Drag to size", "Sets this window's width and height (the same two numbers as on the Position tab).")
+        local drag
+        local function Sized()
+            local scale = f:GetEffectiveScale() or 1
+            local x, y = GetCursorPosition()
+            local w = math.floor(math.max(100, math.min(600, drag.w + (x - drag.x) / scale)) + 0.5)
+            local h = math.floor(math.max(50, math.min(600, drag.h - (y - drag.y) / scale)) + 0.5)
+            return w, h
+        end
+        grip:SetScript("OnMouseDown", function(self, btn)
+            if btn ~= "LeftButton" or not st.sizeMode then return end
+            local x, y = GetCursorPosition()
+            drag = { x = x, y = y, w = f:GetWidth(), h = f:GetHeight() }
+            if UI.GripHold then UI.GripHold(self) end
+            self:SetScript("OnUpdate", function()
+                local w, h = Sized()
+                f:SetSize(w, h)
+            end)
+        end)
+        grip:SetScript("OnMouseUp", function(self)
+            self:SetScript("OnUpdate", nil)
+            if not drag then return end
+            local w, h = Sized()
+            drag = nil
+            local model = ModelWindow(st.sizeMode == "threat")
+            if model.w ~= w or model.h ~= h then
+                model.w, model.h = w, h
+                if Meter.RestyleAll then Meter.RestyleAll() end
+                MeterRefresh()
+                if ns.SettingsChanged then ns.SettingsChanged("meter.preview") end
+                if ns.RefreshConfig then ns.RefreshConfig() end
+            end
+        end)
+        grip:Hide()
+        st.grip = grip
+        -- (for the tests: what a drag to this size writes)
+        st.DragTo = function(w, h)
+            local model = ModelWindow(st.sizeMode == "threat")
+            model.w, model.h = w, h
+            if Meter.RestyleAll then Meter.RestyleAll() end
+            MeterRefresh()
+        end
+    end
     -- the raid summary's night card, drawn by the summary itself
     local host = UI.Box(canvas, "ui", "windowBg")
     host:SetAllPoints(canvas)
@@ -877,6 +937,8 @@ local function Tab_general(L)
     BindCheck(L, t, "hidePullBar", "Hide the 'You pull at' bar", nil)
     BindCheck(L, t, "onlyMyGroup", "Raid: only my group", nil)
     BindCheck(L, t, "showPartyPets", "Show party pets", nil)
+    BindCheckD(L, t, "friendTarget", "With a friendly target, show the enemy they are fighting",
+        "A healer with the tank targeted sees the threat on the tank's enemy.", true)
     local function ThreatOptions()
         local T = Meter and Meter.Threat
         if T and T.ApplyOptions then T.ApplyOptions() end

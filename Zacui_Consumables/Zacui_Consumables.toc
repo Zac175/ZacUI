@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Consumables|r
 ## Notes: ZacUI consumable bars: flasks, elixirs, food and jujus, potions, weapon stones and oils - one click each. Readycheck's consumables, potion and weapon bars, ZacUI's way.
 ## Author: Zac
-## Version: 3.0.22
+## Version: 3.0.23
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -24,6 +24,8 @@ Display\CB_Button.lua
 Core\CB_Voice.lua
 Display\CB_Bars.lua
 Import\CB_Import.lua
+# "A consumable the bars do not know landed in your bags: add it?" (2026-12-01)
+Core\CB_AskAdd.lua
 
 # This part's settings pages load on demand with ZacUI's settings window:
 # the Zacui_Options addon, Consumables folder (2026-11-13). Their rows in the

@@ -785,14 +785,14 @@ RegisterPage("Maps", function(L)
             L:EndCard()
         end
 
-        -- (2026-11-20) UNDER THE MAP (UIF_Movers): on unless switched off
+        -- (2026-11-20, every window since 2026-12-01) UNDER THE MAP (UIF_Movers): on unless switched off
         if ns.UnderMap then
-            L:Card("What is under the map")
-            local ucb = UI.Checkbox(L.current, "Pieces on screen go behind the open map", ns.UnderMap.On(),
+            L:Card("What is under open windows")
+            local ucb = UI.Checkbox(L.current, "Pieces on screen go behind open windows", ns.UnderMap.On(),
                 function(checked) ns.UnderMap.Set(checked and true or false) end,
-                { tooltip = "While the map window is open, a bar, an icon, a reminder or a text of ZacUI's that "
-                    .. "the map lies over is drawn behind it instead of on top, and comes back when the map "
-                    .. "closes. Windows opened over the map stay over it. A piece that holds buttons cannot "
+                { tooltip = "While a window is open (the game's options, the map, a bag, another addon's window), a bar, "
+                    .. "an icon, a reminder or a text of ZacUI's that it lies over is drawn behind it instead of "
+                    .. "on top, and comes back when it closes. A piece that holds buttons cannot "
                     .. "change in a fight: it follows when the fight ends." })
             L:Row(ucb, 17)
             L:EndCard()

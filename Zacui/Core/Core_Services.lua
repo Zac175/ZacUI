@@ -13,6 +13,8 @@
 --   ns.CLEU      one combat-log reader; listeners by sub-event
 --   ns.Swings    your own swings on WoW Forever (no combat log there)
 --   ns.Roster    the group: units, GUID/name -> unit, class
+--   ns.RealTarget  who a mob is really on (its own target, once that
+--                has lasted), for when the game's threat list does not say
 --   ns.PlayerAuras   the player's own buffs/debuffs, one read per change
 --                (Readycheck's RC.Auras is used when it is loaded, so
 --                both addons share that one read)
@@ -520,6 +522,80 @@ rosterFrame:SetScript("OnEvent", function(_, event, unit)
     end
     rDirty = true
     RosterAnnounce()
+end)
+
+------------------------------------------------------------------------
+-- ns.RealTarget - who a mob is really on (2026-12-01).
+-- Zac, Noth, a 0:46 kill: "after a blink the boss was hitting me and the
+-- meter wasnt showing real aggro". The log of it: Noth blinked at 0:34
+-- (all threat gone), a mage took him, was hit once and drank an
+-- Invulnerability potion. For its six seconds Noth could not hit the
+-- mage and went down the raid instead: two swings on one warrior, then
+-- two on Zac, who died with his threat reading 24.5%. The game's threat
+-- numbers never showed any of it: the mage still had the most threat, so
+-- the game went on naming him as the tank and everyone was still
+-- measured against him.
+-- So a mob's own target is read as well. Once it has looked at the same
+-- unit for HOLD seconds without casting (a cast turns a mob to its
+-- spell's target for as long as the cast takes), that unit is the one
+-- it is on, whatever the threat list says.
+--   RealTarget.Held(mob, guid, now)  the unit token of who `mob` (a unit
+--        token, its guid) has settled on ("targettarget" and the like),
+--        nil while that is not settled
+--   RealTarget.OnMe(mob, guid, now)  true when that is you (one compare
+--        while it is not)
+--   RealTarget.Looking(guid)         the guid it is looking at (settled or not)
+--   RealTarget.OnTurn(key, fn)       fn() when a mob turns to someone new
+--        (to look again when the HOLD is up); nil fn removes it
+-- Nothing is kept between fights. On WoW Forever an enemy's target is
+-- hidden in a fight: never settled there.
+------------------------------------------------------------------------
+local RealTarget = { HOLD = 0.5 }
+ns.RealTarget = RealTarget
+local rtLook, rtSince = {}, {}        -- mob guid -> the guid it is looking at, and since when
+local rtTurn = {}                     -- key -> fn
+local RT_TARGET = setmetatable({}, { __index = function(t, u)
+    local s = u .. "target"
+    rawset(t, u, s)
+    return s
+end })
+local function RTCasting(u)
+    return (UnitCastingInfo and UnitCastingInfo(u) or UnitChannelInfo and UnitChannelInfo(u)) and true or false
+end
+function RealTarget.Held(mob, guid, now)
+    local tt = RT_TARGET[mob]
+    local who = ns.SafeGUID(tt)
+    if not who or RTCasting(mob) then
+        rtLook[guid] = nil
+        return nil
+    end
+    if rtLook[guid] ~= who then
+        rtLook[guid], rtSince[guid] = who, now
+        for _, fn in pairs(rtTurn) do
+            local ok, err = pcall(fn)
+            if not ok then Report(err) end
+        end
+    end
+    if now - rtSince[guid] < RealTarget.HOLD then return nil end
+    return tt
+end
+local rtMe = nil
+function RealTarget.OnMe(mob, guid, now)
+    if not UnitIsUnit(RT_TARGET[mob], "player") then
+        -- (a look at you that ended: the next one starts its own HOLD)
+        rtMe = rtMe or ns.SafeGUID("player")
+        if rtLook[guid] == rtMe then rtLook[guid] = nil end
+        return false
+    end
+    return RealTarget.Held(mob, guid, now) ~= nil
+end
+function RealTarget.Looking(guid) return rtLook[guid] end
+function RealTarget.OnTurn(key, fn) rtTurn[key] = fn end
+local rtFrame = CreateFrame("Frame")
+rtFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
+rtFrame:SetScript("OnEvent", function()
+    wipe(rtLook)
+    wipe(rtSince)
 end)
 
 ------------------------------------------------------------------------

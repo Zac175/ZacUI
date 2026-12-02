@@ -509,6 +509,22 @@ local function Tab_items(L)
     L:EndCard()
 
     L:Card("Your own items")
+    -- (CB_AskAdd: a consumable outside the bars' lists that lands in the bags)
+    if CB.AskAdd then
+        Check(L, "Ask to add a consumable the bars do not know when it lands in my bags", c.askToAdd == true, function(v)
+            c.askToAdd = v and true or nil
+            CB.AskAdd.Apply()
+            Changed()
+        end, "Yes puts it among your own items below. No is remembered for that item.")
+        local n = CB.AskAdd.DeclinedCount()
+        if n > 0 then
+            local again = UI.Button(L.current, "Ask again about the " .. n .. " I said no to", { width = 240, onClick = function()
+                CB.AskAdd.ForgetDeclined()
+                Changed() Rebuild()
+            end })
+            L:Row(again, M.BUTTON_H + 6)
+        end
+    end
     local addId, addCat = nil, "custom"
     local eb = UI.EditBox(L.current, { width = 140, hint = "Item ID", onChange = function(t) addId = tonumber(t) end,
         onEnter = function(t) addId = tonumber(t) end })

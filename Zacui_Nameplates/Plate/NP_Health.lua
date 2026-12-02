@@ -887,6 +887,13 @@ local function ThreatColor(f, d, fk)
             threatPct, threatRead, threatTank, threatStatus = nil, false, nil, nil
             return nil, false
         end
+        -- on the mob's list, not named as its tank, and it has settled
+        -- on you all the same (ns.RealTarget: the game goes on naming a
+        -- player it cannot hit): it is yours, at 100%
+        if status ~= nil and not isTanking and f.guid and ns.RealTarget
+            and ns.RealTarget.OnMe(unit, f.guid, GetTime()) then
+            isTanking, status, threatPct = true, 3, 100
+        end
         threatRead, threatTank, threatStatus = true, isTanking, status
     elseif UnitThreatSituation then
         status = UnitThreatSituation("player", unit)

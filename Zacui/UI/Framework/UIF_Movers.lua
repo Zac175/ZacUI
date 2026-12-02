@@ -1742,13 +1742,60 @@ do
     local providers = {}
     local seen = {}
     local netList, netCount = {}, -1
-    local ticker, hooked
+    local ticker
     local waiting = false          -- a secure frame could not be touched in a fight
     local working = false          -- our own layer change: the hooks stay quiet
     local active = false           -- the map is open as a window and the switch is on
     local deep = true              -- this look also walks the pieces' children
     local tick = 0
-    local map, ml, mb, mr, mt, mapRank, below, screenW, screenH
+    local screenW, screenH = 0, 0
+    -- THE WINDOWS (2026-12-01, Zac, with a picture of the raid consumes
+    -- reminder drawn over the game's Options: "you need to fix this issue
+    -- everywhere not just in the places i tell you my addon hud stuff
+    -- overlapping menus and ingame options ... this should apply to all of
+    -- my addons"). The map was ONE window. A piece now goes under ANY open
+    -- window its box overlaps, one layer under the lowest of them:
+    --   1. the game's own windows by name (GAME_WINDOWS) and every bag;
+    --   2. whatever the game closes with Escape (UISpecialFrames), its
+    --      panels (UIPanelWindows) and menus (UIMenus): the game's own
+    --      lists, so every addon's windows that are on them too;
+    --   3. what an addon of this family names for the others
+    --      (_G.ZacWindowNames, name -> true);
+    --   4. THE LOOK OF A WINDOW: a frame straight on the screen that is
+    --      "top level" (it comes to the front when clicked) and takes the
+    --      mouse - an addon's options window nobody listed.
+    -- Never a frame on LOW or under (unit frames, the chat), never one that
+    -- fills the screen (a holder or a dim, not a window; the map full
+    -- screen is over everything by itself) and never one of our pieces.
+    -- COST while nothing is open: one look a second at the windows known
+    -- so far (is one showing), names read again every fifth; a window's own
+    -- show starts the work at once. Open: as before, four looks a second.
+    local GAME_WINDOWS = { "WorldMapFrame", "SettingsPanel", "GameMenuFrame", "AddonList", "HelpFrame", "MacroFrame",
+        "KeyBindingFrame", "ChatConfigFrame", "ColorPickerFrame", "OpacityFrame", "InterfaceOptionsFrame", "VideoOptionsFrame",
+        "AudioOptionsFrame", "CharacterFrame", "SpellBookFrame", "PlayerTalentFrame", "TalentFrame", "ClassTalentFrame",
+        "PlayerSpellsFrame", "QuestLogFrame", "QuestLogDetailFrame", "FriendsFrame", "GuildFrame", "CommunitiesFrame",
+        "ChannelFrame", "RaidInfoFrame", "PVPFrame", "BattlefieldFrame", "WorldStateScoreFrame", "LFGParentFrame", "PVEFrame",
+        "MerchantFrame", "MailFrame", "OpenMailFrame", "AuctionFrame", "AuctionHouseFrame", "BankFrame", "GuildBankFrame",
+        "TradeFrame", "GossipFrame", "QuestFrame", "ItemTextFrame", "TaxiFrame", "FlightMapFrame", "ClassTrainerFrame",
+        "CraftFrame", "TradeSkillFrame", "ProfessionsFrame", "InspectFrame", "DressUpFrame", "SideDressUpFrame", "LootFrame",
+        "PetStableFrame", "TabardFrame", "GuildRegistrarFrame", "PetitionFrame", "ItemSocketingFrame", "BarberShopFrame",
+        "CollectionsJournal", "EncounterJournal", "AchievementFrame", "CalendarFrame", "TimeManagerFrame", "EngravingFrame",
+        "EditModeManagerFrame", "ContainerFrameCombinedBags", "StaticPopup1", "StaticPopup2", "StaticPopup3", "StaticPopup4",
+        "DropDownList1", "DropDownList2", "DropDownList3" }
+    for i = 1, 13 do GAME_WINDOWS[#GAME_WINDOWS + 1] = "ContainerFrame" .. i end
+    local MIN_W, MIN_H = 40, 20                    -- smaller than this is no window
+    local named = {}                               -- name -> its frame, once there is one
+    local wins, winCount, winAt = {}, -1, 0        -- frames with the look of a window (4)
+    local coverHooks = setmetatable({}, weak)      -- window -> true: its show and hide are watched
+    local covers, nCovers, coverSet = {}, 0, {}    -- this look's open windows: { frame, l, b, r, t, rank }
+    local allMin                                   -- the lowest layer among them
+    local watcher, watchTick = nil, 0
+    local Start, Stop
+    -- A PIECE IS NEVER A WINDOW, whatever list it is on (a reminder that
+    -- closes with Escape is on the game's Escape list): each look first
+    -- gathers every piece there is, and none of them is counted as a window.
+    local pieceSet = setmetatable({}, weak)        -- frame -> true: one of our pieces
+    local cand, nCand, collecting = {}, 0, false   -- this look's pieces, gathered before the windows
 
     function Under.On()
         local c = type(ZacUIDB) == "table" and ZacUIDB.config
@@ -1763,7 +1810,6 @@ do
         return rec ~= nil and rec.moved == true
     end
 
-    local function Map() return _G.WorldMapFrame end
     local function Rank(st) return RANK[st or ""] or 3 end
     -- l, b, r, t in real screen pixels (nil when the frame has no box yet)
     local function Rect(f)
@@ -1773,6 +1819,129 @@ do
         local sc = f:GetEffectiveScale() or 1
         return l * sc, b * sc, (l + w) * sc, (b + h) * sc
     end
+    -- ---- the open windows ----
+    local function NamedPiece(f)
+        local name = f.GetName and f:GetName()
+        return name ~= nil and PIECE_NAMES[name] == true
+    end
+    -- l, b, r, t, rank of a window that is open now and can cover a piece; nil otherwise
+    local function Open(f)
+        if type(f) ~= "table" or not f.IsVisible or (f.IsForbidden and f:IsForbidden()) then return nil end
+        if not f:IsVisible() or (pieceSet[f] or pieces[f] or always[f] or NamedPiece(f)) then return nil end
+        local rank = Rank(f:GetFrameStrata())
+        if rank < RANK.MEDIUM then return nil end
+        if f.GetEffectiveAlpha and (f:GetEffectiveAlpha() or 1) < 0.05 then return nil end
+        local l, b, r, t = Rect(f)
+        if not l or (r - l) < MIN_W or (t - b) < MIN_H then return nil end
+        if screenW > 0 and (r - l) >= screenW * 0.9 and (t - b) >= screenH * 0.9 then return nil end
+        return l, b, r, t, rank
+    end
+    local function OpenSafe(f)
+        local ok, l, b, r, t, rank = pcall(Open, f)
+        if ok then return l, b, r, t, rank end
+    end
+    local OnCoverShow, OnCoverHide
+    local function HookCover(f)
+        if coverHooks[f] or not f.HookScript then return end
+        coverHooks[f] = true
+        pcall(f.HookScript, f, "OnShow", OnCoverShow)
+        pcall(f.HookScript, f, "OnHide", OnCoverHide)
+    end
+    -- names -> the frames that exist by now
+    local function Resolve()
+        local function take(name)
+            if type(name) ~= "string" or named[name] then return end
+            local f = _G[name]
+            if type(f) == "table" and f.GetFrameStrata and f.IsVisible and not (f.IsForbidden and f:IsForbidden()) then
+                named[name] = f
+                HookCover(f)
+            end
+        end
+        for i = 1, #GAME_WINDOWS do take(GAME_WINDOWS[i]) end
+        local list = _G.UISpecialFrames
+        if type(list) == "table" then for i = 1, #list do take(list[i]) end end
+        list = _G.UIMenus
+        if type(list) == "table" then for i = 1, #list do take(list[i]) end end
+        list = _G.UIPanelWindows
+        if type(list) == "table" then for name in pairs(list) do take(name) end end
+        list = _G.ZacWindowNames
+        if type(list) == "table" then for name in pairs(list) do take(name) end end
+    end
+    -- (on HIGH or above, or with a close button: a top-level frame on MEDIUM with neither is as
+    -- likely another addon's bar or raid frame, and a piece does not go under those)
+    local function LooksLikeWindow(f)
+        if type(f) ~= "table" or not f.IsToplevel or not f.GetFrameStrata or (f.IsForbidden and f:IsForbidden()) then return false end
+        if not (f:IsToplevel() and f.IsMouseEnabled ~= nil and f:IsMouseEnabled()) then return false end
+        if Rank(f:GetFrameStrata()) >= RANK.HIGH then return true end
+        return (rawget(f, "CloseButton") or rawget(f, "closeButton") or rawget(f, "Close") or rawget(f, "close")) ~= nil
+    end
+    local WIN_W, WIN_H = 160, 120
+    local function OpenWin(f)
+        local l, b, r, t, rank = OpenSafe(f)
+        if l and (r - l) >= WIN_W and (t - b) >= WIN_H then return l, b, r, t, rank end
+    end
+    -- (read again when a frame was made since, and then at most every five seconds)
+    local function Wins()
+        local n = UIParent.GetNumChildren and UIParent:GetNumChildren() or 0
+        local now = GetTime and GetTime() or 0
+        if n ~= winCount and (winCount < 0 or now - winAt >= 5) then
+            winCount, winAt = n, now
+            wipe(wins)
+            local kids = { UIParent:GetChildren() }
+            for i = 1, #kids do
+                local ok, yes = pcall(LooksLikeWindow, kids[i])
+                if ok and yes then
+                    wins[#wins + 1] = kids[i]
+                    HookCover(kids[i])
+                end
+            end
+        end
+        return wins
+    end
+    local function ScreenSize()
+        local us = UIParent:GetEffectiveScale() or 1
+        screenW, screenH = (UIParent:GetWidth() or 0) * us, (UIParent:GetHeight() or 0) * us
+    end
+    -- true when a window is open (the cheap question the idle watch asks)
+    local function AnyOpen()
+        for _, f in pairs(named) do
+            if OpenSafe(f) then return true end
+        end
+        for i = 1, #wins do
+            if OpenWin(wins[i]) then return true end
+        end
+        return false
+    end
+    local function BuildCovers()
+        nCovers, allMin = 0, nil
+        wipe(coverSet)
+        local function add(f, look)
+            if coverSet[f] then return end
+            local l, b, r, t, rank
+            if look then l, b, r, t, rank = OpenWin(f) else l, b, r, t, rank = OpenSafe(f) end
+            if not l then return end
+            coverSet[f] = true
+            nCovers = nCovers + 1
+            local c = covers[nCovers]
+            if not c then c = {} covers[nCovers] = c end
+            c[1], c[2], c[3], c[4], c[5], c[6] = l, b, r, t, rank, f
+            if not allMin or rank < allMin then allMin = rank end
+        end
+        for _, f in pairs(named) do add(f) end
+        local w = Wins()
+        for i = 1, #w do add(w[i], true) end
+    end
+    -- the lowest layer among the open windows this box overlaps (nil: none)
+    local function LimitFor(l, b, r, t)
+        local lim
+        for i = 1, nCovers do
+            local c = covers[i]
+            if r > c[1] + 1 and l < c[3] - 1 and t > c[2] + 1 and b < c[4] - 1 and (not lim or c[5] < lim) then lim = c[5] end
+        end
+        return lim
+    end
+    function Under.Covers() return nCovers, covers end
+
     -- the piece's box; a holder with no size of its own is as big as what it holds
     local function Box(f)
         local l, b, r, t = Rect(f)
@@ -1858,9 +2027,13 @@ do
         for f in pairs(lowered) do pcall(Restore, f) end
     end
 
-    local function Lower(f, walk)
+    -- limit: the layer of the lowest open window over the piece. The piece (and each child
+    -- on a layer of its own) goes one under it when its own layer is that high, and back to
+    -- its own when a higher window is all that is left over it.
+    local function Lower(f, walk, limit)
         local rec = lowered[f]
         local combat = InCombatLockdown and InCombatLockdown()
+        local below = BY_RANK[limit - 1]
         if not rec then
             rec = { kids = {} }
             lowered[f] = rec
@@ -1872,26 +2045,43 @@ do
             end)
             walk = true
         end
+        if rec.limit ~= limit then walk = true end
+        rec.limit = limit
         local st = f:GetFrameStrata()
-        if Rank(st) >= mapRank then
+        local own = (rec.put and st == rec.put) and rec.had or st      -- the layer the piece itself asks for
+        if Rank(own) >= limit then
+            if st ~= below then
+                if combat and Protected(f) then
+                    waiting = true
+                else
+                    rec.had, rec.put, rec.moved = own, below, true
+                    Set(f, below)
+                end
+            end
+        elseif rec.put and st == rec.put then
             if combat and Protected(f) then
                 waiting = true
             else
-                rec.had, rec.put, rec.moved = st, below, true
-                Set(f, below)
+                Set(f, rec.had)
+                rec.put, rec.had = nil, nil
             end
         end
         if walk then
             EachKid(f, KID_DEPTH, function(k)
                 local ks = k:GetFrameStrata()
-                if Rank(ks) >= mapRank then
-                    if combat and Protected(k) then
-                        waiting = true
-                    else
-                        rec.kids[k] = ks
-                        rec.moved = true
-                        Set(k, below)
+                local kown = rec.kids[k] or ks
+                if Rank(kown) >= limit then
+                    if ks ~= below then
+                        if combat and Protected(k) then
+                            waiting = true
+                        else
+                            rec.kids[k] = kown
+                            rec.moved = true
+                            Set(k, below)
+                        end
                     end
+                elseif rec.kids[k] and ks ~= kown and Rank(ks) < Rank(kown) then
+                    if combat and Protected(k) then waiting = true else Set(k, kown) end
                 end
             end)
         end
@@ -1919,34 +2109,41 @@ do
     end
     -- with: nil = by its own box, true / false = as the frame it hangs beside
     Look = function(f, with)
-        if type(f) ~= "table" or not f.GetFrameStrata or f == map or seen[f] then return end
+        if type(f) ~= "table" or not f.GetFrameStrata or coverSet[f] or seen[f] then return end
         if f.IsForbidden and f:IsForbidden() then return end
         seen[f] = true
         Hook(f)
-        local under = false
+        local under = false          -- false, or the layer of the lowest open window over it
         if f.IsShown and f:IsShown() and not IsWindow(f) then
             if with ~= nil then
                 under = with
             elseif always[f] then
-                under = true
+                under = allMin or false
             else
                 local l, b, r, t = Box(f)
-                if l and r > ml + 1 and l < mr - 1 and t > mb + 1 and b < mt - 1
-                   -- (a frame that fills the screen holds pieces; it is not one)
-                   and not ((r - l) >= screenW * 0.9 and (t - b) >= screenH * 0.9) then
-                    under = true
+                -- (a frame that fills the screen holds pieces; it is not one)
+                if l and not ((r - l) >= screenW * 0.9 and (t - b) >= screenH * 0.9) then
+                    under = LimitFor(l, b, r, t) or false
                 end
             end
         end
-        if under then Lower(f, deep) else Restore(f) end
+        if under then Lower(f, deep, under) else Restore(f) end
         local sats = rawget(f, "_zSatellites")
         if type(sats) == "table" then
             for i = 1, #sats do Look(sats[i], under) end
         end
     end
     local function LookSafe(f, how)
-        if type(f) == "table" then
-            if how == "piece" then pieces[f] = true elseif how == "always" then always[f] = true end
+        if type(f) ~= "table" then return end
+        if how == "piece" then pieces[f] = true elseif how == "always" then always[f] = true end
+        if collecting then
+            if f.GetFrameStrata and not (f.IsForbidden and f:IsForbidden()) then
+                nCand = nCand + 1
+                cand[nCand] = f
+                local okw, isWin = pcall(IsWindow, f)
+                pieceSet[f] = (okw and not isWin) or nil
+            end
+            return
         end
         pcall(Look, f)
     end
@@ -1956,8 +2153,11 @@ do
     -- global name is judged by that name alone, so a window of the game's
     -- that ZacUI skinned (and so wrote fields on) stays the game's.
     -- (never the two map parts' own frames: what belongs to the map stays on the map)
+    -- (the family this file was loaded by: "Zacui" and its parts, or the one folder of a
+    -- stand-alone build made from this code)
+    local FAMILY = ((type(ADDON_NAME) == "string" and ADDON_NAME:match("^[^_]+")) or "Zacui"):lower()
     local function Ours(who)
-        return type(who) == "string" and who:find("^Zacui") ~= nil
+        return type(who) == "string" and who:sub(1, #FAMILY):lower() == FAMILY
             and who ~= "Zacui_WorldMap" and who ~= "Zacui_Maps"
     end
     local function Owned(f)
@@ -2027,26 +2227,14 @@ do
         end
     end
     Sweep = function()
-        map = Map()
-        active = Under.On() and map ~= nil and map:IsShown()
-        if active then
-            mapRank = Rank(map:GetFrameStrata())
-            -- (full screen it is over every piece by itself; on the lowest layers there is no "under")
-            if mapRank >= RANK.FULLSCREEN or mapRank <= 1 then
-                active = false
-            else
-                ml, mb, mr, mt = Rect(map)
-                active = ml ~= nil and (mr - ml) > 0 and (mt - mb) > 0
-            end
+        ScreenSize()
+        if not Under.On() then
+            nCovers, active = 0, false
+            RestoreAll()
+            return
         end
-        if not active then RestoreAll() return end
-        below = BY_RANK[mapRank - 1]
-        local us = UIParent:GetEffectiveScale() or 1
-        screenW, screenH = (UIParent:GetWidth() or 0) * us, (UIParent:GetHeight() or 0) * us
-        waiting = false
-        tick = tick + 1
-        deep = (tick % 2 == 1)
-        wipe(seen)
+        -- every piece there is, first (none of them is a window)
+        collecting, nCand = true, 0
         for _, m in ipairs(MOVERS) do
             if m.getFrame then
                 local ok, f = pcall(m.getFrame)
@@ -2059,51 +2247,89 @@ do
         if okNet and list then
             for i = 1, #list do LookSafe(list[i]) end
         end
+        collecting = false
+        BuildCovers()
+        active = nCovers > 0
+        if not active then RestoreAll() return end
+        waiting = false
+        tick = tick + 1
+        deep = (tick % 2 == 1)
+        wipe(seen)
+        for i = 1, nCand do pcall(Look, cand[i]) end
         -- a piece that is gone from every list (its part let go of it)
         for f in pairs(lowered) do
             if not seen[f] then pcall(Restore, f) end
         end
     end
 
-    local function Stop()
+    Stop = function()
         if ticker then ticker:Cancel() ticker = nil end
         active = false
         RestoreAll()
     end
-    local function Start()
+    Start = function()
         if not Under.On() then return end
+        if ticker then Under.Sweep() return end      -- (already looking: this window is seen now)
         -- (a frame looked at before its fields were written is asked again)
         for f, v in pairs(owned) do if v == false then owned[f] = nil end end
         netCount = -1
         tick = 0
         Under.Sweep()
-        if not ticker and C_Timer and C_Timer.NewTicker then
+        if not active then return end
+        if C_Timer and C_Timer.NewTicker then
             ticker = C_Timer.NewTicker(0.25, function()
-                local m = Map()
-                if not (m and m:IsShown()) then Stop() return end
                 Under.Sweep()
+                if not active then Stop() end
             end)
             if ns.Profiler and ns.Profiler.TrackTicker then ns.Profiler.TrackTicker(ticker, "movers.undermap") end
         end
     end
-    -- the switch (the Maps page): at once
+    -- A window's own show and hide: looked at in that moment, but never
+    -- more than ten times in a second (a frame that flickers costs no
+    -- more than that: the quarter-second look or the idle watch has it).
+    local burstAt, burst = -1, 0
+    local function Soon()
+        if working or not Under.On() then return false end
+        local now = GetTime and GetTime() or 0
+        if now - burstAt >= 1 or now < burstAt then burstAt, burst = now, 0 end
+        burst = burst + 1
+        return burst <= 10
+    end
+    OnCoverShow = function() if Soon() then Start() end end
+    OnCoverHide = function()
+        if ticker and Soon() then
+            Under.Sweep()
+            if not active then Stop() end
+        end
+    end
+    -- THE IDLE WATCH: is a window open that nobody's show told us about
+    local function WatchTick()
+        if ticker or not Under.On() then return end
+        watchTick = watchTick + 1
+        if watchTick % 5 == 0 then Resolve() end
+        pcall(Wins)
+        ScreenSize()
+        if AnyOpen() then Start() end
+    end
+    local function Watch()
+        if watcher then return end
+        if not (C_Timer and C_Timer.NewTicker) then return end
+        watcher = C_Timer.NewTicker(1, WatchTick)
+        if ns.Profiler and ns.Profiler.TrackTicker then ns.Profiler.TrackTicker(watcher, "movers.windowwatch") end
+    end
+    -- the switch: at once
     function Under.Set(on)
         if type(ZacUIDB) ~= "table" then return end
         ZacUIDB.config = ZacUIDB.config or {}
         if on then ZacUIDB.config.underMap = nil else ZacUIDB.config.underMap = false end
-        local m = Map()
-        if on and m and m:IsShown() then Start() else Stop() end
+        if on then Resolve() Start() else Stop() end
     end
+    -- (the name other files call at their start; the map is one of the windows now)
+    Under.Hook = function() Resolve() end
+    -- this addon's own settings window, for the family's other addons
+    _G.ZacWindowNames = _G.ZacWindowNames or {}
+    _G.ZacWindowNames["ZacUIConfigFrame"] = true
 
-    local function HookMap()
-        local m = Map()
-        if hooked or not (m and m.HookScript) then return end
-        hooked = true
-        m:HookScript("OnShow", Start)
-        m:HookScript("OnHide", Stop)
-        if m:IsShown() then Start() end
-    end
-    Under.Hook = HookMap
     local ev = CreateFrame("Frame")
     ev:RegisterEvent("PLAYER_LOGIN")
     ev:RegisterEvent("ADDON_LOADED")
@@ -2113,13 +2339,16 @@ do
             -- what a fight kept on the wrong layer, either way
             if waiting or next(lowered) then
                 waiting = false
-                local m = Map()
-                if m and m:IsShown() and Under.On() then Under.Sweep() else RestoreAll() end
+                Under.Sweep()
+                if not active and ticker then Stop() end
             end
             return
         end
-        if event == "ADDON_LOADED" and name ~= "Blizzard_WorldMap" then return end
-        HookMap()
-        if hooked then self:UnregisterEvent("ADDON_LOADED") end
+        -- (a part of the game or an addon that loads brings its windows)
+        Resolve()
+        if event == "PLAYER_LOGIN" then
+            Watch()
+            Start()
+        end
     end)
 end
