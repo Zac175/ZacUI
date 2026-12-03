@@ -1194,6 +1194,9 @@ local function BuildPopup()
     -- reset: back above the Warrior HUD's buff row (or the store's spot)
     HUD.RegisterMover("hesitation", "Hesitation Alert", holder, cfg,
         { reset = function() PlacePopup(holder) end,
+          on = function() return H.On and H.On() end,
+          sample = function(on) if H.Sample then H.Sample(on) end end,
+          about = "Tells you when you sit on a ready ability",
           -- (its own size in Edit Mode: the same number its corner grip sets)
           scale = { min = 0.6, max = 2,
               get = function() return tonumber(DB().scale) or 1 end,
@@ -2003,6 +2006,24 @@ function H:Preview()
     C_Timer.After(3, function()
         if not self.showing and popup then HidePopup() end
     end)
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the sample alert
+-- is held up while Edit Mode is open (no sound or voice), so its box shows
+-- what is being placed; a real alert is left as it is
+function H.On() local db = DB() return (db and db.enabled) and true or false end
+function H.Sample(on)
+    if on then
+        if H._sampling or not H.On() then return end
+        H._sampling = true
+        if H.showing then return end
+        local f = BuildPopup()
+        if f._leaving then f._leaving = nil if ns.Motion then ns.Motion.Stop(f) end end
+        f:Show()      -- (its OnShow fills the sample)
+    elseif H._sampling then
+        H._sampling = nil
+        if not H.showing then HidePopup() end
+    end
 end
 
 function H:ApplyAppearance()

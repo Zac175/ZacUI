@@ -313,6 +313,8 @@ J.List = function() return list end
 
 -- fills the window from the bags; shows or hides it
 function J.Refresh(test)
+    -- (Edit Mode holds the sample window up, J.Sample)
+    if J._sampling and J.On() then test = true end
     if not J.On() and not test then
         if win then win:Hide() end
         return 0
@@ -377,6 +379,20 @@ end
 -- ============================================================
 local ev
 local pending = false
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the sample
+-- window is held while Edit Mode is open, so its box shows what is placed
+function J.Sample(on)
+    if on then
+        if J._sampling or not J.On() then return end
+        J._sampling = true
+    elseif J._sampling then
+        J._sampling = nil
+    else
+        return
+    end
+    J.Refresh()
+end
+
 local function Schedule()
     if pending then return end
     pending = true
@@ -425,6 +441,7 @@ J.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Junk items", function() return win end, "CENTER", 0, -120, nil, { own = true,
+            on = J.On, sample = J.Sample, about = "Grey items in your bags, ready to delete",
             -- (2026-11-20) its sizes in Edit Mode: the page's own two
             sizes = function()
                 local S = J.SIZE

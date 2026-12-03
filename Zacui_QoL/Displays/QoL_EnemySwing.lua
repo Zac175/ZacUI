@@ -208,6 +208,27 @@ function ES.Test()
     end)
 end
 
+-- EDIT MODE (2026-12-02): a still bar part way through a swing is held
+-- while Edit Mode is open, so its box shows what is being placed (a real
+-- swing that comes along draws over it as usual)
+local sampling = false
+function ES.Sample(on)
+    if on then
+        if not ES.On() then return end
+        Frame() Style()
+        frame._zStyled = true
+        if ES.Running() then return end
+        frame.fill:SetWidth(math.max(0.001, frame:GetWidth() * 0.6))
+        frame.text:SetText("1.0")
+        lastText = nil
+        frame:Show()
+        sampling = true
+    elseif sampling then
+        sampling = false
+        if frame and not ES.Running() then frame:Hide() end
+    end
+end
+
 -- ============================================================
 -- LISTENING (in a fight only)
 -- ============================================================
@@ -311,6 +332,7 @@ ES.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Target's swing on you", function() return frame end, "CENTER", 0, -170, nil, { own = true,
+            on = ES.On, sample = ES.Sample, about = "Time to your target's next swing",
             sizes = function()
                 local function Entry(label, key, lo, hi, def)
                     return { label = label, unit = "px", min = lo, max = hi, step = 1, fine = 1, def = def,

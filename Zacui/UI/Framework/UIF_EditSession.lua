@@ -12,6 +12,8 @@
 --   * Undo (Ctrl+Z) puts back the last move. Changes that land within a
 --     moment of each other are one move (a "move all" handle and the
 --     pieces it carries; a burst of arrow keys).
+--   * Redo (Ctrl+Y, Ctrl+Shift+Z) does again what Undo took back, until
+--     something new is moved (2026-12-02).
 --   * Cancel puts back every movable that differs from its copy at entry.
 --   * Save & Exit keeps everything (it was written as it happened).
 -- Nothing is kept between passes and nothing new is saved.
@@ -325,7 +327,7 @@ local function Each(fn)
 end
 
 function ES.Begin()
-    S = { base = {}, baseSer = {}, last = {}, lastSer = {}, undo = {} }
+    S = { base = {}, baseSer = {}, last = {}, lastSer = {}, undo = {}, redo = {} }
     ES.FollowAll()
     Each(function(key, v)
         local s = Ser(v)
@@ -354,6 +356,8 @@ function ES.Check()
         end
     end)
     if not batch then return false end
+    -- (a new move: what Undo took back cannot be done again over it)
+    S.redo = {}
     local now = GetTime and GetTime() or 0
     local top = S.undo[#S.undo]
     if top and now - top.t <= MERGE then
@@ -392,6 +396,10 @@ function ES.Undo()
     ES.Check()
     local top = table.remove(S.undo)
     if not top then return false end
+    -- (where they are now, for Redo)
+    local nxt = {}
+    for key in pairs(top.prev) do nxt[key] = { v = S.last[key] } end
+    S.redo[#S.redo + 1] = { next = nxt }
     suspended = true
     -- the links first, so a frame put back is not then carried by one
     if top.prev._links then Restore("_links", top.prev._links.v) end
@@ -402,6 +410,156 @@ function ES.Undo()
     AfterRestore()
     Reread(nil)
     if ES.OnChange then pcall(ES.OnChange) end
+    return true
+end
+
+-- the keys the next Undo / Redo would move (for the buttons' tooltips)
+local function KeysOf(map)
+    local out = {}
+    for key in pairs(map or {}) do if key ~= "_links" then out[#out + 1] = key end end
+    table.sort(out)
+    if map and map._links and #out == 0 then out[1] = "_links" end
+    return out
+end
+function ES.PeekUndo() local t = S and S.undo[#S.undo] return t and KeysOf(t.prev) or {} end
+function ES.PeekRedo() local t = S and S.redo[#S.redo] return t and KeysOf(t.next) or {} end
+
+function ES.CanRedo()
+    return S ~= nil and #S.redo > 0
+end
+
+-- do again what the last Undo took back; -> true when there was one
+function ES.Redo()
+    if not S then return false end
+    ES.Check()            -- (a move not yet noticed empties the list)
+    local top = table.remove(S.redo)
+    if not top then return false end
+    local prev = {}
+    for key in pairs(top.next) do prev[key] = { v = S.last[key] } end
+    suspended = true
+    if top.next._links then Restore("_links", top.next._links.v) end
+    for key, w in pairs(top.next) do
+        if key ~= "_links" then Restore(key, w.v) end
+    end
+    suspended = false
+    AfterRestore()
+    Reread(nil)
+    -- (one undo step of its own: never merged with a move made right after)
+    S.undo[#S.undo + 1] = { prev = prev, t = -1e9 }
+    if ES.OnChange then pcall(ES.OnChange) end
+    return true
+end
+
+-- ============================================================
+-- LAYOUTS (2026-12-02, from NaowhForever's HUD Editor): every movable's
+-- spot saved under a name and put back in one go. Kept in
+-- ZacUIDB.editMode.layouts[name] = { at = time, spots = { [key] = spot },
+-- links = links | false }, beside the links, so a profile's Positions carry
+-- them. Loading needs Edit Mode open (each movable puts itself back); a
+-- piece that is not here now keeps its saved spot in the layout and is
+-- left alone. Loading is one Undo step.
+-- ============================================================
+local function Layouts(create)
+    if type(ZacUIDB) ~= "table" then return nil end
+    local d = ZacUIDB.editMode
+    if type(d) ~= "table" then
+        if not create then return nil end
+        d = {}
+        ZacUIDB.editMode = d
+    end
+    if type(d.layouts) ~= "table" then
+        if not create then return nil end
+        d.layouts = {}
+    end
+    return d.layouts
+end
+
+local function CleanName(name)
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if #name > 40 then name = name:sub(1, 40) end
+    return name
+end
+ES.CleanLayoutName = CleanName
+
+function ES.LayoutNames()
+    local out = {}
+    for name in pairs(Layouts(false) or {}) do out[#out + 1] = name end
+    table.sort(out, function(a, b) return a:lower() < b:lower() end)
+    return out
+end
+
+function ES.HasLayout(name) local l = Layouts(false) return l ~= nil and l[name] ~= nil end
+
+-- the spots now under `name` (a new one, or over the old); -> true, or
+-- false + why
+function ES.SaveLayout(name)
+    name = CleanName(name)
+    if name == "" then return false, "a layout needs a name" end
+    if not S then return false, "open Edit Mode first" end
+    ES.Check()
+    local spots, n = {}, 0
+    for key, m in pairs(current) do
+        if m.snapshot then
+            local v = Snap(m)
+            if v ~= nil then spots[key] = Copy(v) n = n + 1 end
+        end
+    end
+    local links = Links(false)
+    Layouts(true)[name] = { at = time and time() or 0, spots = spots,
+        links = (links and next(links)) and Copy(links) or false }
+    return true, n
+end
+
+-- everything back where `name` has it; -> how many moved, or false + why
+function ES.LoadLayout(name)
+    local l = Layouts(false)
+    local lay = l and l[name]
+    if type(lay) ~= "table" then return false, "there is no layout called " .. tostring(name) end
+    if not S then return false, "open Edit Mode first" end
+    ES.Check()
+    local prev, n = {}, 0
+    suspended = true
+    local wantLinks = lay.links or false
+    if Ser(wantLinks) ~= S.lastSer._links then
+        prev._links = { v = S.last._links }
+        Restore("_links", wantLinks or nil)
+    end
+    for key, v in pairs(lay.spots or {}) do
+        if current[key] and current[key].restore and Ser(v) ~= S.lastSer[key] then
+            prev[key] = { v = S.last[key] }
+            Restore(key, v)
+            n = n + 1
+        end
+    end
+    suspended = false
+    AfterRestore()
+    Reread(nil)
+    if next(prev) then
+        S.undo[#S.undo + 1] = { prev = prev, t = -1e9 }
+        S.redo = {}
+    end
+    if ES.OnChange then pcall(ES.OnChange) end
+    return n
+end
+
+function ES.RenameLayout(old, new)
+    local l = Layouts(false)
+    new = CleanName(new)
+    if not (l and l[old]) then return false, "there is no layout called " .. tostring(old) end
+    if new == "" then return false, "a layout needs a name" end
+    if new == old then return true end
+    if l[new] then return false, "there is already a layout called " .. new end
+    local lay = l[old]
+    l[old] = nil
+    l[new] = lay
+    return true
+end
+
+function ES.DeleteLayout(name)
+    local l = Layouts(false)
+    if not (l and l[name]) then return false end
+    l[name] = nil
+    if next(l) == nil then ZacUIDB.editMode.layouts = nil end
     return true
 end
 
@@ -436,6 +594,7 @@ function ES.Cancel()
     AfterRestore()
     Reread(nil)
     S.undo = {}
+    S.redo = {}
     return n
 end
 

@@ -113,6 +113,8 @@ function RM.DB()
     if type(ZacUIDB.raidmods) ~= "table" then ZacUIDB.raidmods = {} end
     if dbCache ~= ZacUIDB.raidmods then
         local d = ZacUIDB.raidmods
+        -- (a preview Edit Mode started is never carried over a reload)
+        if d.testByEdit then d.testByEdit = nil d.testMode = false end
         -- ONE FONT (once): the raid mods follow ZacUI's font by default now.
         -- A save from before, still on the pack's own font with the switch
         -- off, was never touched (ticking it once copies ZacUI's font into
@@ -1095,8 +1097,11 @@ end
 -- THE PREVIEW. One raid's units load wherever you are, every trigger
 -- shows a sample, and every anchor's handle is unlocked for dragging.
 -- Off again: samples cleared, the real load rules back, handles locked.
-function RM.SetTestMode(on, raidKey)
+-- quiet: Edit Mode's sample (2026-12-02): the preview without the raid
+-- mods' own handles (Edit Mode draws its boxes), marked so a reload drops it
+function RM.SetTestMode(on, raidKey, quiet)
     local db = RM.DB()
+    if quiet then db.testByEdit = on and true or nil end
     -- (the raid to preview may be one of the five that load on demand)
     if on and RM.Own and RM.Own.LoadPacks then RM.Own.LoadPacks() end
     db.testMode = on and true or false
@@ -1105,7 +1110,7 @@ function RM.SetTestMode(on, raidKey)
     if on then
         RM.ScanForLoads()          -- loads the preview raid (Load fires OPTIONS in test mode), drops the rest
         for _, inst in pairs(RM.loaded) do RM.FireOptions(inst) end
-        if RM.Layout and RM.Layout.ShowAnchors then RM.Layout.ShowAnchors(true) end
+        if RM.Layout and RM.Layout.ShowAnchors and not quiet then RM.Layout.ShowAnchors(true) end
     else
         for _, inst in pairs(RM.loaded) do
             for _, t in ipairs(inst.tstates) do
@@ -1113,7 +1118,7 @@ function RM.SetTestMode(on, raidKey)
             end
             RM.Update(inst)
         end
-        if RM.Layout and RM.Layout.ShowAnchors then RM.Layout.ShowAnchors(false) end
+        if RM.Layout and RM.Layout.ShowAnchors and not quiet then RM.Layout.ShowAnchors(false) end
         RM.ScanForLoads()          -- the real rules again: most of the preview unloads
         for _, inst in pairs(RM.loaded) do
             for i, trig in ipairs(inst.def.triggers) do

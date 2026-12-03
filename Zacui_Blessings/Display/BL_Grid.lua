@@ -304,6 +304,11 @@ if ns.RegisterMover then
             win:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
         end,
         own = true,
+        -- (2026-12-02) Edit Mode opens it while it is open, so its box shows
+        -- the window being placed; closed again on the way out if it opened it
+        on = function() local c = BL.Cfg and BL.Cfg() return (c and c.enabled) and true or false end,
+        sample = function(on) if Grid.Sample then Grid.Sample(on) end end,
+        about = "Who blesses which class",
         -- (a window: sized with the other windows)
         scale = false,
         -- (2026-11-20) its own sizes on its box in Edit Mode
@@ -463,6 +468,18 @@ function Grid.Toggle()
     BL.ScanRoster()
     UI.OpenWindow(win)
     Grid.Refresh()
+end
+
+local sampleOpened = false
+function Grid.Sample(on)
+    if on then
+        if win and win:IsShown() then return end
+        Grid.Open()
+        sampleOpened = win ~= nil and win:IsShown()
+    elseif sampleOpened then
+        sampleOpened = false
+        if win and win:IsShown() then UI.CloseWindow(win) end
+    end
 end
 
 function Grid.Open()

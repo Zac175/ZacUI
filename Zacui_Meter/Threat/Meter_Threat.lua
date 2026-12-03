@@ -288,6 +288,9 @@ end
 -- the one it is on has it: the list and your own reading are measured
 -- against that player, and when that player is you, you have aggro -
 -- the row, the voice, the glow.
+-- (2026-12-02) Only while the game's tank is under something the boss
+-- cannot hit through (RealTarget.IMMUNE): a boss turning to a player for
+-- an ability had set off the aggro alert every time.
 -- ============================================================
 local RealTarget = ns.RealTarget
 local Held, Looking = RealTarget.Held, RealTarget.Looking
@@ -295,23 +298,9 @@ local OVER = 999                      -- (a percent against a holder with next t
 
 -- under something a boss's swings cannot go through (the game keeps such
 -- a player at the top of its threat list all the same): said on his row
-local IMMUNE = {
-    [3169] = true,                                   -- Limited Invulnerability Potion
-    [11958] = true,                                  -- Ice Block
-    [642] = true, [1020] = true,                     -- Divine Shield
-    [498] = true, [5573] = true,                     -- Divine Protection
-    [1022] = true, [5599] = true, [10278] = true,    -- Blessing of Protection
-}
+-- (the list of those buffs is RealTarget.IMMUNE)
 local IMMUNE_WORD = "immune"
-local function Unhittable(unit)
-    if not UnitBuff then return false end
-    for i = 1, 40 do
-        local name, _, _, _, _, _, _, _, _, id = UnitBuff(unit, i)
-        if not name then return false end
-        if IMMUNE[id] then return true end
-    end
-    return false
-end
+local Unhittable = RealTarget.Unhittable
 
 local function ReadThreat(unit, target)
     local isTanking, status, threatPct, rawPct, threatValue =
@@ -369,6 +358,8 @@ local function Settle(mob, guid, now)
         if list[i][3] then named = list[i] break end
     end
     if named and UnitIsUnit(held, named[12]) then return end
+    -- the game's tank can be hit: the game's numbers stand
+    if not (named and Unhittable(named[12])) then return end
     local real
     for i = 1, #list do
         if UnitIsUnit(held, list[i][12]) then real = list[i] break end
@@ -385,7 +376,7 @@ local function Settle(mob, guid, now)
             e[2] = min(e[7] / e[13], OVER)
         end
     end
-    if named and Unhittable(named[12]) then named[11] = IMMUNE_WORD end
+    named[11] = IMMUNE_WORD
     listHolder = Looking(guid)
 end
 
@@ -1038,7 +1029,7 @@ local function Predict(r, mob, now, value, held)
     local tid = tu
     -- the boss is on someone other than that tank (one compare while it
     -- is not): measured against the player it is on
-    if held and not (tu and UnitIsUnit(held, tu)) then
+    if held and tu and not UnitIsUnit(held, tu) and Unhittable(tu) then
         local hu, hv = Against(held, mob, r, value, factor)
         if hu then tu, tv, tid = hu, hv, ns.SafeGUID(held) or held end
     end
@@ -1088,7 +1079,7 @@ local function Read(now)
     -- you against that one
     r.real, r.holder = nil, nil
     local held = Held(unit, guid, now)
-    if held and not r.tanking and UnitIsUnit(held, "player") then
+    if held and not r.tanking and UnitIsUnit(held, "player") and RealTarget.TankUnhittable(unit, guid, now) then
         r.tanking, r.real, r.holder, held = true, true, Looking(guid), nil
         r.pct, r.raw = 100, 100
     end

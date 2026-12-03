@@ -55,6 +55,54 @@ local ANCHORS = {
 }
 L.anchorFrames = {}
 
+-- EDIT MODE'S SAMPLE (2026-12-02, Zac: "a bunch of empty boxes"): while
+-- any raid mods box is out in Edit Mode, the raid mods' own preview runs
+-- (one raid's alerts, each a sample, as the Raid mods page's Preview does),
+-- so the boxes show bars, warnings and icons where they will be. A preview
+-- that was already on is left on; one Edit Mode started goes with it.
+local editRefs, editHadPreview = 0, false
+function L.EditSample(on)
+    local db = RM.DB and RM.DB()
+    if not db then return end
+    if on then
+        editRefs = editRefs + 1
+        if editRefs == 1 then
+            editHadPreview = db.testMode and true or false
+            if not editHadPreview and not InCombatLockdown() then pcall(RM.SetTestMode, true, nil, true) end
+        end
+    elseif editRefs > 0 then
+        editRefs = editRefs - 1
+        if editRefs == 0 then
+            if not editHadPreview and db.testMode then pcall(RM.SetTestMode, false, nil, true) end
+            editHadPreview = false
+        end
+    end
+end
+local function EditSampleOpt(on) L.EditSample(on) end
+-- (the spots themselves draw nothing: see-through while the preview runs)
+function L.EditSampling() return editRefs > 0 end
+local function EditClear() return editRefs > 0 end
+-- (2026-12-02) what shows at each spot, under its name on its Edit Mode box
+L.ANCHOR_ABOUT = {
+    BossTimers = "Bars counting down to the boss's next abilities",
+    BossTimersEmphasize = "The boss timers that are about to go off",
+    BerserkTimers = "Time until the boss enrages",
+    BossSpecials = "Bars for a boss's special phases",
+    SpecialWarnings = "Big warnings for what you must do now",
+    SpecialAlerts = "Icon alerts for what you must do now",
+    TextVertical = "Text alerts, one under another",
+    TextHorizontal = "Who an ability is aimed at",
+    Icons = "Ability icons with their timers",
+    LargeIcons = "The most important ability icons",
+    TankIcons = "Icons for the tanks",
+    CoTankIcons = "Icons for the other tank",
+    Lists = "Lists of players (who has a debuff, who is next)",
+    ProgressCenter = "Progress bars (a shield, a count)",
+    ProgressTop = "Progress bars along the top",
+    Reminders = "Reminders before a pull or phase",
+    Circles = "Range circles around you",
+}
+
 -- a point's position on UIParent, from its bottom-left
 local function PointPos(point)
     local W, H = UIParent:GetWidth() or 1920, UIParent:GetHeight() or 1080
@@ -137,6 +185,8 @@ for _, a in ipairs(ANCHORS) do
         -- reset: back where the packs had it
         ns.RegisterMover(MoverKey(a.key), a.label, function() return f end, a.point, dx, dy, nil,
             { reset = function() PlaceDefault(f, a.point, a.relPoint, a.x, a.y, MoverKey(a.key)) end,
+              about = L.ANCHOR_ABOUT[a.key],
+              sample = EditSampleOpt, clear = EditClear,
               -- its size in Edit Mode: the player's own, on everything
               -- that hangs there (L.AnchorUserScale); the anchor stays put
               scale = { min = L.ANCHOR_SCALE_MIN, max = L.ANCHOR_SCALE_MAX, keep = true,
@@ -844,7 +894,8 @@ local function RegisterGroupMovers()
             local point = grp.selfPoint or "CENTER"
             local dx, dy = SamePointOffset(point, grp.anchorPoint or "CENTER", tonumber(grp.xOffset) or 0, tonumber(grp.yOffset) or 0)
             ns.RegisterMover(MoverKey("g_" .. key), label, function() return L.Container(key) end, point, dx, dy, nil,
-                { reset = function()
+                { sample = EditSampleOpt,
+                  reset = function()
                     local c = L.Container(key)
                     if c and c.grp then PositionContainer(c) end
                 end,

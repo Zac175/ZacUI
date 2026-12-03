@@ -812,6 +812,14 @@ local function Build()
         -- bottom left of the screen)
         ns.RegisterMover(MOVER, "Buff tracker", function() return frame end, "BOTTOMLEFT", 300, 400, nil,
             { reset = Place,
+              on = function() return BR.On() end, about = "Who has your buffs and how long is left",
+            -- (Edit Mode: the reminder draws its sample while its box is
+            -- shown, BR.Placing; this makes it look again at once, and
+            -- once more after the box has gone)
+            sample = function(on)
+                if not BR.Kick then return end
+                if on then BR.Kick() else C_Timer.After(0, function() BR.Kick() end) end
+            end,
               -- (its own size in Edit Mode: the tracker's Scale setting;
               -- the scale sits on this frame, so its saved spot is
               -- rewritten to stay put)

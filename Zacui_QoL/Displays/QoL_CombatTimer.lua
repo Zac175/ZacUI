@@ -139,6 +139,26 @@ function CT.Test()
     end)
 end
 
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes that dont show
+-- previews"): held on screen as a running fight while Edit Mode is open,
+-- so its box shows what is being placed; a real fight is left alone
+local sampling = false
+function CT.Sample(on)
+    if on then
+        if not CT.On() or startAt then return end
+        Frame() Style()
+        endToken = endToken + 1
+        lastShown = nil
+        Paint(83, "fight")
+        frame:Show()
+        sampling = true
+    elseif sampling then
+        sampling = false
+        endToken = endToken + 1
+        if frame and not startAt then frame:Hide() end
+    end
+end
+
 local ev
 function CT.Apply()
     if not CT.On() then
@@ -171,6 +191,7 @@ CT.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Combat timer", function() return frame end, "CENTER", 0, -140, nil, { own = true,
+            on = CT.On, sample = CT.Sample, about = "How long the fight has run",
             sizes = function()
                 return { { label = "Text size", unit = "px", min = 8, max = 48, step = 1, fine = 1, def = CT.FONT_DEFAULTS.size,
                     get = function()

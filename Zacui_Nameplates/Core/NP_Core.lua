@@ -654,6 +654,9 @@ local function PriorityWarnFrame()
     if ns.HUD and ns.HUD.RegisterMover then
         -- (scale = true: its own size in Edit Mode, kept by the mover registry)
         ns.HUD.RegisterMover("prioWarn", "Priority mob count", prioWarnHolder, { x = 0, y = 170 }, { scale = true,
+            on = function() return NP.PriorityWarnOn and NP.PriorityWarnOn() end,
+            sample = function(on) if NP.PriorityWarnSample then NP.PriorityWarnSample(on) end end,
+            about = "How many priority mobs are up",
             -- (2026-11-20) its text size on its box: the count font's own
             -- (priority.countFont.size, 22 with nothing saved)
             sizes = function()
@@ -720,6 +723,8 @@ function NP.PriorityCount()
         end
     end
     if total < (tonumber(p.countFrom) or 2) then
+        -- (Edit Mode keeps its sample up, NP.PriorityWarnSample)
+        if NP._prioSampling then NP.PriorityWarnDemo(true) return end
         HideWarn()
         return
     end
@@ -741,6 +746,24 @@ function NP.PriorityWarnDemo(on)
         HideWarn()
         ShowWarn(h)
     else
+        NP.PriorityCount()
+    end
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the sample line
+-- is held while Edit Mode is open, so its box shows what is being placed
+function NP.PriorityWarnOn()
+    local p = DB().priority
+    return (p and p.enabled and p.countWarn ~= false) and true or false
+end
+function NP.PriorityWarnSample(on)
+    if on then
+        if NP._prioSampling or not NP.PriorityWarnOn() then return end
+        NP._prioSampling = true
+        NP.PriorityCount()
+    elseif NP._prioSampling then
+        NP._prioSampling = nil
+        HideWarn()
         NP.PriorityCount()
     end
 end

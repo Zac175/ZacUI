@@ -28,6 +28,29 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.24", date = "2026-12-02", title = "A better Edit Mode",
+        sections = {
+            { type = "added", items = {
+                "Edit Mode: pieces that are switched on but have nothing to show right now (timers, reminders, alerts, the consumable bars, raid mod spots and more) show a sample while Edit Mode is open, so you can place them.",
+                "Edit Mode: double-click a box to open its settings beside Edit Mode, scrolled to that piece.",
+                "Edit Mode: Redo next to Undo (Ctrl+Y or Ctrl+Shift+Z).",
+                "Edit Mode: save whole layouts by name, and load, rename or delete them.",
+                "Edit Mode: lock a box so it cannot be moved by accident.",
+                "Edit Mode: Ctrl+click to pick several boxes, then line them up, space them out, give them the same size or drag them together.",
+                "Edit Mode: type a box's position, or center it. Alt+click reaches the box underneath, and Numbers shows every box's position.",
+                { "Setup: two new steps, Motion and Layout. A first setup left unfinished opens again at your next login.", feature = "tutorial" },
+                "Bag bar: your bags can tuck away behind an arrow and pop out when you click it or pick up an item.",
+                { "Snowball: the mouse button can throw over windows, nameplates and raid frames too.", feature = "snowball" },
+            } },
+            { type = "fixed", items = {
+                { "Threat meter and nameplates: a boss turning to a player to use an ability no longer sets off the aggro warning. The boss's own target only counts while the game's tank cannot be hit.", feature = "meter_threat" },
+                { "Raid timer: Ahn'Qiraj runs now end when C'Thun dies, and a run left counting for hours is closed by itself.", feature = "raid_clear_timer" },
+                "Edit Mode: opening a box's settings no longer closes Edit Mode.",
+                { "Snowball: a click that misses the snowball no longer does the mouse button's usual job in the game.", feature = "snowball" },
+            } },
+        },
+    },
+    {
         version = "3.0.23", date = "2026-12-01", title = "New on-screen pieces, and nothing over an open window",
         sections = {
             { type = "added", items = {

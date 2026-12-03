@@ -31,6 +31,16 @@
 --     is reported (edit.changed) so it can be undone or cancelled
 --   * the keyboard frame stays up for the whole pass: arrow keys nudge
 --     the hovered box, else the selected one; edit.key sees keys first
+--   * a double click on a box opens its settings (edit.open)
+--   * WHAT YOU SEE (2026-12-02, Zac: "my edit mode ... is just a bunch of
+--     empty boxes that dont show previews of stuff ... it should and be
+--     more easily understood of what im actually looking at"). A box whose
+--     piece is drawn right now (its own content, or the sample it shows
+--     for the pass: RegisterMover opts.sample) is SEE-THROUGH: a faint
+--     tint and its edge, with its name on a tag just outside it, so the
+--     piece itself is what you look at. A box whose piece draws nothing
+--     stays a dark card with its name and, under it, what the piece is
+--     (opts.about). spec.clear = true or function(h) -> see-through now.
 
 local ADDON_NAME, ns = ...
 
@@ -100,6 +110,20 @@ local function IsLocked(h)
 end
 Kit.Locked = IsLocked
 
+-- (2026-12-02) locked by the player in Edit Mode (its actions: Lock):
+-- not dragged, nudged, typed or reset until unlocked
+local function Pinned(h)
+    local e = Kit.edit
+    return (e and e.pinned and e.pinned(h)) and true or false
+end
+Kit.Pinned = Pinned
+local function SayPinned(h)
+    local now = GetTime and GetTime() or 0
+    if (rawget(h, "_zSaidPinned") or -10) + 3 > now then return end
+    rawset(h, "_zSaidPinned", now)
+    Print(Label(h) .. " is locked. Click it and press Unlock to move it again.")
+end
+
 local function Paint(h)
     local spec = Spec(h)
     if not spec then return end
@@ -115,10 +139,13 @@ local function Paint(h)
             -- EDIT MODE (2026-11-09 redesign): a dark box with a thin accent
             -- edge, so the screen behind stays readable. The picked box is
             -- lit; a box that follows another wears the link colour.
-            local sel = Kit.selected == h
+            local sel = Kit.selected == h or (Kit.grouped ~= nil and Kit.grouped[h] == true)
             local follows = edit.follows and edit.follows(h) or nil
             local bg = ns.GetColor("ui", "windowBg")
-            if spec.clear then
+            local clear = spec.clear
+            if type(clear) == "function" then clear = clear(h) and true or false end
+            rawset(h, "_zClear", clear and true or nil)
+            if clear then
                 -- a box over something that is drawn while Edit Mode is
                 -- open (a class HUD's row): the real thing shows through
                 h._zFill:SetColorTexture(bg.r + a.r * 0.14, bg.g + a.g * 0.14, bg.b + a.b * 0.14,
@@ -141,7 +168,47 @@ local function Paint(h)
             h._zFill:SetColorTexture(c.r or c[1], c.g or c[2], c.b or c[3], hover and 0.5 or 0.3)
             if strips then for _, t in ipairs(strips) do t:SetColorTexture(a.r, a.g, a.b, 0.9) end end
             rawset(h, "_zFollows", nil)
+            rawset(h, "_zClear", nil)
         end
+    end
+    -- a see-through box: its name on a dark tag just outside it; a dark
+    -- one: what the piece is, under its name (LayoutTexts places them)
+    local tag = rawget(h, "_zTag")
+    local seeThrough = Kit.edit ~= nil and rawget(h, "_zClear") == true
+    if seeThrough and h._zLabel then
+        if not tag then
+            tag = h:CreateTexture(nil, "BORDER")
+            tag._zui_own = true
+            rawset(h, "_zTag", tag)
+        end
+        local bg = ns.GetColor("ui", "windowBg")
+        tag:SetColorTexture(bg.r, bg.g, bg.b, 0.88)
+        tag:ClearAllPoints()
+        tag:SetPoint("TOPLEFT", h._zLabel, "TOPLEFT", -4, 2)
+        tag:SetPoint("BOTTOMRIGHT", h._zLabel, "BOTTOMRIGHT", 4, -2)
+        tag:Show()
+    elseif tag then
+        tag:Hide()
+    end
+    local about = rawget(h, "_zAbout")
+    local aboutText = spec.about
+    if type(aboutText) == "function" then aboutText = aboutText(h) end
+    if Kit.edit and not seeThrough and type(aboutText) == "string" and aboutText ~= ""
+        and not rawget(h, "_zFollows") and rawget(h, "_zLabelInside") then
+        if not about then
+            about = UI.Font(h, (UI.F and UI.F.SMALL) or 10, { cat = "text", key = "gray" })
+            about:SetJustifyH("CENTER")
+            if about.SetWordWrap then about:SetWordWrap(true) end
+            rawset(h, "_zAbout", about)
+        end
+        about:SetText(aboutText)
+        about:ClearAllPoints()
+        about:SetPoint("TOP", h._zLabel, "BOTTOM", 0, -2)
+        about:SetWidth(math_max(40, (h:GetWidth() or 0) - 8))
+        local room = (h:GetHeight() or 0) / 2 - 10
+        about:SetShown(room >= 12)
+    elseif about then
+        about:Hide()
     end
     if h._zLabel then
         h._zLabel._zPaintKey = locked and "red" or "normal"
@@ -179,15 +246,22 @@ local function LayoutTexts(h)
     local nearBottom = bottom and (bottom - 18 < 0)
     local tw = lab:GetStringWidth() or 0
     local inside = tw + 8 <= w and ht >= 14
+    -- (see-through in Edit Mode: the name goes on a tag just outside, at
+    -- the box's top left corner, so it never sits on the piece itself)
+    if Kit.edit and rawget(h, "_zClear") then inside = false end
     lab:ClearAllPoints()
     local labelSide
-    if inside then
+    -- (a dark card with a line about the piece: its name a little higher)
+    local about = Kit.edit and Spec(h) and Spec(h).about
+    if inside and about and ht >= 46 then
+        lab:SetPoint("CENTER", h, "CENTER", 0, 8)
+    elseif inside then
         lab:SetPoint("CENTER", h, "CENTER", 0, 0)
     elseif nearTop then
-        lab:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 0, -2)
+        lab:SetPoint("TOPLEFT", h, "BOTTOMLEFT", 4, -4)
         labelSide = "below"
     else
-        lab:SetPoint("BOTTOMLEFT", h, "TOPLEFT", 0, 2)
+        lab:SetPoint("BOTTOMLEFT", h, "TOPLEFT", 4, 4)
         labelSide = "above"
     end
     if ro then
@@ -211,7 +285,10 @@ local function Restack(h)
     local w, ht = h:GetWidth() or 0, h:GetHeight() or 0
     local side = math_sqrt(math_max(1, w * ht))
     local base = Spec(h) and Spec(h).level or 20
-    h:SetFrameLevel(base + math_max(1, math_min(600, 600 - math_floor(side))))
+    -- (a box brought up from under others by Alt+click / Alt+wheel stays
+    -- on top, so the next drag takes it)
+    local raised = rawget(h, "_zRaised") and 700 or 0
+    h:SetFrameLevel(base + raised + math_max(1, math_min(600, 600 - math_floor(side))))
 end
 
 function Kit.Refresh(h)
@@ -219,12 +296,23 @@ function Kit.Refresh(h)
     if not spec then return end
     if h._zLabel then
         local text = Label(h)
-        if IsLocked(h) then text = text .. "  (locked in combat)" end
+        if IsLocked(h) then text = text .. "  (locked in combat)"
+        elseif Pinned(h) then text = text .. "  (locked)" end
         h._zLabel:SetText(text)
     end
     Restack(h)
+    Paint(h)          -- (decides whether it is see-through now)
     LayoutTexts(h)
-    Paint(h)
+    Paint(h)          -- (the tag and the line under the name follow the layout)
+    if Kit.edit and Kit.edit.coords and Kit.edit.coords() then Kit.UpdateReadout(h) end
+end
+
+-- bring one box above the others (nil: none raised)
+function Kit.Raise(h)
+    local old = Kit.raised
+    Kit.raised = h
+    if old and old ~= h then rawset(old, "_zRaised", nil) if Spec(old) then Restack(old) end end
+    if h then rawset(h, "_zRaised", true) if Spec(h) then Restack(h) end end
 end
 
 function Kit.UpdateReadout(h)
@@ -233,6 +321,8 @@ function Kit.UpdateReadout(h)
     if not (ro and spec) then return end
     -- (Edit Mode: the picked box keeps its numbers up)
     local show = rawget(h, "_zHover") or rawget(h, "_zDragging") or (Kit.edit and Kit.selected == h)
+        -- (Edit Mode's "Numbers" switch: every box shows where it is)
+        or (Kit.edit and Kit.edit.coords and Kit.edit.coords())
     if not show then ro:Hide() return end
     local text = spec.coords and spec.coords(h)
     if not text or text == "" then ro:Hide() return end
@@ -337,6 +427,7 @@ function Kit.Nudge(h, dx, dy)
     local spec = Spec(h)
     if not (spec and spec.nudge) then return false end
     if IsLocked(h) then SayLocked(h) return false end
+    if Pinned(h) then SayPinned(h) return false end
     spec.nudge(dx, dy, h)
     Kit.Refresh(h)
     Kit.UpdateReadout(h)
@@ -348,6 +439,7 @@ function Kit.Reset(h)
     local spec = Spec(h)
     if not (spec and spec.reset) then return false end
     if IsLocked(h) then SayLocked(h) return false end
+    if Pinned(h) then SayPinned(h) return false end
     spec.reset(h)
     Kit.Refresh(h)
     Kit.UpdateReadout(h)
@@ -418,6 +510,8 @@ local function Hover(h, on)
             GameTooltip:SetText(Label(h), 1, 1, 1)
             if IsLocked(h) then
                 GameTooltip:AddLine("Holds secure buttons: it can move once combat ends.", 1, 0.3, 0.3, true)
+            elseif Pinned(h) then
+                GameTooltip:AddLine("Locked, so it cannot be moved by accident. Click it, then Unlock.", 1, 0.82, 0, true)
             else
                 GameTooltip:AddLine("Drag to move.", 0.8, 0.8, 0.8, true)
                 if Kit.edit then
@@ -428,6 +522,15 @@ local function Hover(h, on)
                 end
                 if Kit.edit and Kit.edit.menu then
                     GameTooltip:AddLine("Click it for its actions (attach, match size, reset, settings); right-click for the same as a menu.", 0.8, 0.8, 0.8, true)
+                    if Kit.edit.open then
+                        GameTooltip:AddLine("Double-click: its settings.", 0.8, 0.8, 0.8, true)
+                    end
+                    if Kit.edit.groupClick then
+                        GameTooltip:AddLine("Ctrl+click: pick several, then line them up.", 0.8, 0.8, 0.8, true)
+                    end
+                    if Kit.edit.beneath then
+                        GameTooltip:AddLine("Alt+click or Alt+wheel: the box underneath.", 0.8, 0.8, 0.8, true)
+                    end
                 elseif spec.reset then
                     GameTooltip:AddLine("Right-click: back to its default spot.", 0.8, 0.8, 0.8, true)
                 end
@@ -461,6 +564,8 @@ Kit.Hover = Hover
 --   color     { r, g, b }            fill colour (default accent)
 --   strata    (default FULLSCREEN), level (base, default 20)
 --   clamp     false: not clamped to the screen (default clamped)
+--   clear     true / function(h): see-through in Edit Mode (the piece shows)
+--   about     string / function(h): what the piece is, on its dark card
 function Kit.Dress(h, spec)
     rawset(h, "_zMover", spec)
     dressed[h] = true
@@ -492,6 +597,11 @@ function Kit.Dress(h, spec)
     h:SetScript("OnDragStart", function(self)
         local s = Spec(self)
         if IsLocked(self) then SayLocked(self) return end
+        if Pinned(self) then
+            SayPinned(self)
+            if Kit.edit and Kit.edit.select then Kit.edit.select(self) end
+            return
+        end
         rawset(self, "_zDragging", true)
         rawset(self, "_zDragged", true)
         if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
@@ -552,12 +662,36 @@ function Kit.Dress(h, spec)
         if button == "RightButton" then
             if not (edit and edit.menu and edit.menu(self)) then Kit.Reset(self) end
         elseif not rawget(self, "_zDragged") then
+            -- (Edit Mode: Ctrl+click picks several; Alt+click the box under it)
+            if edit and edit.groupClick and IsControlKeyDown and IsControlKeyDown() and edit.groupClick(self) then
+                rawset(self, "_zDragged", nil)
+                return
+            end
+            if edit and edit.beneath and IsAltKeyDown and IsAltKeyDown() and edit.beneath(self, -1) then
+                rawset(self, "_zDragged", nil)
+                return
+            end
+            -- (two clicks close together in Edit Mode: its settings)
+            local now = GetTime and GetTime() or 0
+            local last = rawget(self, "_zLastClick")
+            rawset(self, "_zLastClick", now)
+            if edit and edit.open and last and now - last <= 0.4 then
+                rawset(self, "_zLastClick", nil)
+                edit.open(self)
+                rawset(self, "_zDragged", nil)
+                return
+            end
             if edit and edit.select then edit.select(self) end
             if s.click then s.click(self, button) end
         end
         rawset(self, "_zDragged", nil)
     end)
     h:SetScript("OnMouseWheel", function(self, delta)
+        local edit = Kit.edit
+        if edit and edit.beneath and IsAltKeyDown and IsAltKeyDown() then
+            edit.beneath(self, (delta or 0) > 0 and 1 or -1)
+            return
+        end
         local step = (IsShiftKeyDown() and BIG_STEP or STEP) * ((delta or 0) > 0 and 1 or -1)
         if IsControlKeyDown() then Kit.Nudge(self, step, 0) else Kit.Nudge(self, 0, step) end
     end)
@@ -568,6 +702,7 @@ function Kit.Dress(h, spec)
         end
         rawset(self, "_zManual", nil)
         if Kit.selected == self then Kit.selected = nil end
+        if Kit.raised == self then Kit.raised = nil rawset(self, "_zRaised", nil) end
         if rawget(self, "_zHover") then Hover(self, false) end
         self:SetScript("OnUpdate", nil)
     end)
@@ -698,6 +833,15 @@ local function RegisterMover(key, label, getFrame, defPoint, defX, defY, reflow,
         m.screen = opts.screen
         m.scale = opts.scale
         m.sizes = opts.sizes
+        -- (2026-12-02) sample(on): the piece shows a sample of itself while
+        -- Edit Mode is open, until sample(false); about: what it is, in a
+        -- few words, for its box while it draws nothing
+        m.sample = opts.sample
+        m.about = opts.about
+        m.on = opts.on          -- function() -> the piece is switched on
+        -- (the words its part of its settings page is found by, when its
+        -- name does not find it: Edit Mode's "Settings")
+        m.find = opts.find
     end
     Gen2(m)
     -- (a part that put its frame on the old spot before registering: onto
@@ -992,12 +1136,63 @@ local function ResetMover(key, silent)
     if not silent then Print(m.label .. " back to its default spot.") end
 end
 
+-- the piece is on the screen now: shown, not faded out, with a size
+-- (something is really drawn: a shown text with words, a shown picture,
+-- or a shown frame under it that has one - a holder that is up with all
+-- its icons hidden draws nothing; three levels, as DrawnRect looks)
+local function HasContent(f, depth)
+    if f.GetRegions then
+        for _, r in ipairs({ f:GetRegions() }) do
+            if r.IsShown and r:IsShown() and (r.GetAlpha and r:GetAlpha() or 1) >= 0.05 then
+                if r.GetObjectType and r:GetObjectType() == "FontString" then
+                    local t = r.GetText and r:GetText()
+                    if type(t) ~= "string" or t ~= "" then return true end
+                else
+                    return true
+                end
+            end
+        end
+    end
+    if depth > 0 and f.GetChildren then
+        for _, c in ipairs({ f:GetChildren() }) do
+            if c.IsShown and c:IsShown() and (c.GetAlpha and c:GetAlpha() or 1) >= 0.05
+                and HasContent(c, depth - 1) then
+                return true
+            end
+        end
+    end
+    return false
+end
+local function Drawn(f)
+    if not f or not f.IsVisible or not f:IsVisible() then return false end
+    local a = f.GetEffectiveAlpha and f:GetEffectiveAlpha() or 1
+    if (a or 0) < 0.05 then return false end
+    local w, h = f:GetWidth() or 0, f:GetHeight() or 0
+    if w < 2 or h < 2 then return false end
+    return HasContent(f, 3)
+end
+ns.MoverDrawn = Drawn
+
 local function NewProxy(key)
     local p = CreateFrame("Frame", "ZacUIMover_" .. key, UIParent)
     p.moverKey = key
     local function M() return MOVERS[key] end
     Kit.Dress(p, {
-        clear = (M() and M().clear) or nil,
+        clear = function()
+            local m = M()
+            if not m then return false end
+            if type(m.clear) == "function" then
+                -- (2026-12-02) a mover that says when it is see-through
+                local okC, c = pcall(m.clear)
+                if okC and c then return true end
+            elseif m.clear then
+                return true
+            end
+            if not Kit.edit then return false end
+            local ok, f = pcall(m.getFrame)
+            return ok and Drawn(f) or false
+        end,
+        about = function() local m = M() return m and m.about or nil end,
         label = function() local m = M() return m and m.label or key end,
         secure = function()
             local m = M()
@@ -1331,6 +1526,7 @@ local function RefitProxy(key)
         Kit.Refresh(p)
     end
 end
+ns.MoverRefit = RefitProxy
 
 -- ============================================================
 -- A SIZE OF ITS OWN FOR EACH PIECE (2026-11-19, Zac: "it all needs to be
@@ -1664,6 +1860,39 @@ ns.ToggleMover = ToggleMover
 ns.ApplyMover = ApplyMover
 ns.MoverOffScreen = OffScreen
 ns.MoverProxy = function(key) return moverProxies[key] end
+-- TYPED POSITION AND CENTRE (2026-12-02, Zac: "take the good stuff" from
+-- EllesmereUI's and NaowhForever's editors, which both let a picked box's
+-- X and Y be typed, and centre it). Both go through the box's own nudge,
+-- so a typed move is saved, locked in a fight when the piece is secure,
+-- and undone with Ctrl+Z like any other.
+-- -> point, x, y in the piece's own numbers (what its box readout says)
+function ns.MoverXY(key)
+    local m, p = MOVERS[key], moverProxies[key]
+    if not (m and p) then return nil end
+    local point, x, y = CurrentPos(p, m)
+    return point, Round(x), Round(y)
+end
+function ns.MoverMoveTo(key, x, y)
+    local p = moverProxies[key]
+    local _, cx, cy = ns.MoverXY(key)
+    if not (p and cx) then return false end
+    x, y = tonumber(x) or cx, tonumber(y) or cy
+    local dx, dy = Round(x) - cx, Round(y) - cy
+    if dx == 0 and dy == 0 then return true end
+    return Kit.Nudge(p, dx, dy)
+end
+-- across the middle of the screen (its height kept)
+function ns.MoverCenterX(key)
+    local m, p = MOVERS[key], moverProxies[key]
+    if not (m and p and p:IsShown()) then return false end
+    local pcx = p:GetCenter()
+    if not pcx then return false end
+    local fcx = pcx - (p._ox or 0)
+    local k = ScaleOf(m.getFrame())
+    local dx = Round(((UIParent:GetWidth() or 0) / 2 - fcx) / ((k and k > 0) and k or 1))
+    if dx == 0 then return true end
+    return Kit.Nudge(p, dx, 0)
+end
 -- unlocked = its drag proxy is up (the HUD handles' padlock reads this)
 ns.IsMoverShown = function(key)
     local p = moverProxies[key]

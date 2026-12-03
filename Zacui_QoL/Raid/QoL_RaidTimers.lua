@@ -175,15 +175,17 @@ local function SetFont(fs, size)
     ns.HouseFont(fs, size, "OUTLINE", STANDARD_TEXT_FONT)
 end
 
-local function Holder()
-    if holder then return holder end
-    holder = CreateFrame("Frame", "ZacUIRaidTimers", UIParent)
-    holder:SetSize(240, 44)
-    holder:SetFrameStrata("MEDIUM")
-    holder:SetClampedToScreen(true)
-    holder:SetPoint("TOP", UIParent, "TOP", 0, -180)
-    if ns.RegisterMover then
+-- (2026-12-02) the mover is listed from the start, not only once a bar
+-- has run: Edit Mode shows the two bars as a sample (RT.Sample) so the box
+-- can be placed before any timer is ever seen
+local registered
+local function Register()
+    if registered or not ns.RegisterMover then return end
+    registered = true
         ns.RegisterMover("raidtimers", "Pull & break timers", function() return holder end, "TOP", 0, -180, nil, {
+            on = function() local d = DB() return d.enabled and (d.pull or d.brk) and true or false end,
+            sample = function(on) if RT.Sample then RT.Sample(on) end end,
+            about = "Pull and break countdowns",
             -- (its bars' width and height in Edit Mode: the page's own two settings)
             sizes = function()
                 local function E(label, key, lo, hi, step, def)
@@ -193,6 +195,18 @@ local function Holder()
                 end
                 return { E("Width", "width", 120, 400, 10, 240), E("Height", "height", 12, 36, 1, 20) }
             end })
+end
+RT.Register = Register
+
+local function Holder()
+    if holder then return holder end
+    holder = CreateFrame("Frame", "ZacUIRaidTimers", UIParent)
+    holder:SetSize(240, 44)
+    holder:SetFrameStrata("MEDIUM")
+    holder:SetClampedToScreen(true)
+    holder:SetPoint("TOP", UIParent, "TOP", 0, -180)
+    if ns.RegisterMover then
+        Register()
         if ns.ApplyMover then ns.ApplyMover("raidtimers") end
     end
     return holder
@@ -491,6 +505,15 @@ end
 -- Lays the running bars out top to bottom and fills them in. A bar that
 -- starts plays its entrance where it belongs; one that stops plays its
 -- exit where it is, and the one below glides up into its place.
+-- EDIT MODE'S SAMPLE (RT.Sample): a bar of each kind that has none
+-- running, standing still part way through
+local sampling = false
+local SAMPLE_LEFT = { brk = 272, pull = 7 }
+local SAMPLE_DUR = { brk = 300, pull = 10 }
+local function SampleT(kind, now)
+    return { endAt = now + SAMPLE_LEFT[kind], dur = SAMPLE_DUR[kind], sender = UnitName and UnitName("player") or nil, sample = true }
+end
+
 local function Layout()
     local d = DB()
     local h = Holder()
@@ -498,7 +521,7 @@ local function Layout()
     local now = GetServerTime()
     local gap = tonumber(d.gap) or GAP
     for _, kind in ipairs(KINDS) do
-        local t = Running()[kind]
+        local t = Running()[kind] or (sampling and SampleT(kind, now)) or nil
         local b = Bar(kind)
         if t and d[kind] and t.endAt > now then
             any = true
@@ -1145,6 +1168,28 @@ function RT.Test()
     RT.Set("pull", 10, UnitName("player"))
 end
 
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): both bars are
+-- held, still, while Edit Mode is open, so the box shows what is being
+-- placed. Nothing is started, sent or saved; a real timer shows as usual.
+function RT.Sample(on)
+    if on then
+        local d = DB()
+        if sampling or not (d.enabled and (d.pull or d.brk)) then return end
+        sampling = true
+        Layout()
+        local run, precise = Running(), GetTime()
+        for _, kind in ipairs(KINDS) do
+            local b = bars[kind]
+            if not run[kind] and b and b:IsShown() then
+                RT.FillBar(b, kind, SAMPLE_LEFT[kind], SAMPLE_DUR[kind], d, precise)
+            end
+        end
+    elseif sampling then
+        sampling = false
+        if holder then Layout() end
+    end
+end
+
 RT.Layout = Layout
 RT.bars = bars
 
@@ -1157,3 +1202,4 @@ end
 
 -- shared with later ZacUI files
 QoL.RaidTimers = RT
+Register()

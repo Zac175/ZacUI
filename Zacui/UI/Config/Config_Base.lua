@@ -1790,6 +1790,7 @@ local function Forward(name, load, idle)
     ns[name] = fwd
 end
 Forward("OpenConfig", true)
+Forward("OpenConfigAt", true)
 Forward("ToggleConfig", true)
 Forward("ConfigSearchOpen", true)
 Forward("RefreshConfig", false)

@@ -362,6 +362,14 @@ local function GeneralTab(L, A, p, id, kind, cfg, n)
             Check(L, "Show the key ring", function() return cfg.keyring end, function(v) cfg.keyring = v end)
         end
         Check(L, "Only the backpack", function() return cfg.onebag end, function(v) cfg.onebag = v end)
+        -- (2026-12-02) retail's pop-out bags (AB_Extras, POP-OUT BAGS)
+        local game = A and A.GameExtras and A.GameExtras()
+        local pop = Check(L, "Bags pop out from an arrow", function() return cfg.popout end,
+            function(v) cfg.popout = v or nil end,
+            game and "WoW Forever under a game look keeps the game's own bag bar, which has no arrow here."
+                or "An arrow between the bags and the backpack tucks the bags away and brings them back, as on retail. "
+                .. "An item you pick up brings them out, to drop it on a bag.")
+        UI.SetEnabled(pop, not cfg.onebag and not game, cfg.onebag and 'Not with "Only the backpack".' or nil)
         L:EndCard()
     end
     EveryBarGeneral(L, A, p)

@@ -188,7 +188,9 @@ local function Build()
     if ns.HUD and ns.HUD.RegisterMover then
         ns.HUD.RegisterMover("rmRazTarget", "Boss on you", holder, { x = 0, y = 240 },
             -- (its own size in Edit Mode: the same number its corner grip sets)
-            { scale = { min = 0.6, max = 2,
+            { sample = function(on) if X.RazSample then X.RazSample(on) end end,
+              about = "Warns when a boss turns to you",
+              scale = { min = 0.6, max = 2,
                 get = function() return tonumber(DB().razScale) or 1 end,
                 set = function(v) DB().razScale = v f:SetScale(v) end },
               -- (2026-11-20) its icon and its words, a row each
@@ -248,6 +250,21 @@ end
 
 function X:HideRaz()
     if alert and alert:IsShown() then alert:Hide() end
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the alert is held
+-- up with a sample boss while Edit Mode is open (no sound), so its box
+-- shows what is being placed; an alert already up is left alone
+local sampleShown = false
+function X.RazSample(on)
+    if on then
+        if sampleShown or (alert and alert:IsShown()) then return end
+        X:ShowBoss(X.SAMPLE_BOSS)
+        sampleShown = true
+    elseif sampleShown then
+        sampleShown = false
+        X:HideRaz()
+    end
 end
 
 function X:ApplyAppearance()

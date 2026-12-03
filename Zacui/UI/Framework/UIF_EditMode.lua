@@ -107,6 +107,8 @@ local function DB()
     d.parked = d.parked or {}                 -- [key] = true: hidden in edit mode
     if d.previews == nil then d.previews = true end   -- what is under the boxes is drawn
     d.noPreview = d.noPreview or {}           -- [key] = true: this one's is not
+    d.locked = d.locked or {}                 -- [key] = true: locked by the player (2026-12-02)
+    -- d.coords: true = every box shows where it is (nil = only the picked one)
     return d
 end
 
@@ -127,6 +129,16 @@ local function RegistryState(m)
     if m.off then
         local ok, why = pcall(m.off)
         if ok and why then return "off", tostring(why) end
+    end
+    -- (a piece that says whether it is on: off is off, whatever frames it
+    -- has; on, with a sample, it has something to show even before its
+    -- frame is made - the sample makes it)
+    if m.on then
+        local ok, on = pcall(m.on)
+        if ok and not on then
+            return "off", "It is switched off, so there is nothing on screen to place. Turn it on in its settings, then it can be moved here."
+        end
+        if ok and on and m.sample then return nil end
     end
     if not f then
         return "off", "It is switched off, so there is nothing on screen to place. Turn it on in its settings, then it can be moved here."
@@ -186,6 +198,8 @@ local function Movables()
             setSize = function(i, v) return ns.SetMoverSize(key, i, v) end,
             page = m.page,
             state = function() return RegistryState(m) end,
+            -- (2026-12-02) a sample of itself while the pass is open
+            sample = m.sample,
         }
     end
     if ns.SetTipMover then
@@ -530,13 +544,14 @@ local function SetParked(m, park)
     local d = DB()
     if park then
         d.parked[m.key] = true
+        SampleOn(m, false)
         m.hide()
         FadeContent(m)
     else
         d.parked[m.key] = nil
         UnfadeContent(m)
         ShowMovable(m)
-        if PreviewHidden(m) then FadeContent(m) else FadeHiddenParts(m) end
+        ApplyPreview(m)
     end
 end
 
@@ -555,7 +570,40 @@ function ns.WatchEditPreviews(fn) previewWatchers[#previewWatchers + 1] = fn end
 local function NotifyPreviews(on)
     for _, fn in ipairs(previewWatchers) do pcall(fn, on and true or false) end
 end
-local function HasPreview(m) return #ContentOf(m) > 0 end
+local function HasPreview(m) return m.sample ~= nil or #ContentOf(m) > 0 end
+-- SAMPLES (2026-12-02, Zac: "a bunch of empty boxes that dont show
+-- previews of stuff"). A piece that draws nothing until it has something
+-- to say (a timer with no fight, a list with nobody on it) shows a sample
+-- of itself for the pass (its movable's sample(on)): asked when it comes
+-- out, and put away when it is hidden here, its preview is switched off,
+-- or the pass ends. Its box then turns see-through (UIF_Movers).
+local sampled = {}           -- [key] = the movable showing its sample
+local function RefreshBoxes(m)
+    if ns.MoverRefit and MOVERS[m.key] then ns.MoverRefit(m.key) end
+    local ok, list = pcall(m.frames or function() end)
+    if ok and type(list) == "table" then
+        for _, h in ipairs(list) do if Kit.IsDressed(h) then Kit.Refresh(h) end end
+    end
+end
+local function SampleOn(m, on)
+    if not m.sample then return end
+    if on then
+        if sampled[m.key] then return end
+        sampled[m.key] = m
+    else
+        if not sampled[m.key] then return end
+        sampled[m.key] = nil
+    end
+    local ok, err = pcall(m.sample, on and true or false)
+    if not ok and geterrorhandler then geterrorhandler()(err) end
+    RefreshBoxes(m)
+end
+local function SampleOffAll()
+    local list = {}
+    for _, m in pairs(sampled) do list[#list + 1] = m end
+    for _, m in ipairs(list) do SampleOn(m, false) end
+end
+ns.EditSampled = function(key) return sampled[key] ~= nil end
 PreviewHidden = function(m)
     local d = DB()
     return d.previews == false or d.noPreview[m.key] == true
@@ -599,8 +647,17 @@ FadeHiddenParts = function(m)
     end
 end
 local function ApplyPreview(m)
-    if IsParked(m.key) then return end      -- (hidden altogether: already faded)
-    if PreviewHidden(m) then FadeContent(m) else UnfadeContent(m) FadeHiddenParts(m) end
+    if IsParked(m.key) then SampleOn(m, false) return end      -- (hidden altogether: already faded)
+    if IsGrey(m) or filtered[m.key] then SampleOn(m, false) return end
+    if PreviewHidden(m) then
+        SampleOn(m, false)
+        FadeContent(m)
+    else
+        SampleOn(m, true)
+        UnfadeContent(m)
+        FadeHiddenParts(m)
+    end
+    RefreshBoxes(m)
 end
 local function SetPartPreview(m, part, on)
     DB().noPreview[PartKey(m, part)] = (not on) and true or nil
@@ -630,6 +687,12 @@ local ScaleTo, ScaleStep -- forward: a picked box's own size
 local SizeTo, SizeStep   -- forward: its other sizes (width, height ...)
 local sizeBox            -- the rows for them, under the picked box's actions
 local BuildSizeBox       -- forward: makes them
+local posBox             -- X, Y and Center for the picked box (2026-12-02)
+local BuildPosBox        -- forward: makes it
+local SetLocked          -- forward: lock / unlock a box (2026-12-02)
+local ClearGroup         -- forward: drop the boxes picked together (2026-12-02)
+local LayoutsMenu        -- forward: the Layouts button's menu (2026-12-02)
+local NamesOf            -- forward: keys -> "Combat timer, Loot feed" (2026-12-02)
 local entryScreen          -- the pieces' one size when this pass opened
 
 -- ============================================================
@@ -1085,11 +1148,66 @@ end
 -- ============================================================
 -- SETTINGS LINK and THE MOVER'S MENU
 -- ============================================================
+-- (2026-12-02, Zac: "in the edit mode if i open settings it doesnt scroll
+-- to where the settings actually are and when i click settings it closes
+-- the edit mode shouldnt do that") Edit Mode stays open: the settings
+-- window comes up beside it, on the page, scrolled to the part about this
+-- piece (ns.OpenConfigAt: the piece's name looked up as the search box
+-- does), and is lifted over the boxes while Edit Mode is open (the boxes
+-- are on the FULLSCREEN layer, the window on DIALOG). Drop-down lists and
+-- menus are on the layer above, so they still open over it. Escape closes
+-- the window first; leaving Edit Mode puts it back on its own layer.
+local configLifted
+local function LiftConfig(on)
+    local w = _G.ZacUIConfigFrame
+    if on then
+        if not (w and w.SetFrameStrata) then return end
+        if not configLifted then
+            configLifted = { strata = w:GetFrameStrata(), level = w:GetFrameLevel() }
+            if not w._zEditLiftHook then
+                w._zEditLiftHook = true
+                w:HookScript("OnHide", function()
+                    if configLifted and not w._zFolded then LiftConfig(false) end
+                end)
+            end
+        end
+        w:SetFrameStrata("FULLSCREEN")
+        w:SetFrameLevel(2000)
+    elseif configLifted then
+        local was = configLifted
+        configLifted = nil
+        if w and w.SetFrameStrata then
+            w:SetFrameStrata(was.strata or "DIALOG")
+            if was.level then w:SetFrameLevel(was.level) end
+        end
+    end
+end
+-- The words a box's part of its page is found by: its own (opts.find),
+-- else its name without what only Edit Mode's list needs ("Raid mods: ",
+-- "Warrior HUD", a part's name in brackets) and with "&" said as the pages
+-- say it.
+local function SettingsWords(m)
+    local reg = ns.MOVERS and ns.MOVERS[m.key]
+    if m.find or (reg and reg.find) then return m.find or reg.find end
+    local w = tostring(m.label or "")
+    w = w:gsub("^Raid mods:%s*", ""):gsub("^Warrior HUD%s*%-?%s*", ""):gsub("%s*%b()%s*$", ""):gsub("%s&%s", " and ")
+    return w
+end
 local function OpenSettings(m)
     local page = ES.PageFor(m)
     if not page then return end
-    openPage = page
-    Exit("save")
+    if not active then
+        if ns.OpenConfigAt then ns.OpenConfigAt(page, SettingsWords(m)) elseif ns.OpenConfig then ns.OpenConfig(page) end
+        return
+    end
+    -- (it was put away when Edit Mode opened: it is up now, not on the way out)
+    reopenConfig = false
+    if ns.OpenConfigAt then
+        ns.OpenConfigAt(page, SettingsWords(m))
+    elseif ns.OpenConfig then
+        ns.OpenConfig(page)
+    end
+    LiftConfig(true)
 end
 
 -- Its own size (m.scale), set and noticed by the session (Undo, Cancel).
@@ -1208,7 +1326,13 @@ local function Menu(m, anchor)
             disabled = true, tooltip = table.concat(names, ", ") }
     end
     items[#items + 1] = { separator = true }
-    items[#items + 1] = { text = "Reset to its default spot", disabled = m.reset == nil,
+    local locked = DB().locked[m.key] == true
+    items[#items + 1] = { text = locked and "Unlock" or "Lock",
+        tooltip = locked and "Let it be dragged, nudged and reset again."
+            or "Keep it where it is: it cannot be dragged, nudged or reset by accident. Remembered.",
+        func = function() SetLocked(m, not locked) end }
+    items[#items + 1] = { text = "Reset to its default spot", disabled = m.reset == nil or locked,
+        tooltip = locked and "It is locked." or nil,
         func = function() if m.reset then m.reset(true) ES.Check() end end }
     items[#items + 1] = { text = "Hide while editing",
         func = function() SetParked(m, true) FillBar() end }
@@ -1276,9 +1400,13 @@ local function ApplyFilter()
         if not want and not filtered[m.key] then
             filtered[m.key] = true
             if not IsParked(m.key) then m.hide() end
+            -- (2026-12-02) out of the list: its sample goes too
+            ApplyPreview(m)
         elseif want and filtered[m.key] then
             filtered[m.key] = nil
             if not IsParked(m.key) then ShowMovable(m) end
+            -- (back in the list: its sample comes back)
+            ApplyPreview(m)
         end
     end
     if guides then guides._acc = 1 end
@@ -1480,7 +1608,7 @@ local function NewRow(i)
     row.hl:Hide()
     row.reset = IconButton(row, "reset", "Reset", "Back to its default spot.", nil)
     row.reset:SetPoint("RIGHT", 0, 0)
-    row.cog = IconButton(row, "settings", "Open its settings", "Leave Edit Mode (keeping your changes) on the page that styles it.", nil)
+    row.cog = IconButton(row, "settings", "Open its settings", "The page that styles it opens beside Edit Mode, at the part about this frame.", nil)
     row.cog:SetPoint("RIGHT", row.reset, "LEFT", -4, 0)
     row.dot = row:CreateTexture(nil, "ARTWORK")
     row.dot._zui_own = true
@@ -1670,6 +1798,11 @@ RefreshBar = function()
             top._status = { live .. (live == 1 and " frame" or " frames"), "" }
         end
         top.undo:SetDisabled(not ES.CanUndo())
+        top.redo:SetDisabled(not ES.CanRedo())
+        -- (what the two would do, named)
+        UI.Tooltip(top.undo, "Undo  (Ctrl+Z)", ES.CanUndo() and ("Put back: " .. NamesOf(ES.PeekUndo())) or "Nothing to put back yet.")
+        UI.Tooltip(top.redo, "Redo  (Ctrl+Y)", ES.CanRedo() and ("Do again: " .. NamesOf(ES.PeekRedo())) or "Nothing to do again.")
+        top.coords:SetActive(DB().coords == true)
         top.grid:SetActive(DB().grid and true or false)
         top.snap:SetActive(DB().snap and true or false)
         if top.prev then top.prev:SetActive(DB().previews ~= false) end
@@ -1710,8 +1843,8 @@ end
 local TOP_H = 44
 local HINT_H = 22
 local FILTER_MIN, FILTER_MAX = 120, 240
-local HINT_TEXT = "Drag a box to move it.     Arrow keys nudge the picked box (Shift: 10).     "
-    .. "Right-click a box for more.     Escape saves and exits."
+local HINT_TEXT = "Drag a box to move it.     Arrows nudge (Shift: 10).     Double-click: its settings.     "
+    .. "Ctrl+click: pick several.     Alt+click: the box underneath.     Ctrl+Z / Ctrl+Y: undo / redo.     Escape saves."
 
 -- What fits, from what the texts measure (2026-11-10). Right to left:
 -- Save & Exit, Cancel, Undo | Frames, Raid mods (only when there are
@@ -1728,10 +1861,10 @@ LayoutTop = function()
         b:SetPoint("RIGHT", top, "RIGHT", -x, 0)
         x = x + (b:GetWidth() or 0) + gap
     end
-    Put(top.save, 6) Put(top.cancel, 6) Put(top.undo, 16)
-    Put(top.list, 6)
+    Put(top.save, 6) Put(top.cancel, 6) Put(top.redo, 4) Put(top.undo, 16)
+    Put(top.list, 6) Put(top.layouts, 6)
     if top.rm:IsShown() then Put(top.rm, 6) end
-    Put(top.snap, 6) Put(top.grid, 6) Put(top.prev, 16)
+    Put(top.snap, 6) Put(top.grid, 6) Put(top.prev, 6) Put(top.coords, 16)
     local left = 14 + 3 + 9 + math.ceil(top.title:GetStringWidth() or 80)
     local st = top._status or { "", "" }
     local tries = { { st[1], true }, { st[2], true }, { "", true }, { st[2], false }, { "", false } }
@@ -1804,6 +1937,20 @@ BuildTop = function()
     top.cancel = Btn("Cancel", 64, "Cancel",
         "Put back every frame moved since Edit Mode opened, and leave.", function() Exit("cancel") end)
     top.undo = Btn("Undo", 56, "Undo  (Ctrl+Z)", "Put back the last move.", function() ES.Undo() RefreshBar() end)
+    top.redo = Btn("Redo", 56, "Redo  (Ctrl+Y)", "Do again what Undo took back.", function() ES.Redo() RefreshBar() end)
+    top.layouts = Btn("Layouts", 70, "Layouts",
+        "Save where everything is under a name, and put it all back in one click later: a raid layout, a "
+            .. "solo one, one for streaming. Loading one is a single Ctrl+Z.", function(self) LayoutsMenu(self or top.layouts) end)
+    top.coords = Btn("Numbers", 70, "Numbers",
+        "Every box shows where it is, not just the one you picked.", function()
+            local d = DB()
+            d.coords = (not d.coords) or nil
+            CollectTargets()
+            for _, t in ipairs(targets) do
+                if t.frame and Kit.IsDressed(t.frame) then Kit.UpdateReadout(t.frame) end
+            end
+            RefreshBar()
+        end)
     top.list = Btn("Frames", 66, "Frames",
         "The list of everything that can be moved: untick one to hide it while you place the rest, "
             .. "reset one or all of them, open a frame's settings, dim the world.", function()
@@ -1868,7 +2015,7 @@ BuildTop = function()
     -- when even that is too much)
     local tw = math.ceil(hint.text:GetStringWidth() or 560) + 28
     if tw > top:GetWidth() then
-        hint.text:SetText("Drag to move.   Arrows nudge.   Right-click for more.   Escape saves.")
+        hint.text:SetText("Drag to move.   Double-click: settings.   Ctrl+click: several.   Alt+click: underneath.   Ctrl+Z / Y.   Escape saves.")
         tw = math.min(top:GetWidth(), math.ceil(hint.text:GetStringWidth() or 400) + 28)
     end
     hint:SetWidth(tw)
@@ -1888,15 +2035,30 @@ local function ActsFor(m)
     local link = ES.LinkOf(m.key)
     local canSize = m.size and m.size.set and true or false
     local out = {}
+    -- (2026-12-02) locked: it says so first, and nothing here moves it
+    local locked = DB().locked[m.key] == true
+    if locked then
+        out[#out + 1] = { "Unlock", true, function() SetLocked(m, false) end,
+            "Let it be dragged, nudged and reset again." }
+        if ES.PageFor(m) ~= nil then
+            out[#out + 1] = { "Settings", true, function() OpenSettings(m) end,
+                "The page that styles it opens beside Edit Mode, at the part about this frame." }
+        end
+        out[#out + 1] = { "Hide", true, function() SetParked(m, true) FillBar() end,
+            "Out of the way while you place the rest. The Frames button on the top bar brings it back." }
+        return out
+    end
     -- (2026-11-10) only what can be done with this frame, the common
     -- things first; what it cannot do (and why) is in its right-click menu
     if m.reset ~= nil then
         out[#out + 1] = { "Reset", true, function() if m.reset then m.reset(true) ES.Check() RefreshBar() end end,
             "Back to its default spot. Ctrl+Z puts it back." }
     end
+    out[#out + 1] = { "Lock", true, function() SetLocked(m, true) end,
+        "Keep it where it is: it cannot be dragged, nudged or reset by accident until you unlock it. Remembered." }
     if ES.PageFor(m) ~= nil then
         out[#out + 1] = { "Settings", true, function() OpenSettings(m) end,
-            "Leave Edit Mode (keeping your changes) on the page that styles it." }
+            "The page that styles it opens beside Edit Mode, at the part about this frame." }
     end
     out[#out + 1] = { "Hide", true, function() SetParked(m, true) FillBar() end,
         "Out of the way while you place the rest. The Frames button on the top bar brings it back." }
@@ -2041,6 +2203,13 @@ local function BuildActs()
             end
         end
         self:Show()
+        -- (where it is, typed: X, Y and Center - a piece of the registry)
+        if ns.MoverXY and MOVERS[m.key] and ns.MoverXY(m.key) and not DB().locked[m.key] then
+            if not posBox then BuildPosBox() end
+            posBox:Fill(h)
+        elseif posBox then
+            posBox:Hide()
+        end
         -- (its other sizes, a row each)
         if SizeList(m) then
             if not sizeBox then BuildSizeBox() end
@@ -2049,7 +2218,10 @@ local function BuildActs()
             sizeBox:Hide()
         end
     end
-    acts:HookScript("OnHide", function() if sizeBox then sizeBox:Hide() end end)
+    acts:HookScript("OnHide", function()
+        if sizeBox then sizeBox:Hide() end
+        if posBox then posBox:Hide() end
+    end)
     -- the box went (hidden, filtered, another picked): so do its actions
     acts:SetScript("OnUpdate", function(self, dt)
         self._acc = (self._acc or 0) + dt
@@ -2190,10 +2362,111 @@ BuildSizeBox = function()
         -- (the strip sits over the box when the box is at the screen's
         -- bottom: the rows go over the strip then)
         local over = select(1, acts:GetPoint(1)) == "BOTTOM"
+        local under = (posBox and posBox:IsShown()) and posBox or acts
+        if over then self:SetPoint("BOTTOM", under, "TOP", 0, 2)
+        else self:SetPoint("TOP", under, "BOTTOM", 0, -2) end
+        self:Show()
+    end
+end
+
+-- ============================================================
+-- THE PICKED BOX'S POSITION, TYPED (2026-12-02, Zac: "take the good
+-- stuff" from EllesmereUI's and NaowhForever's editors)
+-- Under the actions: "X [ 120 ]  Y [ -45 ]  Center". A number typed and
+-- Enter moves the box there (Escape leaves it as it was); Center puts it
+-- across the middle of the screen at the same height. The numbers are the
+-- piece's own (its box's readout); each move is one Ctrl+Z.
+-- ============================================================
+BuildPosBox = function()
+    posBox = CreateFrame("Frame", "ZacUIEditModePos", UIParent)
+    posBox:SetFrameStrata("FULLSCREEN_DIALOG")
+    posBox:EnableMouse(true)
+    UI.Fill(posBox, "ui", "windowBg", 0.92)
+    posBox._zPaint = UI.PaintBox
+    posBox:_zPaint()
+    posBox:SetHeight(26)
+    posBox:Hide()
+    local function Key() local m = posBox.picked and MovableOf(posBox.picked) return m and m.key end
+    local function Field(label, axis)
+        local l = UI.Font(posBox, F.SMALL, { text = label, cat = "text", key = "gray" })
+        local box = UI.EditBox(posBox, { width = 58, height = 18, onEnter = function(text)
+            local key = Key()
+            local v = tonumber(text)
+            if key and v then
+                if axis == "x" then ns.MoverMoveTo(key, v, nil) else ns.MoverMoveTo(key, nil, v) end
+                RefreshBar()
+            end
+            posBox:Fill(posBox.picked)
+        end })
+        local eb = box.editBox
+        if eb then
+            -- (Escape: back to where it is, nothing moved)
+            eb:SetScript("OnEscapePressed", function(self) self:ClearFocus() posBox:Fill(posBox.picked) end)
+            -- (Tab: to the other field)
+            eb:SetScript("OnTabPressed", function(self)
+                local other = (axis == "x") and posBox.y or posBox.x
+                if other and other.editBox then other.editBox:SetFocus() end
+            end)
+        end
+        return l, box
+    end
+    posBox.xl, posBox.x = Field("X", "x")
+    posBox.yl, posBox.y = Field("Y", "y")
+    posBox.xl:SetPoint("LEFT", posBox, "LEFT", 8, 0)
+    posBox.x:SetPoint("LEFT", posBox.xl, "RIGHT", 4, 0)
+    posBox.yl:SetPoint("LEFT", posBox.x, "RIGHT", 8, 0)
+    posBox.y:SetPoint("LEFT", posBox.yl, "RIGHT", 4, 0)
+    local c = CreateFrame("Button", nil, posBox)
+    c:SetHeight(18)
+    c.text = UI.Font(c, F.SMALL, { text = "Center", cat = "text", key = "gold" })
+    c.text:SetPoint("CENTER", 0, 0)
+    c:SetWidth(math.floor((c.text:GetStringWidth() or 40) + 14.5))
+    c:SetPoint("LEFT", posBox.y, "RIGHT", 6, 0)
+    local function Tint(hot)
+        local col = hot and ns.GetColor("text", "normal") or Col("accent")
+        c.text:SetTextColor(col.r, col.g, col.b, 1)
+    end
+    Tint(false)
+    c:SetScript("OnEnter", function(self)
+        Tint(true)
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        local t, b = ns.GetColor("tooltip", "title"), ns.GetColor("tooltip", "body")
+        GameTooltip:AddLine("Center", t.r, t.g, t.b)
+        GameTooltip:AddLine("Across the middle of the screen, at the same height. Ctrl+Z puts it back.", b.r, b.g, b.b, true)
+        GameTooltip:Show()
+    end)
+    c:SetScript("OnLeave", function() Tint(false) GameTooltip:Hide() end)
+    c:SetScript("OnClick", function()
+        local key = Key()
+        if key then ns.MoverCenterX(key) RefreshBar() end
+        posBox:Fill(posBox.picked)
+    end)
+    posBox.center = c
+    posBox:SetWidth(8 + 10 + 4 + 58 + 8 + 10 + 4 + 58 + 6 + c:GetWidth() + 8)
+    -- h: the picked box; its numbers now, unless one is being typed
+    function posBox:Fill(h)
+        self.picked = h
+        local m = h and MovableOf(h)
+        local _, x, y
+        if m and ns.MoverXY then _, x, y = ns.MoverXY(m.key) end
+        if not (x and acts and acts:IsShown()) then self:Hide() return end
+        for _, pair in ipairs({ { self.x, x }, { self.y, y } }) do
+            local eb = pair[1].editBox
+            if eb and not eb:HasFocus() then eb:SetText(tostring(pair[2])) end
+        end
+        self:ClearAllPoints()
+        local over = select(1, acts:GetPoint(1)) == "BOTTOM"
         if over then self:SetPoint("BOTTOM", acts, "TOP", 0, 2)
         else self:SetPoint("TOP", acts, "BOTTOM", 0, -2) end
         self:Show()
     end
+    -- (the numbers follow a drag or a nudge; 0.2 s, only while it is up)
+    posBox:SetScript("OnUpdate", function(self, dt)
+        self._acc = (self._acc or 0) + dt
+        if self._acc < 0.2 then return end
+        self._acc = 0
+        if self.picked then self:Fill(self.picked) end
+    end)
 end
 
 Select = function(h)
@@ -2205,6 +2478,441 @@ Select = function(h)
 end
 
 -- ============================================================
+-- NAMES, LOCKS (2026-12-02)
+-- ============================================================
+NamesOf = function(keys)
+    local names = {}
+    for i, key in ipairs(keys or {}) do
+        if i > 3 then names[#names + 1] = "and " .. (#keys - 3) .. " more" break end
+        if key == "_links" then names[#names + 1] = "what follows what"
+        else names[#names + 1] = (byKey[key] and byKey[key].label) or tostring(key) end
+    end
+    return #names > 0 and table.concat(names, ", ") or "a move"
+end
+
+-- every box of a movable, repainted (its name says "locked")
+local function RefreshBoxesOf(m)
+    local ok, list = pcall(m.frames or function() end)
+    if ok and type(list) == "table" then
+        for _, h in ipairs(list) do
+            if type(h) == "table" and Kit.IsDressed(h) then Kit.Refresh(h) end
+        end
+    end
+end
+
+SetLocked = function(m, on)
+    if not m then return end
+    DB().locked[m.key] = on and true or nil
+    RefreshBoxesOf(m)
+    if acts and acts:IsShown() and acts.Fill then acts:Fill() end
+    if posBox and on then posBox:Hide() end
+    RefreshBar()
+end
+
+-- ============================================================
+-- LAYOUTS (2026-12-02): the top bar's Layouts button
+-- ============================================================
+local function Ask(title, text, default, onAccept)
+    if not UI.Prompt then return end
+    -- (the shared dialogs sit over Edit Mode's boxes already: FULLSCREEN_DIALOG)
+    local w = UI.Prompt({ title = title, text = text, default = default, onAccept = onAccept })
+    if w and w.Raise then w:Raise() end
+end
+local function Sure(text, onAccept)
+    if not UI.Confirm then onAccept() return end
+    local w = UI.Confirm({ title = "Layouts", text = text, onAccept = onAccept })
+    if w and w.Raise then w:Raise() end
+end
+
+local function SaveAs(name, over)
+    name = ES.CleanLayoutName(name)
+    if name == "" then Print("A layout needs a name.") return end
+    local function Do()
+        local ok, n = ES.SaveLayout(name)
+        if ok then Print("Layout \"" .. name .. "\" saved (" .. tostring(n) .. " frames).")
+        else Print("Layout not saved: " .. tostring(n) .. ".") end
+    end
+    if ES.HasLayout(name) and not over then
+        Sure("There is already a layout called \"" .. name .. "\". Save over it?", Do)
+    else
+        Do()
+    end
+end
+
+LayoutsMenu = function(anchor)
+    if not UI.ContextMenu then return end
+    local names = ES.LayoutNames()
+    local items = { { text = "Layouts", isTitle = true } }
+    if #names == 0 then
+        items[#items + 1] = { text = "No layouts yet", disabled = true,
+            tooltip = "Place everything the way you like it, then \"Save as a new layout\"." }
+    end
+    for _, name in ipairs(names) do
+        items[#items + 1] = { text = name, tooltip = "Put every frame where this layout has it. Ctrl+Z puts them back.",
+            func = function()
+                local n, why = ES.LoadLayout(name)
+                if n == false then Print("Layout not loaded: " .. tostring(why) .. ".") return end
+                Print(n == 0 and ("\"" .. name .. "\": everything is already there.")
+                    or ("\"" .. name .. "\" loaded: " .. n .. (n == 1 and " frame moved." or " frames moved.")))
+                if Kit.selected then Select(Kit.selected) end
+                RefreshBar()
+            end }
+    end
+    items[#items + 1] = { separator = true }
+    items[#items + 1] = { text = "Save as a new layout...", func = function()
+        Ask("Save as a new layout", "A name for where everything is now:", "Layout " .. (#names + 1),
+            function(text) SaveAs(text, false) end)
+    end }
+    if #names > 0 then
+        local over, ren, del = {}, {}, {}
+        for _, name in ipairs(names) do
+            over[#over + 1] = { text = name, func = function() SaveAs(name, true) end }
+            ren[#ren + 1] = { text = name, func = function()
+                Ask("Rename layout", "A new name for \"" .. name .. "\":", name, function(text)
+                    local ok, why = ES.RenameLayout(name, text)
+                    if not ok then Print("Not renamed: " .. tostring(why) .. ".") end
+                end)
+            end }
+            del[#del + 1] = { text = name, func = function()
+                Sure("Delete the layout \"" .. name .. "\"? Your frames stay where they are.", function()
+                    ES.DeleteLayout(name)
+                end)
+            end }
+        end
+        items[#items + 1] = { text = "Save over", children = over,
+            tooltip = "Replace a layout with where everything is now." }
+        items[#items + 1] = { text = "Rename", children = ren }
+        items[#items + 1] = { text = "Delete", children = del }
+    end
+    UI.ContextMenu(items, anchor and { anchor = anchor } or nil)
+end
+
+-- ============================================================
+-- SEVERAL BOXES AT ONCE (2026-12-02, from NaowhForever's HUD Editor)
+-- Ctrl+click boxes to pick them together. Dragging one of them moves them
+-- all. The bar under the top bar lines them up on the first one picked
+-- (left, centre, right, top, middle, bottom), spaces them evenly, gives
+-- them the first one's width or height, and locks or unlocks them all.
+-- Every one of these is one Ctrl+Z. Only ZacUI's own boxes take part
+-- (their spots are in the mover registry); a locked one stays put.
+-- ============================================================
+local group, groupOrder = {}, {}
+local groupBar
+local groupDrag             -- { h, l, b }: a grouped box being dragged
+
+local function GroupKey(h)
+    local m = MovableOf(h)
+    if m and MOVERS[m.key] and ns.MoverProxy and ns.MoverProxy(m.key) == h then return m.key, m end
+    return nil
+end
+
+local function GroupList()
+    local out = {}
+    for _, h in ipairs(groupOrder) do
+        if group[h] and h:IsShown() then
+            local key, m = GroupKey(h)
+            if key then out[#out + 1] = { h = h, key = key, m = m } end
+        end
+    end
+    return out
+end
+
+local function RepaintGroup(list)
+    for _, h in ipairs(list) do if Kit.IsDressed(h) then Kit.Refresh(h) end end
+end
+
+local FillGroupBar   -- forward
+
+ClearGroup = function()
+    if #groupOrder == 0 then return end
+    local was = groupOrder
+    wipe(group)
+    groupOrder = {}
+    groupDrag = nil
+    RepaintGroup(was)
+    if groupBar then groupBar:Hide() end
+end
+
+local function GroupAdd(h)
+    if group[h] then return end
+    group[h] = true
+    groupOrder[#groupOrder + 1] = h
+end
+local function GroupRemove(h)
+    if not group[h] then return end
+    group[h] = nil
+    for i = #groupOrder, 1, -1 do if groupOrder[i] == h then table.remove(groupOrder, i) end end
+end
+
+local function GroupClick(h)
+    if not active then return false end
+    if not GroupKey(h) then
+        Print("Only ZacUI's own boxes can be picked together; this one moves on its own.")
+        return true
+    end
+    -- the box picked before the first Ctrl+click joins too
+    local sel = Kit.selected
+    if #groupOrder == 0 and sel and sel ~= h and GroupKey(sel) then GroupAdd(sel) end
+    if group[h] then GroupRemove(h) else GroupAdd(h) end
+    local list = GroupList()
+    if #list <= 1 then
+        local only = list[1] and list[1].h
+        ClearGroup()
+        if only then Select(only) else Select(nil) end
+        return true
+    end
+    Select(nil)
+    RepaintGroup(groupOrder)
+    RepaintGroup({ h })
+    FillGroupBar()
+    return true
+end
+
+-- each box moved by (dx, dy) UI units, locked ones left; -> how many
+local function ShiftGroup(list, fn)
+    local n = 0
+    for _, it in ipairs(list) do
+        if not DB().locked[it.key] then
+            local dx, dy = fn(it)
+            if (dx and math.abs(dx) > 0.01) or (dy and math.abs(dy) > 0.01) then
+                if ns.MoverShift(it.key, dx or 0, dy or 0) then n = n + 1 end
+            end
+        end
+    end
+    ES.Check()
+    RepaintGroup(groupOrder)
+    RefreshBar()
+    return n
+end
+
+local function RectsOf(list)
+    for _, it in ipairs(list) do
+        local l, b, r, t = ES.Rect(it.h)
+        it.l, it.b, it.r, it.t = l, b, r, t
+    end
+    local ok = {}
+    for _, it in ipairs(list) do if it.l then ok[#ok + 1] = it end end
+    return ok
+end
+
+local function Align(how)
+    local list = RectsOf(GroupList())
+    if #list < 2 then return end
+    local first = list[1]
+    local cx, cy = (first.l + first.r) / 2, (first.b + first.t) / 2
+    ShiftGroup(list, function(it)
+        if it == first then return 0, 0 end
+        if how == "left" then return first.l - it.l, 0
+        elseif how == "right" then return first.r - it.r, 0
+        elseif how == "center" then return cx - (it.l + it.r) / 2, 0
+        elseif how == "top" then return 0, first.t - it.t
+        elseif how == "bottom" then return 0, first.b - it.b
+        else return 0, cy - (it.b + it.t) / 2 end
+    end)
+end
+
+-- the same gap between each; the two outermost stay
+local function Space(axis)
+    local list = RectsOf(GroupList())
+    if #list < 3 then
+        Print("Pick three or more boxes to space them evenly.")
+        return
+    end
+    local lo = axis == "x" and "l" or "b"
+    local hi = axis == "x" and "r" or "t"
+    table.sort(list, function(a, b) return (a[lo] + a[hi]) < (b[lo] + b[hi]) end)
+    local total = list[#list][hi] - list[1][lo]
+    local used = 0
+    for _, it in ipairs(list) do used = used + (it[hi] - it[lo]) end
+    local gap = (total - used) / (#list - 1)
+    local at = list[1][hi] + gap
+    local want = {}
+    for i = 2, #list - 1 do
+        want[list[i]] = at
+        at = at + (list[i][hi] - list[i][lo]) + gap
+    end
+    ShiftGroup(list, function(it)
+        local w = want[it]
+        if not w then return 0, 0 end
+        if axis == "x" then return w - it.l, 0 end
+        return 0, w - it.b
+    end)
+end
+
+local function SameSize(axis)
+    local list = GroupList()
+    if #list < 2 then return end
+    local first, n, skipped = list[1].m, 0, 0
+    for i = 2, #list do
+        local m = list[i].m
+        if DB().locked[m.key] then skipped = skipped + 1
+        elseif ES.Match(m, first, axis) then n = n + 1
+        else skipped = skipped + 1 end
+    end
+    ES.Check()
+    RepaintGroup(groupOrder)
+    RefreshBar()
+    if skipped > 0 then
+        Print(skipped .. (skipped == 1 and " box keeps its size" or " boxes keep their size")
+            .. " (locked, or sized on its own settings page).")
+    end
+end
+
+local function LockGroup(on)
+    for _, it in ipairs(GroupList()) do DB().locked[it.key] = on and true or nil end
+    RepaintGroup(groupOrder)
+    FillGroupBar()
+end
+
+local function BuildGroupBar()
+    groupBar = CreateFrame("Frame", "ZacUIEditModeGroup", UIParent)
+    groupBar:SetFrameStrata("TOOLTIP")
+    groupBar:SetHeight(22)
+    groupBar:EnableMouse(true)
+    UI.Fill(groupBar, "ui", "windowBg", 0.94)
+    UI.Border(groupBar, "ui", "border")
+    groupBar._zPaint = UI.PaintBox
+    groupBar:_zPaint()
+    groupBar:Hide()
+    groupBar.count = UI.Font(groupBar, F.SMALL, { text = "", cat = "text", key = "normal" })
+    groupBar.count:SetPoint("LEFT", groupBar, "LEFT", 8, 0)
+    groupBar.items = {}
+    local function Item(i)
+        local b = groupBar.items[i]
+        if b then return b end
+        b = CreateFrame("Button", nil, groupBar)
+        b:SetHeight(20)
+        b.text = UI.Font(b, F.SMALL, { text = "", cat = "text", key = "gold" })
+        b.text:SetPoint("CENTER", 0, 0)
+        local function Tint(hot)
+            local c = hot and ns.GetColor("text", "normal") or Col("accent")
+            b.text:SetTextColor(c.r, c.g, c.b, 1)
+        end
+        b:SetScript("OnEnter", function(self)
+            Tint(true)
+            if self.tip then ShowTip(self, self.text:GetText() or "", self.tip) end
+        end)
+        b:SetScript("OnLeave", function() Tint(false) GameTooltip:Hide() end)
+        b:SetScript("OnClick", function(self) if self.fn then self.fn() end end)
+        Tint(false)
+        groupBar.items[i] = b
+        return b
+    end
+    groupBar.Item = Item
+end
+
+FillGroupBar = function()
+    local list = GroupList()
+    if not active or #list < 2 then
+        if groupBar then groupBar:Hide() end
+        return
+    end
+    if not groupBar then BuildGroupBar() end
+    local anyLocked, allLocked = false, true
+    for _, it in ipairs(list) do
+        if DB().locked[it.key] then anyLocked = true else allLocked = false end
+    end
+    local first = list[1].m.label
+    local defs = {
+        { "Left", function() Align("left") end, "Left edges on " .. first .. "'s." },
+        { "Center", function() Align("center") end, "Centered under " .. first .. "." },
+        { "Right", function() Align("right") end, "Right edges on " .. first .. "'s." },
+        { "Top", function() Align("top") end, "Tops on " .. first .. "'s." },
+        { "Middle", function() Align("middle") end, "Middles level with " .. first .. "'s." },
+        { "Bottom", function() Align("bottom") end, "Bottoms on " .. first .. "'s." },
+        { "Space across", function() Space("x") end, "The same gap between each, left to right. The two outermost stay." },
+        { "Space down", function() Space("y") end, "The same gap between each, top to bottom. The two outermost stay." },
+        { "Same width", function() SameSize("w") end, "Each takes " .. first .. "'s width, where its size can be set here." },
+        { "Same height", function() SameSize("h") end, "Each takes " .. first .. "'s height, where its size can be set here." },
+        { allLocked and "Unlock all" or "Lock all", function() LockGroup(not allLocked) end,
+            allLocked and "Let them all move again." or "None of them can be moved by accident until unlocked." },
+        { "Done", function() ClearGroup() end, "Stop picking these together (a click on any box does the same)." },
+    }
+    groupBar.count:SetText(#list .. " picked, lined up on " .. first .. (anyLocked and " (locked ones stay)" or "") .. ":")
+    local x = 8 + math.ceil(groupBar.count:GetStringWidth() or 120) + 6
+    for i, d in ipairs(defs) do
+        local b = groupBar.Item(i)
+        b.text:SetText(d[1])
+        b.fn, b.tip = d[2], d[3]
+        local w = math.floor((b.text:GetStringWidth() or 40) + 12.5)
+        b:SetWidth(w)
+        b:ClearAllPoints()
+        b:SetPoint("LEFT", groupBar, "LEFT", x, 0)
+        b:Show()
+        x = x + w
+    end
+    for i = #defs + 1, #groupBar.items do groupBar.items[i]:Hide() end
+    groupBar:SetWidth(x + 8)
+    groupBar:ClearAllPoints()
+    local under = (top and top.hint and top.hint:IsShown()) and top.hint or top
+    groupBar:SetPoint("TOP", under, "BOTTOM", 0, -4)
+    groupBar:Show()
+end
+
+-- a grouped box picked up: the others come along when it is put down
+local function GroupDragStart(h)
+    local l, b = ES.Rect(h)
+    groupDrag = l and { h = h, l = l, b = b } or nil
+end
+local function GroupDropped(h)
+    local g = groupDrag
+    groupDrag = nil
+    if not (g and g.h == h and group[h]) then return end
+    local l, b = ES.Rect(h)
+    if not l then return end
+    local dx, dy = l - g.l, b - g.b
+    if math.abs(dx) < 0.01 and math.abs(dy) < 0.01 then return end
+    for _, it in ipairs(GroupList()) do
+        if it.h ~= h and not DB().locked[it.key] then ns.MoverShift(it.key, dx, dy) end
+    end
+end
+
+-- ============================================================
+-- THE BOX UNDERNEATH (2026-12-02, from EllesmereUI's editor): Alt+click
+-- picks the next box under the cursor, Alt+wheel goes through them; the
+-- one picked comes to the top so the next drag takes it.
+-- ============================================================
+local function BoxesUnderCursor()
+    CollectTargets()
+    local x, y = GetCursorPosition()
+    local s = UIParent:GetEffectiveScale() or 1
+    if s <= 0 then s = 1 end
+    x, y = (x or 0) / s, (y or 0) / s
+    local out = {}
+    for _, t in ipairs(targets) do
+        local f = t.frame
+        if f and Kit.IsDressed(f) and f:IsVisible() then
+            local l, r, tp, b = RectOf(f)
+            if l and x >= l and x <= r and y >= b and y <= tp then out[#out + 1] = f end
+        end
+    end
+    table.sort(out, function(a, b) return (a:GetFrameLevel() or 0) > (b:GetFrameLevel() or 0) end)
+    return out
+end
+
+local function Beneath(h, dir)
+    if not active then return false end
+    local list = BoxesUnderCursor()
+    if #list < 2 then return false end
+    local cur = Kit.selected
+    local at
+    for i, f in ipairs(list) do if f == cur then at = i break end end
+    if not at then for i, f in ipairs(list) do if f == h then at = i break end end end
+    at = at or 1
+    local step = (dir or -1) < 0 and 1 or -1
+    local nxt = list[((at - 1 + step) % #list) + 1]
+    ClearGroup()
+    Kit.Raise(nxt)
+    Select(nxt)
+    if GameTooltip and nxt then
+        local m = MovableOf(nxt)
+        ShowTip(nxt, (m and m.label or "Box") .. "  (" .. (((at - 1 + step) % #list) + 1) .. " of " .. #list .. " here)",
+            "Alt+click or Alt+wheel again for the next one under the cursor.")
+    end
+    return true
+end
+
+-- ============================================================
 -- KEYS (through the handle kit's keyboard frame, up for the pass)
 -- ============================================================
 local function Key(key)
@@ -2212,11 +2920,26 @@ local function Key(key)
     -- Escape: the Frames panel first when it is open, else leave,
     -- keeping the changes (a stray key never throws work away)
     if key == "ESCAPE" and active then
-        if bar and bar:IsShown() then bar:Hide() else Exit("save") end
+        local w = _G.ZacUIConfigFrame
+        if configLifted and w and w:IsShown() then
+            UI.CloseWindow(w)
+        elseif bar and bar:IsShown() then
+            bar:Hide()
+        else
+            Exit("save")
+        end
         return true
     end
     if key == "Z" and IsControlKeyDown() then
-        if ES.Undo() then RefreshBar() end
+        if IsShiftKeyDown() then
+            if ES.Redo() then RefreshBar() end
+        elseif ES.Undo() then
+            RefreshBar()
+        end
+        return true
+    end
+    if key == "Y" and IsControlKeyDown() then
+        if ES.Redo() then RefreshBar() end
         return true
     end
     return false
@@ -2239,7 +2962,23 @@ end
 
 local KIT_HOOKS = {
     snap = Snap,
-    select = function(h) Select(h) end,
+    select = function(h)
+        -- (a grouped box picked up: the group goes with it; a plain click
+        -- on any box ends the group and picks that one)
+        if group[h] and #groupOrder > 1 and LeftDown() then
+            GroupDragStart(h)
+            return
+        end
+        if #groupOrder > 0 then ClearGroup() end
+        Select(h)
+    end,
+    pinned = function(h)
+        local m = MovableOf(h)
+        return m ~= nil and DB().locked[m.key] == true
+    end,
+    coords = function() return DB().coords == true end,
+    groupClick = function(h) return GroupClick(h) end,
+    beneath = function(h, dir) return Beneath(h, dir) end,
     follows = function(h)
         local m = MovableOf(h)
         local link = m and ES.LinkOf(m.key)
@@ -2248,7 +2987,12 @@ local KIT_HOOKS = {
         return to and to.label or link.to
     end,
     changed = function() ES.Check() end,
-    dropped = function() end,
+    -- a double click on a box: its settings
+    open = function(h)
+        local m = MovableOf(h)
+        if m and ES.PageFor(m) then OpenSettings(m) end
+    end,
+    dropped = function(h) GroupDropped(h) end,
     menu = function(h)
         local m = MovableOf(h)
         if not m then return false end
@@ -2297,6 +3041,7 @@ local function Enter(opts)
     end
     ES.OnChange = function() RefreshBar() end
     Kit.edit = KIT_HOOKS
+    Kit.grouped = group
     Kit.EditKeys(true)
 
     if not bar then BuildBar() end
@@ -2373,12 +3118,19 @@ Exit = function(mode)
     else
         ES.Check()
     end
+    ClearGroup()
+    if groupBar then groupBar:Hide() end
+    if Kit.Raise then Kit.Raise(nil) end
+    -- (a settings window opened from a box stays open, on its own layer)
+    LiftConfig(false)
     active = false
     ES.OnChange = nil
     Kit.edit = nil
+    Kit.grouped = nil
     Kit.Select(nil)
     Kit.EditKeys(false)
     HideGuides()
+    SampleOffAll()
     for _, m in ipairs(current) do m.hide() end
     UnfadeAll()
     ES.End()
@@ -2392,6 +3144,7 @@ Exit = function(mode)
     if overlay then overlay:Hide() end
     if acts then acts:Hide() end
     if sizeBox then sizeBox:Hide() end
+    if posBox then posBox:Hide() end
     if top then
         top:Hide()
         if top.hint then top.hint:Hide() end

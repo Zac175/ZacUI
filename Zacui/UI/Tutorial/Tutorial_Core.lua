@@ -266,6 +266,22 @@ function T.CheckOnLogin()
         end
         ZacUIDB.tutorial = st
     end
+    -- (2026-12-02, as EllesmereUI's setup does) a first-time setup that was
+    -- opened but never finished or skipped - a logout, a reload, a crash
+    -- part way - opens again at the next login, from the start
+    if st.seen and type(su) == "table" and su.pending and not su.done
+        and ns.TutorialSetup and ns.TutorialSetup.Open then
+        if ns.Popups then
+            ns.Popups.Want("setup", function() return T.OpenSetup() end, { delay = T.WELCOME_DELAY })
+        else
+            local function Again()
+                if InCombat() then C_Timer.After(2, Again) return end
+                T.OpenSetup()
+            end
+            C_Timer.After(T.WELCOME_DELAY, Again)
+        end
+        return true
+    end
     if st.seen then return false end
     -- A fresh install, and the load after "Reset ZacUI" (ns.openSetupAfterReset):
     -- the first-time setup (Tutorial_Setup2: the look, the parts, one
@@ -276,7 +292,11 @@ function T.CheckOnLogin()
     if ns.TutorialSetup and ns.TutorialSetup.Open then
         local function Show()
             local ok = T.OpenSetup()
-            if ok then T.DB().seen = true end
+            if ok then
+                T.DB().seen = true
+                -- (owed until it is finished or skipped)
+                if type(ZacUIDB.setup) == "table" then ZacUIDB.setup.pending = true end
+            end
             return ok
         end
         if ns.Popups then

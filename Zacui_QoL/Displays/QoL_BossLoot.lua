@@ -571,7 +571,9 @@ function BL.Lay(c, list, entries, limit)
 end
 
 local function HoldAgain()
-    if holdTimer then holdTimer:Cancel() end
+    if holdTimer then holdTimer:Cancel() holdTimer = nil end
+    -- (Edit Mode holds the card up, BL.Sample)
+    if BL._sampling then return end
     holdTimer = C_Timer.NewTimer(BL.Hold(), function()
         holdTimer = nil
         if card and card:IsShown() then
@@ -993,12 +995,40 @@ function BL.Test()
     end)
 end
 
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the sample kill
+-- is held on its card while Edit Mode is open, so its box shows what is
+-- being placed; a card already up is just held. Nothing is kept from it.
+local sampleKill, sampleWas
+function BL.Sample(on)
+    if on then
+        if BL._sampling or not BL.On() then return end
+        BL._sampling = true
+        if holdTimer then holdTimer:Cancel() holdTimer = nil end
+        if card and card:IsShown() then return end
+        local k = { name = BL.SAMPLE_BOSS, at = GetTime(), items = {}, test = true }
+        local winners = BL.Winners and BL.Winners() or false
+        for _, s in ipairs(BL.SAMPLES) do k.items[#k.items + 1] = BL.SampleEntry(s, winners) end
+        sampleKill, sampleWas = k, last
+        Render(k, true)
+    elseif BL._sampling then
+        BL._sampling = nil
+        if sampleKill then
+            sampleKill = nil
+            last, sampleWas = sampleWas, nil
+            if not kill then BL.ClearCard() end
+        elseif card and card:IsShown() then
+            HoldAgain()
+        end
+    end
+end
+
 -- ============================================================
 -- THE MOVER, THE SETTINGS HOOK, THE START
 -- ============================================================
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Boss loot", function() return holder end, "CENTER", 520, 150, nil, { own = true,
+            on = BL.On, sample = BL.Sample, about = "The items a boss dropped and who got them",
             -- (it follows the pieces' one scale, and has the registry's own size)
             screen = true, page = "qol", tab = "bossloot",
             -- its sizes in Edit Mode: the page's own

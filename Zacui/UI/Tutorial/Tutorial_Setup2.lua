@@ -12,7 +12,14 @@
 --               a line on what it does and a switch; Select all / None.
 --               The switches start where they are now (the AddOns list and
 --               the module switches), so nothing new is on unless picked.
---   3. Finish   what changes, the slash commands, and one "Apply and
+--   3. Motion   (2026-12-02) how ZacUI moves: Relaxed, Quick or Instant,
+--               each tile playing a little window coming and going at its
+--               own pace, so the pick is seen, not described.
+--   4. Layout   (2026-12-02) where the frames sit: Keep mine and the
+--               layouts of Tutorial_Layouts, each tile a small screen at
+--               this screen's shape with every frame drawn where it would
+--               land (the ones it moves lit, the rest faint).
+--   5. Finish   what changes, the slash commands, and one "Apply and
 --               reload" button (just "Finish" when nothing changes).
 --
 -- NOTHING IS WRITTEN until "Apply and reload": the look is staged in
@@ -31,8 +38,10 @@
 -- the same step with the same picks.
 --
 -- BOOKKEEPING (account-wide, outside every profile):
---   ZacUIDB.setup = { version = 3, done, step, applied }   (applied: the
---   "you're set" line is owed at the next login; Tutorial_Core says it)
+--   ZacUIDB.setup = { version = 3, done, step, applied, pending }   (applied:
+--   the "you're set" line is owed at the next login; Tutorial_Core says it;
+--   pending: opened by itself on a fresh install and not yet finished or
+--   skipped, so it opens again at the next login)
 --
 --   ns.TutorialSetup.Open() / Close() / IsShown() / Busy() / Skip()
 --   ns.TutorialSetup.Parts()          the part rows this install lists
@@ -196,7 +205,8 @@ end
 -- ============================================================
 local frame, root, pagesHost, stepper
 local watch, OnWatch   -- the combat watch (made on first use, below)
-local Sx            -- { parts = { rows }, byId, want, look, live, applied }
+local Sx            -- { parts = { rows }, byId, want, look, live, applied,
+                    --   motion, motionLive, layout }
 local steps, index
 
 local function LookReady()
@@ -221,8 +231,34 @@ local function LiveLook()
     return (L.LiveUniform and L.LiveUniform()) or (L.Active and L.Active()) or "zacui"
 end
 
+-- HOW ZACUI MOVES (ZacUIDB.motion = { enabled, speed }, the Motion page's)
+local MOTIONS = {
+    { id = "relaxed", name = "Relaxed", tag = "ZacUI's own", enabled = true, speed = 1,
+      desc = "Windows and pieces fade and slide in at an easy pace." },
+    { id = "quick", name = "Quick", tag = "Twice as fast", enabled = true, speed = 2,
+      desc = "The same motion in half the time, for when you want it snappy." },
+    { id = "instant", name = "Instant", tag = "No motion", enabled = false,
+      desc = "Nothing animates: everything is there the moment it is asked for, as the game's own windows are." },
+}
+Setup.MOTIONS = MOTIONS
+local function MotionNow()
+    local m = type(ZacUIDB) == "table" and ZacUIDB.motion or nil
+    if m and m.enabled == false then return "instant" end
+    local sp = m and tonumber(m.speed) or 1
+    if math.abs(sp - 1) < 0.01 then return "relaxed" end
+    if math.abs(sp - 2) < 0.01 then return "quick" end
+    return "custom"
+end
+local function MotionSpec(id)
+    for _, m in ipairs(MOTIONS) do if m.id == id then return m end end
+    return nil
+end
+
 local function NewSession()
     Sx = { parts = {}, byId = {}, want = {}, applied = false }
+    Sx.motionLive = MotionNow()
+    Sx.motion = Sx.motionLive
+    Sx.layout = "keep"
     for _, p in ipairs(Setup.Parts()) do
         local on = NowOn(p)
         local row = { spec = p, initial = on }
@@ -273,10 +309,29 @@ function Setup.PickLook(id)
 end
 function Setup.PickedLook() return Sx and Sx.look end
 
+function Setup.PickMotion(id)
+    if not (Sx and MotionSpec(id)) then return false end
+    Sx.motion = id
+    if Refresh then Refresh() end
+    return true
+end
+function Setup.PickedMotion() return Sx and Sx.motion end
+
+function Setup.PickLayout(id)
+    local LP = ns.LayoutPresets
+    if not (Sx and LP and LP.Preset(id)) then return false end
+    Sx.layout = id
+    if Refresh then Refresh() end
+    return true
+end
+function Setup.PickedLayout() return Sx and Sx.layout end
+
 function Setup.Changes()
     local out = { on = {}, off = {} }
     if not Sx then return out end
     if LookReady() and Sx.look and Sx.look ~= Sx.live then out.look = Sx.look end
+    if Sx.motion and Sx.motion ~= Sx.motionLive and MotionSpec(Sx.motion) then out.motion = Sx.motion end
+    if Sx.layout and Sx.layout ~= "keep" then out.layout = Sx.layout end
     for _, row in ipairs(Sx.parts) do
         local want = Sx.want[row.spec.id]
         if want ~= row.initial then
@@ -288,13 +343,15 @@ function Setup.Changes()
 end
 
 local function AnyChange(ch)
-    return ch.look ~= nil or #ch.on > 0 or #ch.off > 0
+    return ch.look ~= nil or ch.motion ~= nil or ch.layout ~= nil or #ch.on > 0 or #ch.off > 0
 end
 
 function Setup.ReloadNeeded()
     local ch = Setup.Changes()
     local out = {}
     if ch.look then out[#out + 1] = "The look" end
+    if ch.motion then out[#out + 1] = "Motion" end
+    if ch.layout then out[#out + 1] = "The layout" end
     for _, l in ipairs(ch.on) do out[#out + 1] = l .. " (on)" end
     for _, l in ipairs(ch.off) do out[#out + 1] = l .. " (off)" end
     return out
@@ -302,6 +359,7 @@ end
 
 local function MarkDone()
     DB().done = true
+    DB().pending = nil
     if T() then T().DB().setupDone = true end
 end
 
@@ -323,6 +381,16 @@ function Setup.Apply()
     elseif type(ReloadUI) == "function" then ReloadUI()
     elseif C_UI and C_UI.Reload then C_UI.Reload() end
     if ch.look and LookReady() then pcall(ns.Look.Commit) end
+    -- how it moves
+    if ch.motion then
+        local m = MotionSpec(ch.motion)
+        ZacUIDB.motion = ZacUIDB.motion or {}
+        if m.enabled then ZacUIDB.motion.enabled = nil else ZacUIDB.motion.enabled = false end
+        if m.enabled and m.speed ~= 1 then ZacUIDB.motion.speed = m.speed else ZacUIDB.motion.speed = nil end
+        if next(ZacUIDB.motion) == nil then ZacUIDB.motion = nil end
+    end
+    -- where the frames sit (each through its own saved spot)
+    if ch.layout and ns.LayoutPresets then pcall(ns.LayoutPresets.Apply, ch.layout) end
     for _, row in ipairs(Sx.parts) do
         local p, want = row.spec, Sx.want[row.spec.id]
         if want ~= row.initial then
@@ -659,7 +727,265 @@ local function PageParts(host)
 end
 
 -- ============================================================
--- 3. FINISH
+-- A PICK TILE (the motion and layout steps): a stage the caller draws
+-- on, a radio, the name, a tag, a line or two, IN USE on the one in
+-- place now. opts: { w, h, stageH, name, tag, desc, picked(), inUse(),
+-- pick(), draw(stage, w, h) }
+-- ============================================================
+local function PickTile(parent, opts)
+    local w, h = opts.w, opts.h
+    local tile = CreateFrame("Button", nil, parent)
+    tile:SetSize(w, h)
+    local bg = Tex(tile, "BACKGROUND", -7)
+    bg:SetAllPoints()
+    local wash = Tex(tile, "BACKGROUND", -6)
+    wash:SetAllPoints()
+    local bar = Tex(tile, "OVERLAY", 7)
+    bar:SetWidth(3)
+    bar:SetPoint("TOPLEFT")
+    bar:SetPoint("BOTTOMLEFT")
+    local edge = Edge(tile)
+    local stage = CreateFrame("Frame", nil, tile)
+    stage:SetPoint("TOPLEFT", tile, "TOPLEFT", 10, -10)
+    stage:SetPoint("TOPRIGHT", tile, "TOPRIGHT", -10, -10)
+    stage:SetHeight(opts.stageH)
+    local sbg = Tex(stage, "BACKGROUND", -8)
+    sbg:SetAllPoints()
+    sbg:SetVertexColor(0, 0, 0, 0.45)
+    TintEdge(Edge(stage), 1, 1, 1, 0.08)
+    if opts.draw then pcall(opts.draw, stage, w - 20, opts.stageH) end
+    local ring = Disc(tile, 16, "ARTWORK", 1)
+    ring:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", 2, -12)
+    local hole = Disc(tile, 12, "ARTWORK", 2)
+    hole:SetPoint("CENTER", ring, "CENTER")
+    local dot = Disc(tile, 6, "ARTWORK", 3)
+    dot:SetPoint("CENTER", ring, "CENTER")
+    local name = Text(tile, 15, opts.name, 1)
+    name:SetPoint("LEFT", ring, "RIGHT", 9, 0)
+    local tag = Text(tile, 11, (opts.tag or ""):upper(), function(self) AccentText(self, 0.8) end)
+    tag:SetPoint("LEFT", name, "RIGHT", 8, -1)
+    local desc = Text(tile, 12, opts.desc or "", S.DIM_A, { width = w - 24 })
+    desc:SetPoint("TOPLEFT", ring, "BOTTOMLEFT", -2, -8)
+    if desc.SetMaxLines then desc:SetMaxLines(opts.lines or 2) end
+    local inUse = Text(tile, 11, "IN USE", function(self)
+        local c = GetColor("text", "green")
+        self:SetTextColor(c.r, c.g, c.b, 1)
+    end)
+    inUse:SetPoint("TOPRIGHT", stage, "BOTTOMRIGHT", 0, -14)
+    tile.name, tile.desc, tile.inUse, tile.stage = name, desc, inUse, stage
+    tile._zPaint = function(self)
+        local a = GetColor("ui", "accent")
+        local sel = opts.picked()
+        local hot = self._zHot
+        bg:SetVertexColor(0, 0, 0, hot and TILE_HOVER_A or TILE_BG_A)
+        wash:SetShown(sel and true or false)
+        if sel then Grad(wash, a, S.NAV_GLOW) end
+        bar:SetShown(sel and true or false)
+        bar:SetVertexColor(a.r, a.g, a.b, 1)
+        if sel then TintEdge(edge, a.r, a.g, a.b, LIT_EDGE_A)
+        elseif hot then TintEdge(edge, 1, 1, 1, HOVER_EDGE_A)
+        else TintEdge(edge, 1, 1, 1, S.BORDER_A) end
+        if sel then
+            ring:SetVertexColor(a.r, a.g, a.b, 1)
+            hole:SetVertexColor(a.r, a.g, a.b, 1)
+        else
+            ring:SetVertexColor(1, 1, 1, hot and 0.45 or 0.24)
+            local b = S.BG
+            hole:SetVertexColor(b.r, b.g, b.b, 1)
+        end
+        dot:SetShown(sel and true or false)
+        dot:SetVertexColor(1, 1, 1, 1)
+        inUse:SetShown(opts.inUse() and true or false)
+        name:_zPaint() tag:_zPaint() desc:_zPaint() inUse:_zPaint()
+        if self.stage._zPaint then pcall(self.stage._zPaint, self.stage, sel) end
+    end
+    tile:SetScript("OnEnter", function(self) self._zHot = true self:_zPaint() end)
+    tile:SetScript("OnLeave", function(self) self._zHot = nil self:_zPaint() end)
+    tile:SetScript("OnClick", function() opts.pick() end)
+    UI.Tooltip(tile, opts.name, opts.desc)
+    tile:_zPaint()
+    return tile
+end
+
+-- ============================================================
+-- 3. MOTION
+-- A little window on each tile comes in, waits and goes, over and over,
+-- at that pick's pace (Instant: it just appears). Its own clock, not
+-- ns.Motion, so each tile shows its own speed; it runs only while the
+-- tile is on screen (a hidden frame gets no OnUpdate).
+-- ============================================================
+local MOTION_IN, MOTION_HOLD, MOTION_GAP = 0.35, 1.1, 0.5
+
+local function DrawMotion(m)
+    return function(stage, w, h)
+        local win = CreateFrame("Frame", nil, stage)
+        local ww, wh = math.min(150, w - 40), math.min(80, h - 40)
+        win:SetSize(ww, wh)
+        local body = Tex(win, "ARTWORK", 0)
+        body:SetAllPoints()
+        body:SetVertexColor(S.BG.r, S.BG.g, S.BG.b, 1)
+        TintEdge(Edge(win), 1, 1, 1, 0.18)
+        local head = Tex(win, "ARTWORK", 1)
+        head:SetPoint("TOPLEFT", 1, -1)
+        head:SetPoint("TOPRIGHT", -1, -1)
+        head:SetHeight(12)
+        local lines = {}
+        for i = 1, 3 do
+            local l = Tex(win, "ARTWORK", 1)
+            l:SetHeight(5)
+            l:SetPoint("TOPLEFT", win, "TOPLEFT", 10, -12 - i * 13)
+            l:SetWidth((ww - 20) * (i == 3 and 0.55 or 0.85))
+            lines[i] = l
+        end
+        stage._zPaint = function()
+            local a = GetColor("ui", "accent")
+            head:SetVertexColor(a.r, a.g, a.b, 0.85)
+            for _, l in ipairs(lines) do l:SetVertexColor(1, 1, 1, 0.16) end
+        end
+        stage._zPaint()
+        local dur = m.enabled and (MOTION_IN / (m.speed or 1)) or 0
+        local cycle = 2 * dur + MOTION_HOLD + MOTION_GAP
+        local t = 0
+        local function Ease(x) return 1 - (1 - x) * (1 - x) end
+        local function At(p)
+            -- p: 0 out of sight .. 1 in place
+            win:ClearAllPoints()
+            win:SetPoint("CENTER", stage, "CENTER", 0, -14 * (1 - p))
+            win:SetAlpha(p)
+        end
+        At(0)
+        stage:SetScript("OnUpdate", function(_, elapsed)
+            t = (t + (elapsed or 0)) % cycle
+            if dur <= 0 then
+                At(t < MOTION_HOLD + MOTION_GAP and 1 or 0)
+            elseif t < dur then At(Ease(t / dur))
+            elseif t < dur + MOTION_HOLD then At(1)
+            elseif t < 2 * dur + MOTION_HOLD then At(1 - Ease((t - dur - MOTION_HOLD) / dur))
+            else At(0) end
+        end)
+        stage.window = win
+    end
+end
+
+local function PageMotion(host)
+    PageTitle(host, "Pick your motion",
+        "How ZacUI's windows and pieces come and go. Watch each one; the Motion page fine-tunes it later.")
+    local n = #MOTIONS
+    local tw = math.min(TILE_MAX, math.floor((W - 2 * PAD - (n - 1) * TILE_GAP) / n))
+    local rowW = n * tw + (n - 1) * TILE_GAP
+    local x = math.floor((W - rowW) / 2)
+    host.motionTiles = {}
+    for _, m in ipairs(MOTIONS) do
+        local tile = PickTile(host, { w = tw, h = TILE_H - 40, stageH = STAGE_H, name = m.name, tag = m.tag,
+            desc = m.desc, lines = 3, draw = DrawMotion(m),
+            picked = function() return Sx and Sx.motion == m.id end,
+            inUse = function() return Sx and Sx.motionLive == m.id end,
+            pick = function() Setup.PickMotion(m.id) end })
+        tile:SetPoint("TOPLEFT", host, "TOPLEFT", x, BODY_Y - 8)
+        host.motionTiles[m.id] = tile
+        x = x + tw + TILE_GAP
+    end
+    local note = Text(host, 13, (Sx and Sx.motionLive == "custom")
+        and "You have your own speed set on the Motion page: leave all three unpicked to keep it."
+        or "Every animation ZacUI plays follows this, and each piece can still have its own style.",
+        SECTION_A, { width = W - 2 * PAD, justify = "CENTER" })
+    note:SetPoint("TOP", host, "TOP", 0, BODY_Y - 8 - (TILE_H - 40) - 20)
+    function host:Refresh()
+        for _, t in pairs(self.motionTiles) do t:_zPaint() end
+    end
+end
+
+-- ============================================================
+-- 4. LAYOUT
+-- Each tile is this screen in small, at its own shape, with every frame
+-- a layout can place drawn where that layout puts it: the ones it moves
+-- in the accent, the ones it leaves faint. Nothing moves until Apply.
+-- ============================================================
+local LAYOUT_TILE_H, LAYOUT_STAGE_H, LAYOUT_COLS = 176, 98, 3
+
+local function DrawLayout(id, targets)
+    return function(stage, w, h)
+        local LP = ns.LayoutPresets
+        local sw = UIParent and UIParent:GetWidth() or 1920
+        local sh = UIParent and UIParent:GetHeight() or 1080
+        if not (sw and sw > 0) then sw = 1920 end
+        if not (sh and sh > 0) then sh = 1080 end
+        -- the screen, as big as fits, at its own shape
+        local k = math.min((w - 12) / sw, (h - 12) / sh)
+        local mw, mh = sw * k, sh * k
+        local screen = CreateFrame("Frame", nil, stage)
+        screen:SetSize(mw, mh)
+        screen:SetPoint("CENTER", stage, "CENTER", 0, 0)
+        local sbg = Tex(screen, "BACKGROUND", -7)
+        sbg:SetAllPoints()
+        sbg:SetVertexColor(1, 1, 1, 0.04)
+        TintEdge(Edge(screen), 1, 1, 1, 0.14)
+        local boxes = {}
+        for _, gh in ipairs(LP.Ghosts(id, targets)) do
+            local bw, bh = math.max(2, gh.w * k), math.max(2, gh.h * k)
+            local p = gh.point
+            local ax = p:find("LEFT") and 0 or p:find("RIGHT") and mw or mw / 2
+            local ay = p:find("TOP") and mh or p:find("BOTTOM") and 0 or mh / 2
+            local px, py = ax + gh.x * k, ay + gh.y * k
+            local l, b
+            if p:find("LEFT") then l = px elseif p:find("RIGHT") then l = px - bw else l = px - bw / 2 end
+            if p:find("TOP") then b = py - bh elseif p:find("BOTTOM") then b = py else b = py - bh / 2 end
+            l = math.max(0, math.min(mw - bw, l))
+            b = math.max(0, math.min(mh - bh, b))
+            local t = Tex(screen, "ARTWORK", gh.moves and 2 or 1)
+            t:SetSize(bw, bh)
+            t:SetPoint("BOTTOMLEFT", screen, "BOTTOMLEFT", l, b)
+            boxes[#boxes + 1] = { t = t, moves = gh.moves }
+        end
+        stage._zPaint = function(_, sel)
+            local a = GetColor("ui", "accent")
+            for _, bx in ipairs(boxes) do
+                if bx.moves then bx.t:SetVertexColor(a.r, a.g, a.b, sel and 0.85 or 0.55)
+                else bx.t:SetVertexColor(1, 1, 1, 0.16) end
+            end
+        end
+        stage._zPaint(stage, false)
+        stage.boxes = boxes
+    end
+end
+
+local function LayoutAvailable()
+    local LP = ns.LayoutPresets
+    return LP ~= nil and LP.Available and LP.Available() and true or false
+end
+
+local function PageLayout(host)
+    local LP = ns.LayoutPresets
+    PageTitle(host, "Pick your layout",
+        "Where your frames sit on this screen. Lit boxes are what the layout moves. Edit Mode moves anything later.")
+    local targets = LP.Targets()
+    local presets = LP.PRESETS
+    local cols = LAYOUT_COLS
+    local tw = math.floor((W - 2 * PAD - (cols - 1) * TILE_GAP) / cols)
+    host.layoutTiles = {}
+    for i, p in ipairs(presets) do
+        local col, line = (i - 1) % cols, math.floor((i - 1) / cols)
+        local moves = 0
+        if p.id ~= "keep" then
+            for _, gh in ipairs(LP.Ghosts(p.id, targets)) do if gh.moves then moves = moves + 1 end end
+        end
+        local tag = (p.id == "keep") and "Nothing moves" or (moves .. (moves == 1 and " frame" or " frames"))
+        local tile = PickTile(host, { w = tw, h = LAYOUT_TILE_H, stageH = LAYOUT_STAGE_H, name = p.name, tag = tag,
+            desc = p.desc, lines = 2, draw = DrawLayout(p.id, targets),
+            picked = function() return Sx and Sx.layout == p.id end,
+            inUse = function() return p.id == "keep" end,
+            pick = function() Setup.PickLayout(p.id) end })
+        tile:SetPoint("TOPLEFT", host, "TOPLEFT", PAD + col * (tw + TILE_GAP), BODY_Y + 2 - line * (LAYOUT_TILE_H + 10))
+        tile._zMoves = moves
+        host.layoutTiles[p.id] = tile
+    end
+    function host:Refresh()
+        for _, t in pairs(self.layoutTiles) do t:_zPaint() end
+    end
+end
+
+-- ============================================================
+-- 5. FINISH
 -- ============================================================
 local function PageFinish(host)
     local ch = Setup.Changes()
@@ -676,9 +1002,17 @@ local function PageFinish(host)
     if ch.look then
         lines[#lines + 1] = { "Look", LookName(ch.look) .. " (was " .. LookName(Sx.live) .. ")", "ui", "accent" }
     end
+    if ch.motion then
+        local was = MotionSpec(Sx.motionLive)
+        lines[#lines + 1] = { "Motion", MotionSpec(ch.motion).name .. (was and (" (was " .. was.name .. ")") or ""), "ui", "accent" }
+    end
+    if ch.layout and ns.LayoutPresets then
+        local p = ns.LayoutPresets.Preset(ch.layout)
+        lines[#lines + 1] = { "Layout", (p and p.name or ch.layout) .. ": your frames move to it", "ui", "accent" }
+    end
     if #ch.on > 0 then lines[#lines + 1] = { "Turned on", table.concat(ch.on, ", "), "text", "green" } end
     if #ch.off > 0 then lines[#lines + 1] = { "Turned off", table.concat(ch.off, ", "), "text", "orange" } end
-    if #lines == 0 then lines[1] = { "Nothing", "ZacUI keeps its look and parts.", "text", "gray" } end
+    if #lines == 0 then lines[1] = { "Nothing", "ZacUI keeps its look, parts, motion and layout.", "text", "gray" } end
     host.changeLines = {}
     local y = BODY_Y - SECTION_H
     for i, l in ipairs(lines) do
@@ -705,7 +1039,7 @@ local function PageFinish(host)
     Section(host, "After the reload", x2, BODY_Y, colW)
     local cmds = {
         { "/zui", "every setting, page by page" },
-        { "/zui edit", "move any frame over a grid" },
+        { "/zui edit", "move anything: double-click a box for its settings, Ctrl+Z to undo" },
         { "/zui setup", "this setup again, any time" },
         { "/zui tour", "a walk round the settings window" },
     }
@@ -733,6 +1067,8 @@ local ALL_STEPS = {
     { id = "look", title = "Look", build = PageLook,
       available = function() return #LookChoices() > 1 end },
     { id = "parts", title = "Parts", build = PageParts },
+    { id = "motion", title = "Motion", build = PageMotion },
+    { id = "layout", title = "Layout", build = PageLayout, available = LayoutAvailable },
     { id = "finish", title = "Finish", build = PageFinish },
 }
 
@@ -805,7 +1141,8 @@ end
 
 local function BuildStepper()
     stepper = { items = {}, lines = {} }
-    for i = 1, 3 do
+    local count = #ALL_STEPS
+    for i = 1, count do
         local s = CreateFrame("Button", nil, root)
         s:SetSize(STEP_GAP - 20, 60)
         s.halo = Disc(s, DISC + 6, "ARTWORK", 0)
@@ -819,7 +1156,7 @@ local function BuildStepper()
         s:SetScript("OnClick", function() if steps[i] then ShowPage(i) end end)
         stepper.items[i] = s
     end
-    for i = 1, 2 do
+    for i = 1, count - 1 do
         local line = Tex(root, "ARTWORK", 0)
         line:SetHeight(2)
         line:SetPoint("LEFT", stepper.items[i].disc, "RIGHT", 6, 0)

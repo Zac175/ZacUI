@@ -275,9 +275,25 @@ function HM.Test()
     HM.Paint(HM.SAMPLE)
     frame:Show()
     C_Timer.After(6, function()
+        if HM._sampling then return end
         testing = false
         HM.Update()
     end)
+end
+
+-- EDIT MODE (2026-12-02): the sample healers stay on screen while Edit
+-- Mode is open, so its box shows what is being placed
+function HM.Sample(on)
+    if on then
+        if not HM.On() then return end
+        Frame() Style()
+        testing, HM._sampling = true, true
+        HM.Paint(HM.SAMPLE)
+        frame:Show()
+    elseif HM._sampling then
+        testing, HM._sampling = false, nil
+        HM.Update()
+    end
 end
 
 local ev
@@ -305,6 +321,7 @@ HM.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Healer mana", function() return frame end, "CENTER", -320, 60, nil, { own = true,
+            on = HM.On, sample = HM.Sample, about = "Your healers' mana",
             sizes = function()
                 return { { label = "Text size", unit = "px", min = 8, max = 28, step = 1, fine = 1, def = HM.FONT_DEFAULTS.size,
                     get = function()

@@ -183,6 +183,9 @@ local function Build(key)
         -- secure: the bar holds the item buttons, so its box locks in a fight
         ns.RegisterMover(CB.MoverKey(key), CB.LABELS[key], function() return h end, d.point, d.x, d.y, nil,
             { secure = true, screen = true, reset = function() Live.Place(key) end,
+              about = "Buttons for the consumables in your bags",
+              on = function() return CB.Bar(key).enabled and true or false end,
+              sample = function(on) if Live.Sample then Live.Sample(key, on) end end,
               -- (its own size in Edit Mode: the bar's Scale setting, the
               -- same number the Consumable bars page shows)
               scale = { min = 0.5, max = 2,
@@ -595,7 +598,8 @@ function Live.Rebuild(key)
     Live.dirty[key] = nil
     Live.lastBuild[key] = GetTime()
     if not Wanted(key) then
-        if Bar(key).holder then HideHolder(key, cfg) end
+        -- (Edit Mode's sample keeps the bar up)
+        if Bar(key).holder and not Bar(key).sampling then HideHolder(key, cfg) end
         return true
     end
     if not Build(key) then Live.pending[key] = true return false end
@@ -638,12 +642,88 @@ function Live.Rebuild(key)
     if ns.ApplyChrome and (CB.T(cfg, "chrome") or st.holder._zcShadow or st.holder._zcGlow) then
         ns.ApplyChrome(st.holder, cfg.chrome)
     end
-    if #entries == 0 then HideHolder(key, cfg) else ShowHolder(key, cfg) end
+    if #entries == 0 and not st.sampling then HideHolder(key, cfg) else ShowHolder(key, cfg) end
+    if st.sampleF then st.sampleF:SetShown(st.sampling and #entries == 0) end
     Live.ApplyFade(key, true)
     if ns.Visibility and ns.Visibility.Refresh then ns.Visibility.Refresh(st.holder, true) end
     Live.TickBar(key, true)
     Live.StartSlow()
     return true
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): a bar with no
+-- buttons right now (nothing in the bags, or not shown here) is drawn with
+-- a few sample icons while Edit Mode is open, at its own size, spacing and
+-- scale, so its box shows what is being placed. Plain pictures only: no
+-- button is made and nothing secure is touched.
+local function SampleIcons(key, cfg)
+    local out = {}
+    if key == "weapons" then
+        for slot = 16, 17 do
+            local t = GetInventoryItemTexture and GetInventoryItemTexture("player", slot)
+            if t then out[#out + 1] = t end
+        end
+        if #out == 0 then out[1] = "Interface\\Icons\\INV_Stone_SharpeningStone_05" end
+        return out
+    end
+    local ok, cat = pcall(CB.Catalogue, key, cfg)
+    for _, e in ipairs(ok and cat or {}) do
+        local t = (e.data and e.data.icon) or (GetItemIcon and GetItemIcon(e.id))
+            or (C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id))
+        if t then out[#out + 1] = t end
+        if #out >= 5 then break end
+    end
+    if #out == 0 then out[1] = "Interface\\Icons\\INV_Potion_62" end
+    return out
+end
+
+function Live.Sample(key, on)
+    local st = Bar(key)
+    if on then
+        local cfg = CB.Bar(key)
+        if st.sampling or not cfg.enabled or InCombatLockdown() then return end
+        if not Build(key) then return end
+        st.sampling = true
+        if st.holder:IsShown() and #(st.shown or {}) > 0 then return end
+        local size, per, gap, grow = CB.Geo(cfg)
+        local icons = SampleIcons(key, cfg)
+        if not st.sampleF then
+            st.sampleF = CreateFrame("Frame", nil, st.box)
+            st.sampleF:SetAllPoints(st.box)
+            st.sampleF.tex = {}
+        end
+        local sf = st.sampleF
+        for i, path in ipairs(icons) do
+            local t = sf.tex[i]
+            if not t then
+                t = sf:CreateTexture(nil, "ARTWORK")
+                if ZacUI and ZacUI.Look and ZacUI.Look.CropIcon then ZacUI.Look.CropIcon(t) else t:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+                sf.tex[i] = t
+            end
+            t:SetTexture(path)
+            t:SetSize(size, size)
+            local x, y = CB.GridOffset(i, per, size, gap, grow)
+            t:ClearAllPoints()
+            t:SetPoint("TOPLEFT", st.box, "TOPLEFT", x, y)
+            t:Show()
+        end
+        for i = #icons + 1, #sf.tex do sf.tex[i]:Hide() end
+        local w, h = CB.BarSize(#icons, per, size, gap, grow)
+        local sc = tonumber(cfg.scale) or 1
+        if sc <= 0 then sc = 1 end
+        st.box:SetScale(sc)
+        st.box:SetSize(w, h)
+        st.holder:SetSize(w * sc, h * sc)
+        Live.PaintChrome(st.box, cfg, false)
+        sf:Show()
+        if ns.Motion then ns.Motion.Stop(st.holder) end
+        st.holder:Show()
+        st.holder:SetAlpha(1)
+    elseif st.sampling then
+        st.sampling = nil
+        if st.sampleF then st.sampleF:Hide() end
+        if not InCombatLockdown() then Live.Rebuild(key) end
+    end
 end
 
 -- a rebuild soon (news in): at most one per bar per half second

@@ -569,7 +569,94 @@ local SLOTS_SNIPPET = [[
 ]]
 SB.SLOTS_SNIPPET = SLOTS_SNIPPET
 
+-- ============================================================
+-- FOR A KEY THAT PRESSES THE MOUSE BUTTON (2026-12-02, Zac: his Z key
+-- script "stopped working during a boss fight ... it cant break ever")
+--   * THE TYPING MARK: a key script cannot see the game's chat box, so it
+--     kept count of Enter, "/" and Escape - and one press it could not see
+--     (a whisper reply, a popup's Enter, a click on the chat) turned the
+--     count round and Z went through as a letter until the next Enter or
+--     Escape. While the mouse button is up, three pixels in the window's
+--     bottom-left corner say it: blue = no box is being typed in,
+--     magenta = one is (the game's own keyboard focus, asked every
+--     frame). Only full colour values, which the game's gamma leaves
+--     alone. On the world frame, so hiding the interface (Alt-Z) keeps it.
+--   * ANYWHERE (snowball.airAnywhere): the wide button and the gate go
+--     above every window and nameplate instead of under them, so a press
+--     over a nameplate, a raid frame or a bar throws as well (the other
+--     four mouse buttons still pass through to what is under them, and
+--     the pointer still hovers whatever is there). The middle-button
+--     clicks those frames got are the Snowball's then. Off unless ticked.
+-- ============================================================
+local mark
+local function Mark(on)
+    if not on then
+        if mark then mark:Hide() end
+        return
+    end
+    if not mark then
+        mark = CreateFrame("Frame", "ZacUISnowballTypingMark", WorldFrame)
+        mark:SetFrameStrata("TOOLTIP")
+        mark:SetFrameLevel(9000)
+        mark:EnableMouse(false)
+        mark.tex = mark:CreateTexture(nil, "OVERLAY")
+        mark.tex:SetAllPoints()
+        mark:SetPoint("BOTTOMLEFT", WorldFrame, "BOTTOMLEFT", 0, 0)
+        local typing
+        mark:SetScript("OnUpdate", function(self)
+            local f = GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus()
+            local now = f ~= nil
+            if now ~= typing then
+                typing = now
+                if now then self.tex:SetColorTexture(1, 0, 1, 1) else self.tex:SetColorTexture(0, 0, 1, 1) end
+            end
+        end)
+        mark.tex:SetColorTexture(0, 0, 1, 1)
+        -- (a new window size or scale: three pixels again)
+        pcall(mark.RegisterEvent, mark, "DISPLAY_SIZE_CHANGED")
+        pcall(mark.RegisterEvent, mark, "UI_SCALE_CHANGED")
+        mark:SetScript("OnEvent", function(self) if self:IsShown() then Mark(true) end end)
+    end
+    -- three screen pixels, whatever the scale
+    local ph
+    if GetPhysicalScreenSize then ph = select(2, GetPhysicalScreenSize()) end
+    local h = WorldFrame:GetHeight() or 768
+    local unit = (ph and ph > 0) and (h / ph) or 1
+    mark:SetSize(3 * unit, 3 * unit)
+    mark:Show()
+end
+SB.TypingMark = function() return mark end
+
+-- NOTHING ON THE WORLD (2026-12-02, Zac: "why does holding z move my
+-- character forward now?"). A press of the mouse button that gets past
+-- the frames (the game's still-pointer quirk, above) reaches the world,
+-- and the world does the key binding: on a character where that button
+-- is still bound to what the game binds it to (BUTTON3, the middle
+-- button), that ran instead of nothing. While the mouse button is up an
+-- override binding gives that exact combination to a button that does
+-- nothing; the game's binding is back the moment the gate goes. Set only
+-- when it is not set already (a binding change fires UPDATE_BINDINGS,
+-- which comes back here).
+local noop, noopKey
+local function WorldNothing(key)
+    if InCombatLockdown() then return end
+    if key == noopKey then return end
+    if not noop then
+        noop = CreateFrame("Button", "ZacUISnowballNothing", UIParent)
+        noop:Hide()
+    end
+    ClearOverrideBindings(noop)
+    noopKey = nil
+    if key then
+        SetOverrideBindingClick(noop, false, key, "ZacUISnowballNothing")
+        noopKey = key
+    end
+end
+SB.WorldNothingKey = function() return noopKey end
+
 local function DropGate()
+    Mark(false)
+    WorldNothing(nil)
     if gate then gate:Hide() end
     if wide then
         for _, a in ipairs(wideAttrs) do wide:SetAttribute(a, nil) end
@@ -741,9 +828,23 @@ local function ApplyGate(active)
         #told > 1 and table.concat(told, ", ", 2) or "none bound",
         keyDown and " (cast on key down: /click lines)" or "")
     if summary ~= lastSummary then lastSummary = summary Chat(summary) end
+    -- under everything (the world), or over everything (airAnywhere)
+    if c.airAnywhere then
+        wide:SetFrameStrata("FULLSCREEN_DIALOG")
+        wide:SetFrameLevel(1000)
+        gate:SetFrameStrata("FULLSCREEN_DIALOG")
+        gate:SetFrameLevel(1001)
+    else
+        wide:SetFrameStrata("BACKGROUND")
+        wide:SetFrameLevel(0)
+        gate:SetFrameStrata("BACKGROUND")
+        gate:SetFrameLevel(1)
+    end
     wide:Show()
     gate:Show()
     gateTaking = nil               -- the next tick sets the gate's state
+    Mark(true)
+    WorldNothing(bind)
 end
 
 -- after a throwing click has run (the icon or the wide button; the
@@ -828,6 +929,9 @@ local function Build()
             -- (scale = false: the button has a Size setting of its own,
             -- and its secure button sits on the screen, not in this frame)
             { secure = true, scale = false,
+              on = function() return (QoL.enabled and SB.Cfg().enabled) and true or false end,
+              sample = function(on) if SB.Sample then SB.Sample(on) end end,
+              about = "One click throws a Snowball at you",
               -- (its size in Edit Mode: the page's own Size, in pixels)
               sizes = function()
                   return { { label = "Size", unit = "px", min = 24, max = 200, step = 2, fine = 1, def = 45,
@@ -841,6 +945,36 @@ local function Build()
         end
     end
     return true
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): when the button
+-- is not up (no Snowballs wanted here, or its icon is off), a plain copy
+-- of its face is drawn on its spot while Edit Mode is open, so the box
+-- shows what is being placed. The secure button is never touched.
+local sampleF, sampleWasShown
+function SB.Sample(on)
+    if on then
+        if sampleF and sampleF:IsShown() then return end
+        if not (QoL.enabled and SB.Cfg().enabled) or not holder then return end
+        if btn and btn:IsShown() and holder:IsShown() then return end
+        local c = SB.Cfg()
+        if not sampleF then
+            sampleF = CreateFrame("Frame", nil, holder)
+            sampleF:SetAllPoints(holder)
+            SB.Face(sampleF)
+        end
+        SB.StyleFace(sampleF, c, false, math.max(1, GetItemCount(ITEM) or 0))
+        sampleWasShown = holder:IsShown()
+        local s = c.size or 45
+        holder:SetSize(s, s)
+        holder:Show()
+        sampleF:Show()
+    elseif sampleF and sampleF:IsShown() then
+        sampleF:Hide()
+        if not InCombatLockdown() and not (btn and btn:IsShown() and SB.Cfg().showIcon ~= false) then
+            holder:SetShown(sampleWasShown and true or false)
+        end
+    end
 end
 
 -- show or hide (out of combat only: the button is secure)

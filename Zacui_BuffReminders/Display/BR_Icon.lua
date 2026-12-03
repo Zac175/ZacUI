@@ -355,6 +355,14 @@ local function Holder()
     holder:SetFrameLevel(50)
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Buff reminder", function() return holder end, "CENTER", 200, 0, nil, {
+            on = function() return BR.On() end, about = "Warns when a buff you give is missing",
+            -- (Edit Mode: the reminder draws its sample while its box is
+            -- shown, BR.Placing; this makes it look again at once, and
+            -- once more after the box has gone)
+            sample = function(on)
+                if not BR.Kick then return end
+                if on then BR.Kick() else C_Timer.After(0, function() BR.Kick() end) end
+            end,
             -- (its own size in Edit Mode: the reminder's Scale under
             -- "Layer and scale" on its page - icon.framePos.scale; the
             -- scale sits on this frame, so its saved spot is rewritten to

@@ -470,11 +470,48 @@ local function Update(canvas, P)
             if icon then icon:SetTexture(d.icon) end
             b.zCfg = cfg
         end
+        -- (2026-12-02) pop-out bags: the arrow before the backpack, as the
+        -- bar has it (AB_Extras, POP-OUT BAGS)
+        local arrow = g.popArrow
+        local popout = cfg.popout and not cfg.onebag and not (AB.GameExtras and AB.GameExtras())
+        if popout then
+            if not arrow then
+                arrow = CreateFrame("Frame", nil, g.root)
+                arrow.tex = arrow:CreateTexture(nil, "ARTWORK")
+                arrow.tex:SetPoint("CENTER")
+                g.popArrow = arrow
+            end
+            table.insert(list, #list, arrow)
+        elseif arrow then
+            arrow:Hide()
+        end
         AB.LayoutButtons(g.root, list, cfg, 37, #list)
         if ring then ring:SetSize(18, 37) end
+        local narrow, narrowH = 0, 0
+        if popout then
+            local perRow = AB.LayoutShape(cfg, #list)
+            local _, v, hh = AB.AnchorOf(cfg)
+            local t = arrow.tex
+            local c = ns.GetColor("text", "normal")
+            t:SetVertexColor(c.r, c.g, c.b, 1)
+            if perRow == 1 then
+                arrow:SetSize(37, 16)
+                narrowH = 37 - 16
+                t:SetTexture(ns.TEX_ARROW)
+                t:SetSize(14, 9)
+                if v == "TOP" then t:SetTexCoord(0, 1, 0, 1) else t:SetTexCoord(0, 1, 1, 0) end
+            else
+                arrow:SetSize(16, 37)
+                narrow = 37 - 16
+                t:SetTexture(ns.TEX_ARROWL)
+                t:SetSize(9, 14)
+                if hh == "LEFT" then t:SetTexCoord(1, 0, 0, 1) else t:SetTexCoord(0, 1, 0, 1) end
+            end
+        end
         count = #list
         w, h = ExtentFor(cfg, count, 37, 37, pad)
         if ring then w = w - 19 end
+        w, h = w - narrow, h - narrowH
     elseif kind == "micro" then
         AB.LayoutMicro(g.root, g.buttons, cfg)
         count = #g.buttons

@@ -161,6 +161,9 @@ local function RegisterTagMover()
     if not ns.RegisterMover then return end
     ns.RegisterMover("privacytag", "Privacy cover tag", function() return tag end, "BOTTOMLEFT", 420, 230, nil, {
         reset = function() if tag then TagDefaultSpot(tag) end end,
+        on = function() return Allowed() and P.TagShown() end,
+        sample = function(on) if P.TagSample then P.TagSample(on) end end,
+        about = "Shows while the chat privacy cover is on",
         own = true,
     })
 end
@@ -173,14 +176,30 @@ local function Tag()
 end
 P.TagFrame = function() return tag end
 
+local tagSample = false   -- (Edit Mode's sample, P.TagSample)
 local function PaintTag()
-    if P.On() and P.TagShown() then
+    if (P.On() or tagSample) and P.TagShown() then
         local t = Tag()
         P.StyleTag(t)
         t:Show()
     elseif tag then
         tag:Hide()
     end
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the tag is shown
+-- while Edit Mode is open even with the cover off, so its box shows what
+-- is being placed (the cover itself is not touched)
+function P.TagSample(on)
+    if on then
+        if tagSample or not (Allowed() and P.TagShown()) then return end
+        tagSample = true
+    elseif tagSample then
+        tagSample = false
+    else
+        return
+    end
+    PaintTag()
 end
 
 -- ============================================================

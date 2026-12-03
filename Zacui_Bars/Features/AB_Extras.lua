@@ -475,6 +475,112 @@ function AB.GameMicro()
     end
 end
 
+-- ============================================================
+-- POP-OUT BAGS (2026-12-02, Zac: "elesmere had like a retail bag popout
+-- thing added as well i want that". Facts from EllesmereUI 10.0.5's Retail
+-- Bag Skin and retail's own bag bar, nothing of theirs copied: an arrow
+-- beside the backpack tucks the bag slots away and brings them back, and
+-- an item picked up brings them out.)
+-- Bag bar > Bags > "Bags pop out from an arrow" (cfg.popout, off until
+-- ticked). The arrow sits between the bags and the backpack, a narrow
+-- slot of the row, pointing the way the bags go; a click tucks them (and
+-- the key ring) away or brings them back, kept in cfg.collapsed. Tucked
+-- away a slot is see-through and takes no clicks, and keeps its place in
+-- the row: nothing moves and nothing protected is touched, so the arrow
+-- works in a fight. While an item is on the cursor they are out, to drop
+-- it on a bag. Only ZacUI's own bag bar (WoW Forever under a game look
+-- keeps the game's own bar).
+-- ============================================================
+local popArrow
+local cursorItem = false
+local POP_W = 16
+local function PopOn(cfg)
+    return cfg and cfg.enabled and cfg.popout and not cfg.onebag and true or false
+end
+-- which way the backpack is from the arrow: "RIGHT" / "LEFT" / "DOWN" / "UP"
+local function PopSide(cfg, count)
+    local perRow = AB.LayoutShape(cfg, count)
+    local _, v, h = AB.AnchorOf(cfg)
+    if perRow == 1 then return (v == "TOP") and "DOWN" or "UP" end
+    return (h == "LEFT") and "RIGHT" or "LEFT"
+end
+local function PaintPop()
+    if not (bagbar and bagbar.cfg and popArrow) then return end
+    local cfg = bagbar.cfg
+    local on = PopOn(cfg)
+    local out = (not on) or (not cfg.collapsed) or cursorItem
+    for _, b in ipairs(bagbar.buttons or {}) do
+        if b ~= popArrow and b ~= MainMenuBarBackpackButton then
+            b:SetAlpha(out and 1 or 0)
+            b:EnableMouse(out and not cfg.clickthrough)
+        end
+    end
+    if not on then return end
+    -- out: it points at the backpack (tuck them in); tucked: away from it
+    local side = popArrow.side or "RIGHT"
+    local toward = out
+    local t = popArrow.tex
+    if side == "RIGHT" or side == "LEFT" then
+        t:SetTexture(ns.TEX_ARROWL)
+        t:SetSize(9, 14)
+        local pointsLeft = (side == "LEFT") == toward
+        if pointsLeft then t:SetTexCoord(0, 1, 0, 1) else t:SetTexCoord(1, 0, 0, 1) end
+    else
+        t:SetTexture(ns.TEX_ARROW)
+        t:SetSize(14, 9)
+        local pointsDown = (side == "DOWN") == toward
+        if pointsDown then t:SetTexCoord(0, 1, 0, 1) else t:SetTexCoord(0, 1, 1, 0) end
+    end
+    local c = ns.GetColor(popArrow:IsMouseOver() and "ui" or "text", popArrow:IsMouseOver() and "accent" or "normal")
+    t:SetVertexColor(c.r, c.g, c.b, 1)
+end
+AB.PaintBagPop = PaintPop
+local function PopArrow()
+    if popArrow then return popArrow end
+    local a = CreateFrame("Button", "ZacUIBagPopArrow", bagbar)
+    a:RegisterForClicks("LeftButtonUp")
+    a.tex = a:CreateTexture(nil, "ARTWORK")
+    a.tex:SetPoint("CENTER")
+    a:SetScript("OnClick", function()
+        local cfg = bagbar and bagbar.cfg
+        if not cfg then return end
+        if cfg.collapsed then cfg.collapsed = nil else cfg.collapsed = true end
+        PaintPop()
+        if GameTooltip:IsOwned(a) then a:GetScript("OnEnter")(a) end
+    end)
+    a:SetScript("OnEnter", function(self)
+        local cfg = bagbar and bagbar.cfg
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        GameTooltip:AddLine("Bags")
+        GameTooltip:AddLine((cfg and cfg.collapsed) and "Click: bring the bags out." or "Click: tuck the bags away.", 1, 1, 1)
+        GameTooltip:AddLine("An item you pick up brings them out, to drop it on a bag.", 0.7, 0.7, 0.7, true)
+        GameTooltip:Show()
+        PaintPop()
+    end)
+    a:SetScript("OnLeave", function() GameTooltip:Hide() PaintPop() end)
+    -- an item on the cursor: the bags out while it is there (the game
+    -- version's own cursor event; one call each, nothing on a timer)
+    a:SetScript("OnEvent", function()
+        local was = cursorItem
+        cursorItem = (GetCursorInfo and GetCursorInfo() == "item") and true or false
+        if cursorItem ~= was then PaintPop() end
+    end)
+    pcall(a.RegisterEvent, a, "CURSOR_CHANGED")
+    pcall(a.RegisterEvent, a, "CURSOR_UPDATE")
+    a:Hide()
+    popArrow = a
+    return a
+end
+-- the arrow's slot narrowed after each layout (like the key ring's)
+local function PopFit(cfg, size)
+    if not (popArrow and popArrow:IsShown() and PopOn(cfg)) then return end
+    local side = PopSide(cfg, #bagbar.buttons)
+    popArrow.side = side
+    size = size or 37
+    if side == "RIGHT" or side == "LEFT" then popArrow:SetSize(POP_W, size) else popArrow:SetSize(size, POP_W) end
+    PaintPop()
+end
+
 local function ApplyBagBar(profile)
     local cfg = profile.bagbar
     if AB.GameExtras() then AB.GameBagBar() return end
@@ -486,6 +592,7 @@ local function ApplyBagBar(profile)
             hooksecurefunc(BagsBar, "Layout", function()
                 if bagbar.cfg and bagbar.cfg.enabled and not InCombatLockdown() then
                     AB.LayoutButtons(bagbar, bagbar.buttons, bagbar.cfg, 37, #bagbar.buttons)
+                    PopFit(bagbar.cfg, 37)
                 end
             end)
         end
@@ -503,6 +610,11 @@ local function ApplyBagBar(profile)
         end
     end
     bagbar.buttons = {}
+    -- (pop-out bags: the arrow comes and goes with its tick)
+    if popArrow and not PopOn(cfg) then
+        popArrow:Hide()
+        cursorItem = false
+    end
     if not cfg.enabled then
         SmallBarCommon(bagbar, cfg, bagbar.buttons, 37, 0, cfg.initial)
         return
@@ -552,7 +664,15 @@ local function ApplyBagBar(profile)
             end
         end
     end
+    -- (pop-out bags: the arrow between the bags and the backpack)
+    if PopOn(cfg) then
+        local a = PopArrow()
+        local n = #bagbar.buttons
+        table.insert(bagbar.buttons, n, a)
+        a:SetFrameLevel(bagbar:GetFrameLevel() + 1)
+    end
     SmallBarCommon(bagbar, cfg, bagbar.buttons, 37, #bagbar.buttons, cfg.initial)
+    PopFit(cfg, 37)
     if KeyRingButton and cfg.keyring and not cfg.onebag then
         local kb = KeyRingButton
         if AB.Kit and AB.Kit() == "zacui" then
@@ -592,7 +712,7 @@ local function ApplyBagBar(profile)
         for _, b in ipairs(bagbar.buttons) do
             local hm = b.zHome
             if hm and hm.w and hm.w > 0 and hm.h and hm.h > 0 and b ~= KeyRingButton then b:SetSize(hm.w, hm.h) end
-            if AB.Kit() == "classic" and AB.Modern2004() then AB.ClassicBagSlot(b) end
+            if AB.Kit() == "classic" and AB.Modern2004() and b ~= popArrow then AB.ClassicBagSlot(b) end
         end
     end
     -- (just seated on the client's row: centred on it at the row's real size,
@@ -601,6 +721,9 @@ local function ApplyBagBar(profile)
     if seated and AB.SeatTrue then AB.SeatTrue(bagbar, cfg, bagbar.buttons, "bagbar") end
     -- (WoW Forever: the bags sit in the action bar's frame)
     if AB.KitRowArt then AB.KitRowArt(bagbar, "bagbar", bagbar.buttons) end
+    -- (tucked away or out, as it was left; and a bar that had the arrow
+    -- and no longer has: every slot back to plain)
+    if popArrow then PaintPop() end
 end
 AB.RegisterApplier(ApplyBagBar)
 

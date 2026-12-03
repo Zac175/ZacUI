@@ -63,6 +63,16 @@
 --     finished run shows its total. Shift-right-click forgets the best.
 --   * Costs nothing outside a raid: a 1s ticker only while the strip is
 --     up and a run is going.
+--   * THE LAST BOSS BY ITS NUMBER, AND OLD RUNS GO (2026-12-02, Zac, a
+--     picture: "C'thun 69:44:47" on the strip). The game names the kill
+--     "C'thun" and the list said "C'Thun", so AQ40's run never ended, never
+--     became a best, and kept counting from that raid. Now the last boss
+--     is known by ENCOUNTER_END's number first (the raid summary's list)
+--     and by its name in any capitals. And a run with no kill for four
+--     hours is over when it is next looked at, not only at the next fight:
+--     one whose last split is a last boss becomes the clear it was (and
+--     the best, if it was), quietly; any other is dropped. A finished run
+--     that old is not shown either.
 
 local ADDON_NAME, ns = ...
 local Chat = ns.Chat
@@ -76,11 +86,21 @@ RM.Timer = T
 -- the raids' last bosses: their kill ends the run (Classic Era's; another
 -- game version's are asked of Core_FlavorRaids, and a game whose raids are
 -- not listed ends a run once the lockout says every boss is down)
+-- (by ENCOUNTER_END's number: Ragnaros, Onyxia, Nefarian, Hakkar, Ossirian,
+-- C'Thun, Kel'Thuzad; and by name, compared without regard to capitals)
+local FINAL_ID = { [672] = true, [1084] = true, [617] = true, [793] = true,
+    [723] = true, [717] = true, [1114] = true }
 local FINAL = {
-    ["Ragnaros"] = true, ["Nefarian"] = true, ["Hakkar"] = true, ["C'Thun"] = true,
-    ["Kel'Thuzad"] = true, ["Onyxia"] = true, ["Ossirian the Unscarred"] = true,
+    ["ragnaros"] = true, ["nefarian"] = true, ["hakkar"] = true, ["c'thun"] = true,
+    ["kel'thuzad"] = true, ["onyxia"] = true, ["ossirian the unscarred"] = true,
 }
 local STALE = 4 * 3600
+local function IsFinal(id, name)
+    if id and FINAL_ID[id] then return true end
+    if type(name) == "string" and FINAL[name:lower()] then return true end
+    return (ns.RaidLastBoss and ns.RaidLastBoss(id, name)) and true or false
+end
+T.IsFinal = IsFinal
 
 local function Enabled()
     local c = ZacUIDB and ZacUIDB.chat
@@ -160,7 +180,7 @@ local function Start(inst)
     ZacUICharDB.raidRun = { inst = inst, key = inst .. " | " .. ConfigName(inst),
         start = time(), touched = time(), splits = {}, order = {} }
 end
-local function Finish(r)
+local function Finish(r, quiet)
     r.done = true
     r.total = r.splits[r.order[#r.order]] or (time() - r.start)
     local s = Store()
@@ -169,13 +189,32 @@ local function Finish(r)
         r.wasBest = best and best.total or nil
         s.best[r.key] = { total = r.total, splits = Copy(r.splits), order = Copy(r.order), at = time() }
         r.newBest = true
+        if quiet then return end
         Print(string.format("raid timer: %s cleared in %s - a new best%s.", r.inst, Clock(r.total),
             r.wasBest and (" (" .. Delta(r.total - r.wasBest) .. ")") or ""))
-    else
+    elseif not quiet then
         Print(string.format("raid timer: %s cleared in %s (%s against your best).", r.inst, Clock(r.total),
             Delta(r.total - best.total)))
     end
 end
+
+-- no kill for four hours: the run is over (see the head of this file)
+local function Old(r)
+    return time() - (r.touched or r.start or 0) >= STALE
+end
+local Watch
+local function Expire()
+    local r = Run()
+    if not (r and not r.done and Old(r)) then return end
+    local last = r.order and r.order[#r.order]
+    if last and IsFinal(nil, last) then
+        Finish(r, true)
+    else
+        ZacUICharDB.raidRun = nil
+    end
+    if Watch then Watch(false) end
+end
+T.Expire = Expire
 
 -- ---- a pending run (see the head of this file)
 local HOSTILE = COMBATLOG_OBJECT_REACTION_HOSTILE or 0x00000040
@@ -184,7 +223,6 @@ local NPC = COMBATLOG_OBJECT_TYPE_NPC or 0x00000800
 local OURS = (COMBATLOG_OBJECT_AFFILIATION_MINE or 0x00000001) + (COMBATLOG_OBJECT_AFFILIATION_PARTY or 0x00000002)
     + (COMBATLOG_OBJECT_AFFILIATION_RAID or 0x00000004)
 local band = bit and bit.band
-local Watch
 -- the fight had a kill, or a boss in it: the pending run is the run, and
 -- it counts from the first blow of that fight (see the head of this file)
 local function Confirm(r)
@@ -320,7 +358,7 @@ function T.OnKill(name, id)
     r.splits[name] = time() - r.start
     r.order[#r.order + 1] = name
     r.touched = time()
-    if FINAL[name] or (ns.RaidLastBoss and ns.RaidLastBoss(id, name)) then
+    if IsFinal(id, name) then
         Finish(r)
     elseif ns.RaidEndsByLockout and ns.RaidEndsByLockout() then
         ns.WhenRaidCleared("RaidTimer", function()
@@ -367,7 +405,7 @@ end
 -- for otherwise)
 local function GoingHere()
     local r = Run()
-    return Enabled() and RM.Enabled() and r and not r.done and r.inst == InstanceName() or false
+    return Enabled() and RM.Enabled() and r and not r.done and not Old(r) and r.inst == InstanceName() or false
 end
 T.GoingHere = GoingHere
 
@@ -383,6 +421,7 @@ local function Tick(on)
 end
 
 function T.Paint()
+    Expire()
     local w = Widget()
     if not w then
         -- (no strip yet: a run that is going keeps asking for it)
@@ -391,7 +430,7 @@ function T.Paint()
     end
     local r = Run()
     local show = Enabled() and RM.active and RM.kind ~= "party" and not RM.peek
-        and r and r.inst == InstanceName()
+        and r and r.inst == InstanceName() and not Old(r)
     if not show then
         w:Hide()
         -- (hidden for now - the chat peeked at, the raid chat not up yet:
@@ -477,6 +516,7 @@ end
 -- settled; and a character that arrives already fighting starts the run,
 -- since the game sends no "entered combat" for a fight that was going.
 function T.OnArrive()
+    Expire()
     local fighting = (UnitAffectingCombat and UnitAffectingCombat("player")) or (InCombatLockdown and InCombatLockdown())
     -- a pending run kept through a reload or a relog: its fight is still
     -- going (listen again), or it ended meanwhile (settle it)

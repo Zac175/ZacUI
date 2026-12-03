@@ -348,6 +348,9 @@ local function Live()
     holder:SetPoint("BOTTOMRIGHT", UIParent, "BOTTOMRIGHT", -10, 215)
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "GCD tracker", function() return holder end, "BOTTOMRIGHT", -10, 215, nil, {
+            on = function() return GT.On and GT.On() end,
+            sample = function(on) if GT.Sample then GT.Sample(on) end end,
+            about = "Your recent presses and the global cooldown",
             -- (its icon size in Edit Mode: the page's own setting)
             sizes = function()
                 return { { label = "Icon size", unit = "px", min = 16, max = 48, step = 1, fine = 1, def = 26,
@@ -364,10 +367,15 @@ local function Layout(arrived)
     GT.LayoutRow(Live(), entries, DB(), GetTime(), arrived)
 end
 
+local sampling = false     -- (Edit Mode's held sample row, GT.Sample)
 local function Tick()
     local d = DB()
     local now = GetTime()
     local changed = false
+    -- (the sample row stays as it is while Edit Mode is open)
+    if sampling then
+        for _, e in ipairs(entries) do if e.sample then e.at = now - 0.2 end end
+    end
     -- presses the game never answered
     for _, e in ipairs(entries) do
         if e.state == "pressed" and now - e.at > PENDING_FOR then
@@ -529,4 +537,28 @@ GT.DEMO = {
 function GT.Demo()
     if not DB().enabled then return end
     for _, x in ipairs(GT.DEMO) do Add(x[1], nil, x[2]) end
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the demo row is
+-- held while Edit Mode is open, so its box shows what is being placed
+function GT.On() return QoL.enabled == true and DB().enabled == true end
+function GT.Sample(on)
+    if on then
+        if not GT.On() then return end
+        sampling = true
+        Live()
+        if #entries == 0 then
+            for _, x in ipairs(GT.DEMO) do
+                local e = Add(x[1], nil, x[2])
+                if e then e.sample = true end
+            end
+        end
+        Layout()
+    elseif sampling then
+        sampling = false
+        for i = #entries, 1, -1 do
+            if entries[i].sample then table.remove(entries, i) end
+        end
+        if live then Layout() end
+    end
 end

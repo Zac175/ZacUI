@@ -230,14 +230,16 @@ local function RegisterMovers()
     end
     HUD.RegisterMover("whMainRow", "Warrior HUD Cooldown Grid", holders.Main, cfg.mainRow, Sc(function(c) return c.mainRow end, "Main"))
     HUD.RegisterMover("whAuraRow", "Warrior HUD Active Buffs", holders.AuraRow, cfg.auraRow, Sc(function(c) return c.auraRow end, "AuraRow"))
+    -- (find: the part of the Warrior HUD page a box's "Settings" opens at)
+    local function At(t, words) t.find = words return t end
     HUD.RegisterMover("whStance", "Warrior HUD Stance Icon", holders.Stance, cfg.resources.stance,
-        Sc(function(c) return c.resources and c.resources.stance end, "Stance"))
+        At(Sc(function(c) return c.resources and c.resources.stance end, "Stance"), "Bars and icons"))
     HUD.RegisterMover("whExecute", "Warrior HUD Execute Helper", holders.Execute, cfg.resources.execute,
         Sc(function(c) return c.resources and c.resources.execute end))
     HUD.RegisterMover("whRageBar", "Warrior HUD Rage Bar", holders.RageBar, cfg.resources.rage,
         Sc(function(c) return c.resources and c.resources.rage end, "RageBar"))
     HUD.RegisterMover("whSwing", "Warrior HUD Swing Timers", holders.Swing, cfg.resources.swing,
-        Sc(function(c) return c.resources and c.resources.swing end, "Swing"))
+        At(Sc(function(c) return c.resources and c.resources.swing end, "Swing"), "Swing bar width"))
     HUD.RegisterMover("whDebuffRow", "Warrior HUD Target Debuffs", holders.DebuffRow, cfg.debuffRow, Sc(function(c) return c.debuffRow end, "DebuffRow"))
 
     -- when each piece shows (General > "When each piece shows"; nothing saved = never touched)

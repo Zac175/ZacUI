@@ -156,6 +156,8 @@ function TR.Refresh()
     local n = on and TR.Unspent() or nil
     -- the Test button: a sample count while nothing real is there to show
     if GetTime() < testUntil and (n == nil or n == 0) then n = 3 end
+    -- (Edit Mode: the same sample count, held while it is open)
+    if on and TR._sampling and (n == nil or n == 0) then n = 3 end
     -- (2026-11-10) switched on = there is a frame, even with no points
     -- to spend: Edit Mode places what exists and reads a missing frame
     -- as "switched off".
@@ -177,6 +179,19 @@ function TR.Test()
     TR.Refresh()
     C_Timer.After(5.1, function() pcall(TR.Refresh) end)
 end
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the icon with a
+-- sample count is held while Edit Mode is open, so its box shows it
+function TR.Sample(on)
+    if on then
+        if not (TR.On() and TR.Available()) then return end
+        TR._sampling = true
+    elseif TR._sampling then
+        TR._sampling = nil
+    else
+        return
+    end
+    TR.Refresh()
+end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -191,6 +206,8 @@ boot:SetScript("OnEvent", function(self)
     self:UnregisterEvent("PLAYER_LOGIN")
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Unspent talents", function() return live end, "TOPRIGHT", -230, -12, nil, { own = true,
+            on = function() return TR.On() and TR.Available() end, sample = TR.Sample,
+            about = "Shows when you have talent points to spend",
             -- (its size in Edit Mode: the page's own Size)
             sizes = function()
                 return { { label = "Size", unit = "px", min = 16, max = 64, step = 2, fine = 1, def = DEFAULT_SIZE,

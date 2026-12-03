@@ -259,11 +259,15 @@ local function Layout()
 end
 
 local acc = 0
+local sampling = false    -- (Edit Mode's held sample rows, LF.Sample)
 local function OnUpdate(self, elapsed)
     acc = acc + (elapsed or 0)
     if acc < 0.05 then return end
     acc = 0
     local now, life = GetTime(), LF.Duration()
+    if sampling then
+        for _, row in ipairs(rows) do if row._zSample then row._zBorn = now end end
+    end
     local gone = false
     for i = #rows, 1, -1 do
         local row = rows[i]
@@ -417,12 +421,44 @@ function LF.Test()
     end
 end
 
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): a few sample
+-- rows are held while Edit Mode is open, so its box shows what is placed
+function LF.Sample(on)
+    if on then
+        if not LF.On() then return end
+        sampling = true
+        if #rows == 0 then
+            local n = math.min(3, LF.MaxRows(), #LF.SAMPLES)
+            for i = n, 1, -1 do
+                local row = LF.Push(LF.SampleSpec(LF.SAMPLES[i]))
+                if row then row._zSample = true end
+            end
+        end
+    elseif sampling then
+        sampling = false
+        for i = #rows, 1, -1 do
+            local row = rows[i]
+            if row._zSample then
+                row._zSample = nil
+                row:Hide()
+                table.remove(rows, i)
+                spare[#spare + 1] = row
+            end
+        end
+        if strip then
+            Layout()
+            if #rows == 0 then strip:Hide() end
+        end
+    end
+end
+
 -- the mover and the settings hook now (no frame); the events once the
 -- module starts (QoL_Core calls QoL.EnableAutomation at login), so the
 -- feed stands down with the rest of the module behind Leatrix Plus
 if not (ns.FeatureOn and not ns.FeatureOn(OWN_ID)) then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Loot feed", function() return strip end, "CENTER", 300, 120, nil, { own = true,
+            on = LF.On, sample = LF.Sample, about = "What you loot, one line each",
             -- (its text size in Edit Mode: the size of the font its page picks)
             sizes = function()
                 return { { label = "Icon size", unit = "px", min = 12, max = 32, step = 1, fine = 1, def = LF.DEFAULTS.iconSize,

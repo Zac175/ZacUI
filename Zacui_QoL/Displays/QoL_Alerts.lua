@@ -247,6 +247,45 @@ function A.Announce(unit, test)
     return true
 end
 
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the lines that
+-- are switched on are held up while Edit Mode is open (no sound), so the
+-- box shows what is being placed
+function A.AnyLine() return A.On("combat") or A.On("deaths") or A.On("reset") end
+local sampling = false
+function A.Sample(on)
+    if on then
+        if sampling or not A.AnyLine() then return end
+        sampling = true
+        local shown = {}
+        if A.On("combat") or A.On("reset") then
+            local r, g, b = A.Color("enter")
+            shown[#shown + 1] = A.Show("combat", r, g, b, A.Text("enter"))
+        end
+        if A.On("deaths") then
+            local r, g, b = A.Color("death")
+            local fmt = A.DeathText()
+            if not fmt:find("%%s") then fmt = "%s " .. fmt end
+            local ok, f = pcall(A.Show, "death", r, g, b, nil, fmt, "Zacw")
+            if ok then shown[#shown + 1] = f end
+        end
+        for _, f in ipairs(shown) do
+            f._zSample = true
+            f.hold = 1e9
+            f.t = 1
+            f:SetAlpha(1)
+        end
+    elseif sampling then
+        sampling = false
+        for id, f in pairs(lines) do
+            if f._zSample then
+                f._zSample = nil
+                f.hold = A.HOLD[id]
+                f:Hide()
+            end
+        end
+    end
+end
+
 function A.Poll()
     if not A.On("deaths") then return 0 end
     local said = 0
@@ -397,6 +436,7 @@ A.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Alerts", function() return anchor end, "CENTER", 0, 169, nil, { own = true,
+            on = A.AnyLine, sample = A.Sample, about = "Big text for combat, deaths and resets",
             -- (its text size in Edit Mode: the size of the font its page
             -- picks; each alert line keeps its own share of it)
             sizes = function()

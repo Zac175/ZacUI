@@ -217,6 +217,8 @@ end
 
 -- which icons are up now; shows them in a row
 function R.Refresh(test)
+    -- (Edit Mode holds every icon up, R.Sample)
+    if R._sampling then test = true end
     local up = {}
     for _, item in ipairs(R.ITEMS) do
         if test or (R.On(item.key) and CHECK[item.id]()) then up[#up + 1] = item end
@@ -249,6 +251,18 @@ function R.Test()
     R._testing = true
     R.Refresh(true)
     C_Timer.After(6, function() R._testing = nil R.Refresh() end)
+end
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): every icon is
+-- held up while Edit Mode is open, so its box shows what is being placed
+function R.Sample(on)
+    if on then
+        if not R.AnyIcon() then return end
+        R._sampling = true
+        R.Refresh(true)
+    elseif R._sampling then
+        R._sampling = nil
+        R.Refresh()
+    end
 end
 
 -- ============================================================
@@ -324,6 +338,7 @@ R.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Reminders", function() return strip end, "CENTER", 0, 230, nil, { own = true,
+            on = R.AnyIcon, sample = R.Sample, about = "Pet, passive pet and tracking reminders",
             -- (2026-11-20) its sizes in Edit Mode: the page's own three
             sizes = function()
                 local S = R.SIZE

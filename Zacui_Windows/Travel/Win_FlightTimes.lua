@@ -615,6 +615,9 @@ local function Holder()
     bar:SetPoint("CENTER", holder, "CENTER", 0, 0)
     if ns.RegisterMover then
         ns.RegisterMover("flighttimer", "Flight timer", function() return holder end, "TOP", 0, -120, nil, {
+            on = function() return Live() and FT.DB().enabled and true or false end,
+            sample = function(on) if FT.Sample then FT.Sample(on) end end,
+            about = "Time left on your flight",
             -- (its width and height in Edit Mode: the page's own two settings)
             sizes = function()
                 local function E(label, field, lo, hi, step, def)
@@ -821,6 +824,19 @@ function FT.Test(secs)
     ShowBar("test", "Ironforge, Dun Morogh")
     if bar and shownFor == "test" then FT.FillBar(bar, test.secs, test.secs, false, FT.DB()) end
     StartTicker()
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): a still sample
+-- flight is held on the bar while Edit Mode is open, so its box shows
+-- what is being placed (a real flight or a test on the bar is left alone)
+function FT.Sample(on)
+    if on then
+        if flight or test or not (Live() and FT.DB().enabled) then return end
+        ShowBar("sample", "Ironforge, Dun Morogh")
+        if bar and shownFor == "sample" then FT.FillBar(bar, 62, 95, false, FT.DB()) end
+    else
+        HideBar("sample")
+    end
 end
 
 -- for the tests and the settings page

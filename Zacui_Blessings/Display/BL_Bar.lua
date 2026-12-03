@@ -683,7 +683,10 @@ local function Build()
     -- kept where the grip keeps it (bar.barPos); a box that locks in a
     -- fight, since the bar carries the casting buttons
     if ns.RegisterMover then
-        ns.RegisterMover("blessingsBar", "Blessings bar", function() return root end, "LEFT", 40, 120, nil, {
+        ns.RegisterMover("blessingsBar", "Blessings bar", function() return Bar.SampleFrame() or root end, "LEFT", 40, 120, nil, {
+            on = function() local c = BL.Cfg() return (c and c.enabled and c.bar and c.bar.enabled) and true or false end,
+            sample = function(on) if Bar.Sample then Bar.Sample(on) end end,
+            about = "Your blessings to cast, class by class",
             get = function()
                 local c = BL.Cfg()
                 local p = c and c.barPos
@@ -736,6 +739,75 @@ local function Build()
     -- Nothing saved = never touched, as before.
     if ns.Visibility and ns.Visibility.Register then
         ns.Visibility.Register(root, function() return BarCfg().visibility end, { control = "alpha" })
+    end
+end
+
+-- ============================================================
+-- EDIT MODE'S SAMPLE (2026-12-02, Zac: "a bunch of empty boxes")
+-- When the bar is not up (out of a group, nothing assigned), a copy of it
+-- with a made-up party is drawn on its spot while Edit Mode is open, so
+-- the box shows what is being placed. The copy has no casting buttons:
+-- the real bar (and its secure buttons) is never touched, only given the
+-- copy's size while it is hidden, so the spot saved is the bar's own.
+-- ============================================================
+local sampleView, sampling = nil, false
+local SAMPLE = {
+    { slot = 1, b = 3, members = { { "Brakka", 780 }, { "Tovren", 720 }, { "Holgrim" } } },
+    { slot = 3, b = 1, members = { { "Ghaldor", 120 }, { "Maren", nil, true } } },
+}
+local function SamplePlan()
+    local D2 = D
+    local auraId = D2 and D2.AURAS and D2.AURAS[1] and D2.AURAS[1].id
+    local plan = { aura = { name = (auraId and GetSpellInfo and GetSpellInfo(auraId)) or "Devotion Aura",
+        icon = SpellIcon(auraId) or "Interface\\Icons\\Spell_Holy_DevotionAura" }, rows = {} }
+    for i, g in ipairs(SAMPLE) do
+        local members = {}
+        for j, m in ipairs(g.members) do members[j] = { name = m[1], left = m[2], dead = m[3] or false, far = false } end
+        local e = D2 and D2.BLESSINGS and D2.BLESSINGS[g.b]
+        plan.rows[i] = { slot = g.slot, b = g.b, members = members, label = ClassLabel(g.slot), color = ClassColor(g.slot),
+            icon = (e and SpellIcon(e.greater or e.normal)) or "Interface\\Icons\\Spell_Holy_GreaterBlessingofKings" }
+    end
+    return plan
+end
+function Bar.Sampling() return sampling end
+function Bar.SampleFrame() return sampling and sampleView and sampleView.root or nil end
+function Bar.Sample(on)
+    if on then
+        if sampling or not root or root:IsShown() then return end
+        local c = BL.Cfg()
+        if not (c and c.enabled and c.bar and c.bar.enabled) then return end
+        if InCombatLockdown() then return end
+        local bc = BarCfg()
+        if not sampleView then sampleView = Bar.NewView(UIParent, true) end
+        local r = sampleView.root
+        if ns.Motion then ns.Motion.StopTree(r) end
+        r:Show()
+        local plan = SamplePlan()
+        Bar.Arrange(sampleView, bc, plan)
+        r:SetScale(root:GetScale() or 1)
+        r:SetFrameStrata(root:GetFrameStrata())
+        -- (the hidden bar takes the copy's size, so both are placed alike)
+        root:SetSize(r:GetWidth() or 1, r:GetHeight() or 1)
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", root, "TOPLEFT", 0, 0)
+        Bar.PaintSymbols(sampleView, 37)
+        if sampleView.aura and sampleView.aura:IsShown() then Bar.PaintAura(sampleView.aura, bc, true) end
+        for ri, row in ipairs(plan.rows) do
+            local missing, total, least = 0, 0, nil
+            for j, m in ipairs(row.members) do
+                total = total + 1
+                if not m.left and not m.dead then missing = missing + 1 end
+                if m.left and (not least or m.left < least) then least = m.left end
+                local pb = sampleView.playerBtns[(ri - 1) * 15 + j]
+                if pb and pb:IsShown() and pb.member == m then Bar.PaintPlayer(pb, bc, m.dead, m.left, true) end
+            end
+            local cb = sampleView.classBtns[ri]
+            if cb then cb.lastMissing = nil Bar.PaintClass(cb, bc, missing, total, least) end
+        end
+        sampling = true
+    elseif sampling then
+        sampling = false
+        if sampleView then sampleView.root:Hide() end
     end
 end
 

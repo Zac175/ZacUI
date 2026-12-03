@@ -884,7 +884,10 @@ function HUD.RegisterMover(key, label, holder, store, opts)
     -- (2026-11-10) a HUD piece is drawn while Edit Mode is open (the
     -- preview below), so its box is see-through over the real icons
     opts = opts or {}
-    if opts.clear == nil then opts.clear = true end
+    -- (2026-12-02) see-through only while something is drawn under it:
+    -- left unset, the box decides from the piece itself (ns.MoverDrawn), so
+    -- a piece with nothing on screen is a dark card with its name instead
+    -- of an empty outline
     -- (a HUD piece is a holder with everything under it: it follows the
     -- pieces' one scale, ns.Screen)
     if opts.screen == nil then opts.screen = true end

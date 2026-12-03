@@ -171,6 +171,9 @@ local function BuildBar()
 
     -- (scale = true: its own size in Edit Mode, kept by the mover registry)
     HUD.RegisterMover("drinkTicker", "Drink Ticker", holder, cfg, { scale = true,
+        on = function() return DT.On and DT.On() end,
+        sample = function(on) if DT.Sample then DT.Sample(on) end end,
+        about = "Your drinking and mana ticks",
         -- (its width and height in Edit Mode: the page's own two settings)
         sizes = function()
             local function E(label, field, lo, hi, step)
@@ -282,7 +285,28 @@ local function Tick()
             show = hasDrinkBuff or (max > 0 and cur < max)
         end
     end
+    -- (Edit Mode: shown while it is open, DT.Sample)
+    if DT._sampling then show = true end
     SetBarShown(show and true or false)
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): the bar is shown
+-- while Edit Mode is open whatever its "show" setting says, so its box
+-- shows what is being placed
+function DT.On()
+    local cfg = DT.Store()
+    return (cfg and cfg.enabled and isManaUser) and true or false
+end
+function DT.Sample(on)
+    if on then
+        if DT._sampling or not DT.On() then return end
+        DT._sampling = true
+    elseif DT._sampling then
+        DT._sampling = nil
+    else
+        return
+    end
+    Tick()
 end
 
 local function StartTicker()

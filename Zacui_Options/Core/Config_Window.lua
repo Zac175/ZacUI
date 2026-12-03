@@ -741,6 +741,8 @@ end
 
 JumpTo = function(r)
     if not r then return end
+    -- (the last place jumped to: what a page opened "at" something found)
+    ns.ConfigJumped = r
     local e = r.entry
     local s = ConfigState()
     -- Switch to the tab the setting is on before building the page.
@@ -1541,4 +1543,52 @@ end
 
 -- shared with later ZacUI files
 ns.OpenConfig = OpenConfig
+
+-- A page opened at the part of it about something (2026-12-02, Zac: "in
+-- the edit mode if i open settings it doesnt scroll to where the settings
+-- actually are"): `words` (Edit Mode's name for a box) are looked up as
+-- the search box looks them up, and the best section of THAT page they
+-- fit is scrolled into view and flashed, as a picked search result is.
+-- Nothing on the page fits: the page as it opens.
+ns.OpenConfigAt = function(pageId, words)
+    OpenConfig(pageId)
+    if not (pageId and type(words) == "string" and words ~= "" and Search and Search.Run) then return end
+    local went = false
+    local function Go()
+        if went then return end
+        went = true
+        if not (window and window:IsShown()) or ConfigState().selected ~= pageId then return end
+        -- a section or tab of this page first, else any line of it; the
+        -- words again without plurals ("Swing Timers" -> "Swing timer")
+        local function Pick(q)
+            local ok, list = pcall(Search.Run, q)
+            if not ok or type(list) ~= "table" then return nil end
+            for _, r in ipairs(list) do
+                if r.item == pageId and r.entry and (r.kind == "card" or r.kind == "tab") then return r end
+            end
+            for _, r in ipairs(list) do
+                if r.item == pageId and r.entry then return r end
+            end
+        end
+        local pick = Pick(words)
+        if not pick then
+            local single = words:gsub("(%a%a%a)s%f[%A]", "%1")
+            if single ~= words then pick = Pick(single) end
+        end
+        if pick then JumpTo(pick) end
+    end
+    -- (the words are looked up once the search has read the pages: it
+    -- reads them a page a frame, the first time it is asked)
+    if Search.IsIndexing and Search.IsIndexing() then
+        local tries = 0
+        local function Wait()
+            tries = tries + 1
+            if Search.IsIndexing() and tries < 40 then C_Timer.After(0.25, Wait) else Go() end
+        end
+        C_Timer.After(0.25, Wait)
+        return
+    end
+    if Search.EnsureIndex then Search.EnsureIndex(Go) end
+    if not (Search.IsIndexing and Search.IsIndexing()) then Go() end
+end
 ns.RefreshConfig = RefreshConfig

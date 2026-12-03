@@ -1785,6 +1785,17 @@ local function SnowballTab(L, QoL)
         .. "mouse button switches itself off and chat says which). Two limits, both the "
         .. "game's: over a window the window eats the press, and while you hold the right "
         .. "button to steer the UI gets no mouse at all, so a press then throws on the ground too.")
+    -- (2026-12-02) over windows and nameplates too (QoL_Snowball, FOR A KEY
+    -- THAT PRESSES THE MOUSE BUTTON)
+    local any = UI.Checkbox(L.current, "The mouse button works over windows and nameplates too",
+        sc.airAnywhere and true or false, function(v)
+            sc.airAnywhere = v and true or nil
+            Refresh()
+        end)
+    L:Row(any, 17)
+    L:Desc("Without this a press over a nameplate, a raid frame, a bar or any window goes to that "
+        .. "frame and nothing is thrown. With it the mouse button is the Snowball's wherever the "
+        .. "pointer is; the other mouse buttons and the pointer's hover are untouched.")
     L:EndCard()
 end
 

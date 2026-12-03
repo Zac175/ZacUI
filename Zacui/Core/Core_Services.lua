@@ -549,9 +549,64 @@ end)
 --        (to look again when the HOLD is up); nil fn removes it
 -- Nothing is kept between fights. On WoW Forever an enemy's target is
 -- hidden in a fight: never settled there.
+-- ONLY WHEN THE GAME'S TANK CANNOT BE HIT (2026-12-02, Zac: "now it
+-- alerts me about threat every time the boss uses an ability on a
+-- person it swaps targets to cast on them"). A boss turns to a player
+-- for its abilities - often without a cast bar, or before the cast
+-- shows - and half a second was enough to take that as "really on".
+-- What the Noth kill needed is narrower: the game's tank was under an
+-- Invulnerability potion. So the mob's own target counts only while
+-- the player the game names as its tank is under something its swings
+-- cannot go through (IMMUNE); every other time the game's threat
+-- numbers are taken as they are, as before 2026-12-01.
+--   RealTarget.Unhittable(unit)           under one of the IMMUNE buffs
+--   RealTarget.TankUnhittable(mob, guid, now)  the game's tank of `mob`
+--        (a group member) is unhittable; looked up at most every 0.5 s
+--        per mob, and only asked once a mob has settled on someone
 ------------------------------------------------------------------------
 local RealTarget = { HOLD = 0.5 }
 ns.RealTarget = RealTarget
+RealTarget.IMMUNE = {
+    [3169] = true,                                   -- Limited Invulnerability Potion
+    [11958] = true,                                  -- Ice Block
+    [642] = true, [1020] = true,                     -- Divine Shield
+    [498] = true, [5573] = true,                     -- Divine Protection
+    [1022] = true, [5599] = true, [10278] = true,    -- Blessing of Protection
+}
+function RealTarget.Unhittable(unit)
+    if not (unit and UnitBuff) then return false end
+    local immune = RealTarget.IMMUNE
+    for i = 1, 40 do
+        local name, _, _, _, _, _, _, _, _, id = UnitBuff(unit, i)
+        if not name then return false end
+        if immune[id] then return true end
+    end
+    return false
+end
+local rtTankAt, rtTankSays = {}, {}   -- mob guid -> when last looked, and the answer
+local RT_RAID, RT_PARTY = {}, { "player" }
+for i = 1, 40 do RT_RAID[i] = "raid" .. i end
+for i = 1, 4 do RT_PARTY[i + 1] = "party" .. i end
+function RealTarget.TankUnhittable(mob, guid, now)
+    if rtTankAt[guid] and now - rtTankAt[guid] < 0.5 then return rtTankSays[guid] end
+    local says = false
+    if UnitDetailedThreatSituation then
+        -- (the game's own, looked up when asked: rare)
+        local raid = _G.IsInRaid and _G.IsInRaid()
+        local units = raid and RT_RAID or RT_PARTY
+        local n = raid and _G.GetNumGroupMembers() or #RT_PARTY
+        for i = 1, n do
+            local u = units[i]
+            if u then
+                local tanking = UnitDetailedThreatSituation(u, mob)
+                if ns.Hidden(tanking) then break end
+                if tanking then says = RealTarget.Unhittable(u) break end
+            end
+        end
+    end
+    rtTankAt[guid], rtTankSays[guid] = now, says
+    return says
+end
 local rtLook, rtSince = {}, {}        -- mob guid -> the guid it is looking at, and since when
 local rtTurn = {}                     -- key -> fn
 local RT_TARGET = setmetatable({}, { __index = function(t, u)
@@ -587,7 +642,7 @@ function RealTarget.OnMe(mob, guid, now)
         if rtLook[guid] == rtMe then rtLook[guid] = nil end
         return false
     end
-    return RealTarget.Held(mob, guid, now) ~= nil
+    return RealTarget.Held(mob, guid, now) ~= nil and RealTarget.TankUnhittable(mob, guid, now)
 end
 function RealTarget.Looking(guid) return rtLook[guid] end
 function RealTarget.OnTurn(key, fn) rtTurn[key] = fn end
@@ -596,6 +651,8 @@ rtFrame:RegisterEvent("PLAYER_REGEN_ENABLED")
 rtFrame:SetScript("OnEvent", function()
     wipe(rtLook)
     wipe(rtSince)
+    wipe(rtTankAt)
+    wipe(rtTankSays)
 end)
 
 ------------------------------------------------------------------------

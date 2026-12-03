@@ -321,6 +321,8 @@ function ST.Update()
     local fight = InCombatLockdown and InCombatLockdown() or false
     local mode = ST.ShowMode()
     local show = mode == "always" or (mode == "combat" and fight) or (mode == "nocombat" and not fight)
+    -- (Edit Mode shows it whatever the fight, ST.Sample)
+    if ST._sampling then show = true end
     if not show then
         StopTick()
         if block then block:Hide() end
@@ -331,6 +333,21 @@ function ST.Update()
     ST.Fill(block, ST.Keys())
     StartTick()
     return true
+end
+
+-- EDIT MODE (2026-12-02, Zac: "a bunch of empty boxes"): your stats are
+-- shown while Edit Mode is open even when they are set to show only in a
+-- fight, so the box shows what is being placed
+function ST.Sample(on)
+    if on then
+        if ST._sampling or not ST.On() then return end
+        ST._sampling = true
+    elseif ST._sampling then
+        ST._sampling = nil
+    else
+        return
+    end
+    ST.Update()
 end
 
 local ev
@@ -366,6 +383,7 @@ ST.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Character stats", function() return block end, "BOTTOMLEFT", 300, 220, nil, { own = true,
+            on = ST.On, sample = ST.Sample, about = "Your stats, kept up to date",
             -- (its text size in Edit Mode: the size of the font its page picks)
             sizes = function()
                 return { { label = "Text size", unit = "px", min = 8, max = 40, step = 1, fine = 1, def = ST.FONT_DEFAULTS.size,

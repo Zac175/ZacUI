@@ -156,11 +156,20 @@ end
 local function StopTick() if ticker then ticker:Cancel() ticker = nil end end
 function DI.Ticking() return ticker ~= nil end
 
+-- (Edit Mode: a sample distance is held while there is no real one)
+local sampling = false
+
 function DI.Update()
     local want = DI.On() and UnitExists and UnitExists("target")
     if want and DI.CombatOnly() and not (InCombatLockdown and InCombatLockdown()) then want = false end
     if not want then
         StopTick()
+        if sampling and DI.On() then
+            Frame() Style()
+            DI.Paint(true)
+            frame:Show()
+            return false
+        end
         if frame then frame:Hide() end
         return false
     end
@@ -179,6 +188,19 @@ function DI.Test()
     DI.Paint(true)
     frame:Show()
     C_Timer.After(5, DI.Update)
+end
+-- EDIT MODE (2026-12-02): shown while Edit Mode is open, with a sample
+-- distance when you have no target, so its box shows what is being placed
+function DI.Sample(on)
+    if on then
+        if not DI.On() then return end
+        sampling = true
+    elseif not sampling then
+        return
+    else
+        sampling = false
+    end
+    DI.Update()
 end
 
 local ev
@@ -211,6 +233,7 @@ DI.Live = Live
 if Allowed() then
     if ns.RegisterMover then
         ns.RegisterMover(MOVER, "Target distance", function() return frame end, "CENTER", 0, -110, nil, { own = true,
+            on = DI.On, sample = DI.Sample, about = "How far your target is",
             -- (its text size in Edit Mode: the size of the font its page picks)
             sizes = function()
                 return { { label = "Text size", unit = "px", min = 8, max = 40, step = 1, fine = 1, def = DI.FONT_DEFAULTS.size,
