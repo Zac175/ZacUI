@@ -97,6 +97,14 @@ end
 -- ----------------------------------------------------------------------------
 -- Saved variables / init
 -- ----------------------------------------------------------------------------
+function ns.FreshRaidSize(which)
+    local Z = ns.ZUI or _G.ZacUI
+    local LP = Z and Z.LayoutPresets
+    if not (LP and LP.FreshRaid) then return nil end
+    local ok, how = pcall(LP.FreshRaid, which)
+    return ok and how or nil
+end
+
 local function InitDB()
     -- the match overlay, decided now that the look is latched (Config.lua),
     -- and the kit's fresh-install spots under a game look (Kit.lua)
@@ -379,6 +387,15 @@ local function InitDB()
     ns.db._cfgVersion = 21
     -- the game looks' stock style defaults (Kit.lua, Core_Look)
     if ns.FollowLookDefaults then ns.FollowLookDefaults() end
+    -- A BRAND-NEW SAVE'S RAID FRAMES START SMALL (2026-12-05, Zac: "do you
+    -- need to make the raid frames smaller by default or something ... the
+    -- raid frames are just fucking huge overall"). The defaults are in UI
+    -- units, and how big a unit is differs from one player to the next; the
+    -- size that fits is a share of the SCREEN. So a save made this login
+    -- takes the size the layouts would give a full raid here (ZacUI's
+    -- Tutorial_Layouts.lua). A save that exists keeps every size it has.
+    -- (Last: the version steps above put a new save's sizes on the defaults.)
+    if freshSave then ns.FreshRaidSize("own") end
 end
 
 -- Re-apply cheap settings (colors, media, text, single-frame size/position) to
@@ -431,15 +448,30 @@ function ns.ScreenTops(fn)
     if old then fn(old) end
 end
 local scalePending = false
+-- THE CLASSIC RAID FRAMES' OWN SIZE (2026-12-05, Zac: "the raid frames are
+-- just fucking huge overall i feel like they could be legit half the size
+-- even more and still be good"). The old raid frames' cells stop at 40 x 24
+-- (their names and numbers are a fixed size); under that the whole block is
+-- made smaller, text and all: ns.db.oldRaid.scale, on top of the screen
+-- scale. Nothing saved has one, so nothing moves until a layout or the Unit
+-- Frames page sets it.
+function ns.OldRaidScale()
+    local c = ns.db and ns.db.oldRaid
+    local s = type(c) == "table" and tonumber(c.scale) or 1
+    if not (s >= 0.3 and s <= 2) then s = 1 end
+    return s
+end
 function ns.ApplyScreenScale()
     if InCombatLockdown() then scalePending = true return false end
     scalePending = false
     local k = ns.ScreenK()
     local changed = false
+    local old = ns._oldRaidOurs and _G.OldRF_Container
     ns.ScreenTops(function(f)
+        local want = (old and f == old) and (k * ns.OldRaidScale()) or k
         if f and f.SetScale and f.GetScale and f.GetParent and f:GetParent() == UIParent
-            and math.abs((f:GetScale() or 1) - k) >= 0.0005 then
-            f:SetScale(k)
+            and math.abs((f:GetScale() or 1) - want) >= 0.0005 then
+            f:SetScale(want)
             changed = true
         end
     end)
@@ -502,7 +534,13 @@ local function Init()
             if ns.OldRaidActive and ns.OldRaidActive() then
                 -- (true when the built-in ones were started; the standalone
                 -- addon's frames are its own and keep their own size)
+                -- (a save that has never had them: they start at the
+                -- size that fits this screen, like ZacUI's own - InitDB)
+                local newOld = type(ns.db.oldRaid) ~= "table"
                 if ns.OldRaidStart then ns._oldRaidOurs = ns.OldRaidStart() and true or false end
+                if newOld and ns._oldRaidOurs and ns.FreshRaidSize("old") and ns.OldRaid and ns.OldRaid.ApplyAll then
+                    pcall(ns.OldRaid.ApplyAll)
+                end
             else
                 ns.SpawnHeader("raid")
             end

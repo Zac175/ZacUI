@@ -1266,16 +1266,13 @@ RegisterPage("Maps", function(L)
                 function() mod:ToggleReport() end },
             { "Credits", "Who made the map engine.", function() mod:ToggleNews() end },
         }
-        local row = UI.Holder(L.current)
-        row:SetSize(560, M.BUTTON_H * 2 + 6)
-        local x, y, n = 0, 0, 0
+        -- (laid out by the buttons' real size: the second line was placed by
+        -- the old, lower button height and sat on the first - 2026-12-05)
+        local list = {}
         for _, a in ipairs(acts) do
-            local b = UI.Button(row, a[1], { width = 104, tooltip = a[2], onClick = OnMap(a[3]) })
-            b:SetPoint("TOPLEFT", row, "TOPLEFT", x, y)
-            n = n + 1
-            if n % 5 == 0 then x, y = 0, y - M.BUTTON_H - 6 else x = x + 110 end
+            list[#list + 1] = UI.Button(L.current, a[1], { width = 104, tooltip = a[2], onClick = OnMap(a[3]) })
         end
-        L:Row(row, M.BUTTON_H * 2 + 10)
+        L:Flow(list, 6, 6)
         L:EndCard()
 
         -- the engine's options, through ZacUI's AceConfig renderer; the

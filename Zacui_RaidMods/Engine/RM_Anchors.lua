@@ -187,6 +187,8 @@ for _, a in ipairs(ANCHORS) do
             { reset = function() PlaceDefault(f, a.point, a.relPoint, a.x, a.y, MoverKey(a.key)) end,
               about = L.ANCHOR_ABOUT[a.key],
               sample = EditSampleOpt, clear = EditClear,
+              -- (test mode also draws on nameplates and unit frames)
+              sampleSpills = true,
               -- its size in Edit Mode: the player's own, on everything
               -- that hangs there (L.AnchorUserScale); the anchor stays put
               scale = { min = L.ANCHOR_SCALE_MIN, max = L.ANCHOR_SCALE_MAX, keep = true,
@@ -894,7 +896,7 @@ local function RegisterGroupMovers()
             local point = grp.selfPoint or "CENTER"
             local dx, dy = SamePointOffset(point, grp.anchorPoint or "CENTER", tonumber(grp.xOffset) or 0, tonumber(grp.yOffset) or 0)
             ns.RegisterMover(MoverKey("g_" .. key), label, function() return L.Container(key) end, point, dx, dy, nil,
-                { sample = EditSampleOpt,
+                { sample = EditSampleOpt, sampleSpills = true,
                   reset = function()
                     local c = L.Container(key)
                     if c and c.grp then PositionContainer(c) end

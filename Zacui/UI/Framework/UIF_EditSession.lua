@@ -603,6 +603,42 @@ function ES.End()
     wipe(current)
 end
 
+-- A PASS PUT DOWN AND PICKED UP AGAIN (2026-12-04: Edit Mode steps aside
+-- for the settings window and comes back when it closes). What Undo, Redo
+-- and Cancel know is kept across the gap, so the trip is one pass:
+--   ES.Keep()        before ES.End: what this pass knows (nil with none)
+--   ES.Resume(kept)  after the next ES.Begin: Cancel goes back to where
+--                    the first pass began, Undo and Redo carry on; what
+--                    the settings window moved in between is one more
+--                    Undo step (as if Edit Mode had seen it happen)
+function ES.Keep()
+    if not S then return nil end
+    ES.Check()
+    return { base = S.base, baseSer = S.baseSer, last = S.last, lastSer = S.lastSer, undo = S.undo, redo = S.redo }
+end
+
+function ES.Resume(kept)
+    if not (S and type(kept) == "table" and kept.baseSer and kept.lastSer) then return false end
+    local batch
+    for key, s in pairs(S.lastSer) do
+        -- (a piece that was not there before starts where it is now)
+        if kept.baseSer[key] ~= nil then
+            S.base[key], S.baseSer[key] = kept.base[key], kept.baseSer[key]
+        end
+        if kept.lastSer[key] ~= nil and kept.lastSer[key] ~= s then
+            batch = batch or {}
+            batch[key] = { v = kept.last[key] }
+        end
+    end
+    S.undo = kept.undo or {}
+    S.redo = kept.redo or {}
+    if batch then
+        S.redo = {}
+        S.undo[#S.undo + 1] = { prev = batch, t = -1e9 }
+    end
+    return true
+end
+
 -- ============================================================
 -- SETTINGS PAGES: which page styles a movable ("Open its settings", and
 -- the pages' "Move in Edit Mode" button). A mover may name its own

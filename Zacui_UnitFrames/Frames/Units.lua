@@ -26,6 +26,10 @@ local function applyPosition(frame, cfg)
     frame:SetPoint(cfg.point or "CENTER", UIParent, cfg.point or "CENTER", cfg.x or 0, cfg.y or 0)
 end
 
+local MOVER_NAMES = {
+    player = "Player", target = "Target", targettarget = "Target's target", pet = "Pet",
+    focus = "Focus", focustarget = "Focus's target", pettarget = "Pet's target",
+}
 -- Mover overlay shown only while unlocked
 local function ensureMover(frame, key)
     if frame.mover then return frame.mover end
@@ -34,9 +38,15 @@ local function ensureMover(frame, key)
     m:SetAllPoints(frame)
     m:SetColorTexture(0.85, 0.65, 0.25, 0.15)
     frame.moverTex = m
+    -- WHICH FRAME IT IS, OUTSIDE THE FRAME (2026-12-05, Zac's picture of Edit
+    -- Mode: the target's target read "Zac Warriorget"). The frame's key was
+    -- written in the middle of the frame, on top of the name and the numbers
+    -- the sample shows there - on a small frame the two were one smear. It
+    -- now stands just above the frame's top left corner, in words ("Target's
+    -- target", not "targettarget"), and the frame's own texts stay readable.
     frame.mover = ns.UI:FS(host, 11)
-    frame.mover:SetPoint("CENTER")
-    frame.mover:SetText(key)
+    frame.mover:SetPoint("BOTTOMLEFT", frame, "TOPLEFT", 1, 3)
+    frame.mover:SetText(MOVER_NAMES[key] or key)
     frame.mover:SetTextColor(1, 0.82, 0)
     return frame.mover
 end

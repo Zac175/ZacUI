@@ -437,6 +437,26 @@ local function FramePicker(L)
         if own and ns.OldRaid.Slash then
             Button(L, "Old raid frame options", 180, function() ns.OldRaid.Slash("") end,
                 "Opens the old raid frames' own options (size, class colours, pets, tanks, buffs and debuffs). Same as /orf.")
+            -- (2026-12-05) their own sliders stop at 40 x 24, where the names
+            -- and numbers still fit; this makes the whole block smaller or
+            -- bigger, text and all (ns.db.oldRaid.scale, Core.lua)
+            if type(ns.db.oldRaid) == "table" and ns.OldRaidScale then
+                Sliders(L, { label = "Size of the whole block", min = 50, max = 150, step = 1, format = function(v) return ("%d%%"):format(v) end,
+                    get = function() return math.floor(ns.OldRaidScale() * 100 + 0.5) end,
+                    set = function(v)
+                        local c = ns.db.oldRaid
+                        -- (the block keeps the spot it hangs from)
+                        local was = ns.OldRaidScale()
+                        local now = v / 100
+                        c.scale = (v ~= 100) and now or nil
+                        if c.point and c.x and c.y and now > 0 then
+                            c.x, c.y = math.floor(c.x * was / now + 0.5), math.floor(c.y * was / now + 0.5)
+                        end
+                        if ns.ApplyScreenScale then ns.ApplyScreenScale() end
+                        if ns.OldRaid.ApplyAll then ns.OldRaid.ApplyAll() end
+                    end })
+                L:Desc("Makes the old raid frames smaller or bigger as a whole, names and numbers too. Their own options stop at 40 by 24 a frame.")
+            end
         else
             L:Desc("The OldRaidFrames addon is loaded and is drawing them: its options are under /orf.")
         end
@@ -909,8 +929,8 @@ local function TabLook(L)
     L:Card("Size of this frame")
     if key == "raid" then
         Sliders(L,
-            { label = "Width", min = 50, max = 200, format = PX, get = function() return cfg.width end, set = function(v) cfg.width = v end },
-            { label = "Height", min = 20, max = 80, format = PX, get = function() return cfg.height end, set = function(v) cfg.height = v end })
+            { label = "Width", min = 30, max = 200, format = PX, get = function() return cfg.width end, set = function(v) cfg.width = v end },
+            { label = "Height", min = 14, max = 80, format = PX, get = function() return cfg.height end, set = function(v) cfg.height = v end })
     elseif key == "party" then
         Sliders(L,
             { label = "Width", min = 80, max = 320, format = PX, get = function() return cfg.width end, set = function(v) cfg.width = v end },

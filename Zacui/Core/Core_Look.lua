@@ -185,6 +185,7 @@ LOOKS.classic = {
     name = "Classic WoW UI",
     tag = "Original 2004",
     desc = "The 2004 frames, portrait rings, stone action bar and round minimap.",
+    short = "2004 frames, stone bar, round minimap.",
     -- the card's colour (match pass, 2026-11-07: each look its own accent,
     -- the reference picker's values, zui_tests/MATCH_SPEC_1107.md): bronze
     rule = { r = 0.86, g = 0.65, b = 0.42 },
@@ -1488,7 +1489,8 @@ function Look.Choices()
             if Look.OwnWindows(id) and type(desc) == "string" then
                 desc = desc .. " On WoW Forever the game's windows wear ZacUI's style."
             end
-            out[#out + 1] = { id = l.id, name = l.name, tag = l.tag, desc = desc }
+            -- (`short`: the look's own line, for a narrow list row; `desc` may carry a note)
+            out[#out + 1] = { id = l.id, name = l.name, tag = l.tag, desc = desc, short = l.short or l.desc }
         end
     end
     return out
@@ -1768,5 +1770,129 @@ function Look.Preview(parent, id, w, h)
     f._zPaint = function(self)
         for _, fn in ipairs(paint) do pcall(fn) end
     end
+    return f
+end
+
+-- ============================================================
+-- A GAME WINDOW IN A LOOK (2026-12-05, Zac on the setup: "the window
+-- skinning picker etc." needs to be done better; "run the setup wizard
+-- in EllesmereUI yourself and look at it then be creative and do zui")
+-- ============================================================
+-- The miniature above shows the frames and bars of a look. What a look does
+-- to the GAME'S WINDOWS - the biggest thing it changes - was nowhere to be
+-- seen before picking. This draws a small window out of the game's own
+-- parts (its panel button, its close button, its tick box) and runs
+-- ZacUI's own skinners over them under Look.With(id): the very functions
+-- that dress the real windows. So what it shows is what that look does -
+-- flat and dark under ZacUI's, the game's own art under a game look - not a
+-- drawing of it. frame._zPaint repaints the colours.
+function Look.WindowPreview(parent, id, w, h)
+    w, h = w or 260, h or 220
+    local look = LOOKS[id] or LOOKS.zacui
+    local f = CreateFrame("Frame", nil, parent, "BackdropTemplate")
+    f:SetSize(w, h)
+    rawset(f, "_zLookId", look.id)
+    local function Paint()
+        Look.With(look.id, function()
+            if ns.SkinBackdrop then ns.SkinBackdrop(f, "windowBg", 0.97, "windows") end
+        end)
+    end
+    local game = look.font == "game"
+    local function Text(host, size, txt, r, g, b)
+        local fs = host:CreateFontString(nil, "OVERLAY")
+        local face = ns.GAME_FONT
+        if not game then
+            local cfg = type(ZacUIDB) == "table" and ZacUIDB.font
+            face = (cfg and cfg.name and ns.ResolveFontPath and ns.ResolveFontPath(cfg.name)) or ns.GAME_FONT
+        end
+        local okf, set = pcall(fs.SetFont, fs, face, size, game and "" or "OUTLINE")
+        if not (okf and set) then fs:SetFont(ns.GAME_FONT, size, "") end
+        if game then fs:SetShadowOffset(1, -1) end
+        rawset(fs, "_zOwnFace", true)
+        fs:SetText(txt)
+        fs:SetTextColor(r or 1, g or 0.82, b or 0, 1)
+        return fs
+    end
+    Look.With(look.id, function()
+        Paint()
+        local pad = 12
+        -- the title and the close button
+        local title = Text(f, 13, "Character")
+        title:SetPoint("TOP", f, "TOP", 0, -10)
+        local okc, close = pcall(CreateFrame, "Button", nil, f, "UIPanelCloseButton")
+        if okc and close then
+            close:SetPoint("TOPRIGHT", f, "TOPRIGHT", -2, -2)
+            close:EnableMouse(false)
+            if ns.SkinCloseButton then pcall(ns.SkinCloseButton, close) end
+            f.close = close
+        end
+        -- a row of item slots
+        local n = 4
+        local bs = math.max(22, math.min(36, math.floor((w - pad * 2 - (n - 1) * 6) / n)))
+        local rowW = n * bs + (n - 1) * 6
+        f.slots = {}
+        for i = 1, n do
+            local slot = CreateFrame("Frame", nil, f)
+            slot:SetSize(bs, bs)
+            slot:SetPoint("TOPLEFT", f, "TOP", -rowW / 2 + (i - 1) * (bs + 6), -36)
+            local icon = slot:CreateTexture(nil, "ARTWORK")
+            icon:SetAllPoints()
+            icon:SetTexture(SAMPLE_ICONS4[i])
+            if look.iconButton == "stock" then
+                local ring = slot:CreateTexture(nil, "OVERLAY")
+                local q = look.iconRing or LOOKS.classic.iconRing
+                if q and q.normal then
+                    ring:SetTexture(q.normal)
+                    ring:SetSize(bs * q.scale, bs * q.scale)
+                    ring:SetPoint("CENTER", slot, "CENTER", 0, bs * (q.dy or 0))
+                end
+            else
+                if ns.AddPixelBorder then ns.AddPixelBorder(slot, nil, nil, "windows") end
+                Look.CropIcon(icon, bs, bs, { border = false })
+            end
+            f.slots[i] = slot
+        end
+        -- two lines of a list and a bar
+        local y = -36 - bs - 14
+        local line1 = Text(f, 11, "Honored with Stormwind", 1, 1, 1)
+        line1:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y)
+        local bar = CreateFrame("StatusBar", nil, f)
+        bar:SetPoint("TOPLEFT", f, "TOPLEFT", pad, y - 18)
+        bar:SetPoint("TOPRIGHT", f, "TOPRIGHT", -pad, y - 18)
+        bar:SetHeight(12)
+        bar:SetStatusBarTexture(look.barTexture or "Interface\\TargetingFrame\\UI-StatusBar")
+        bar:SetMinMaxValues(0, 1)
+        bar:SetValue(0.62)
+        bar:SetStatusBarColor(0.1, 0.7, 0.2, 1)
+        if ns.SkinStatusBar then pcall(ns.SkinStatusBar, bar, { look = "windows" }) end
+        f.bar = bar
+        -- a tick box with its words
+        local okk, check = pcall(CreateFrame, "CheckButton", nil, f, "UICheckButtonTemplate")
+        if okk and check then
+            check:SetSize(22, 22)
+            check:SetPoint("TOPLEFT", f, "TOPLEFT", pad - 2, y - 40)
+            check:SetChecked(true)
+            check:EnableMouse(false)
+            if ns.SkinBlizzCheck then pcall(ns.SkinBlizzCheck, check) end
+            local words = Text(f, 11, "Show helm", 1, 1, 1)
+            words:SetPoint("LEFT", check, "RIGHT", 4, 0)
+            f.check = check
+        end
+        -- the two buttons along the bottom
+        f.buttons = {}
+        local bw = math.floor((w - pad * 2 - 8) / 2)
+        for i, label in ipairs({ "Okay", "Cancel" }) do
+            local okb, btn = pcall(CreateFrame, "Button", nil, f, "UIPanelButtonTemplate")
+            if okb and btn then
+                btn:SetSize(bw, 22)
+                btn:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", pad + (i - 1) * (bw + 8), pad)
+                if btn.SetText then btn:SetText(label) end
+                btn:EnableMouse(false)
+                if ns.SkinButton then pcall(ns.SkinButton, btn) end
+                f.buttons[i] = btn
+            end
+        end
+    end)
+    f._zPaint = function() Paint() end
     return f
 end

@@ -191,13 +191,68 @@ end
 -- ============================================================
 local MAX_DEPTH = 6
 
+-- THE NEXT CONTROL STARTS UNDER THIS ONE (2026-12-05, Zac, twice in one day
+-- with a picture of the aura page: "still overlapping stuff in the aura
+-- engine"). Every control here was stacked on a step typed in by hand - 28
+-- for a button, 19 for a tick, 38 for a slider - numbers from the old,
+-- smaller controls. The settings window's controls are taller (a button is
+-- 32, a dropdown 30, a slider 44), so each one ran into the next: buttons
+-- into buttons, dropdowns into the label under them. Nothing is stacked by
+-- a typed-in number now: a control takes its REAL height plus a gap, and
+-- one wider than the pane wraps its words first (so its height is final).
+-- (`least` is only a floor. A stack with no x of its own - the map page's
+-- cards - lays its rows out itself and is handed the old number.)
+local function Put(stack, widget, least, gap)
+    if not stack.x then return stack:Add(widget, least) end
+    local room = (stack.w or 0) - 8
+    if room > 40 and widget._zFit and (widget:GetWidth() or 0) > room + 0.5 then widget:_zFit(room) end
+    local h = math.ceil((widget.GetHeight and widget:GetHeight()) or 0)
+    return stack:Add(widget, math.max(least or 0, h + (gap or 6)))
+end
+
+-- BUTTONS THAT FOLLOW EACH OTHER SHARE A LINE. A run of them ("Add a text",
+-- "Add a border", "Add a glow"... or "Move up", "Move down", "Remove") was
+-- a column of touching buttons of eight different widths. They are laid
+-- left to right at the width of their words, onto the next line when the
+-- pane has no more room - what AceConfig itself does with them.
+local function FlushButtons(stack, run, width)
+    local n = #run
+    if n == 0 then return end
+    if n == 1 or not stack.x then
+        for i = 1, n do Put(stack, run[i], 28) run[i] = nil end
+        return
+    end
+    local room = math.max(60, (stack.w or width) - 8)
+    local row = CreateFrame("Frame", nil, stack.p)
+    local x, y, lineH = 0, 0, 0
+    for i = 1, n do
+        local b = run[i]
+        run[i] = nil
+        b:SetParent(row)
+        if b._zFit and (b:GetWidth() or 0) > room + 0.5 then b:_zFit(room) end
+        local w, h = math.ceil(b:GetWidth() or 0), math.ceil(b:GetHeight() or 0)
+        if x > 0 and x + w > room then x, y, lineH = 0, y + lineH + 6, 0 end
+        b:ClearAllPoints()
+        b:SetPoint("TOPLEFT", row, "TOPLEFT", x, -y)
+        x = x + w + 6
+        if h > lineH then lineH = h end
+    end
+    row:SetSize(room, y + lineH)
+    stack:Add(row, y + lineH + 6)
+end
+
 local function RenderArgs(stack, args, path, width, depth, stats, Refresh, env)
     if type(args) ~= "table" or depth > MAX_DEPTH then return end
     env = env or {}
 
+    -- (the buttons met in a row at this level, waiting to be laid out together)
+    local outer, run = stats.run, {}
+    stats.run = run
+
     for _, key in ipairs(SortedKeys(args)) do
         local opt = args[key]
         if type(opt) == "table" then
+            if opt.type ~= "execute" then FlushButtons(stack, run, width) stats.run = run end
             -- The info array AceConfig would have passed. Rebuilt per
             -- control because handlers key off its last element - and for
             -- a group aura the inherited get/set walk the WHOLE array to
@@ -221,6 +276,8 @@ local function RenderArgs(stack, args, path, width, depth, stats, Refresh, env)
             end
         end
     end
+    FlushButtons(stack, run, width)
+    stats.run = outer
 end
 
 function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh, env)
@@ -254,13 +311,14 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
     end
 
     if kind == "execute" then
+        -- (as wide as its words; on the map page's cards the old fixed width)
         local b = UI.Button(stack.p, label ~= "" and label or "Run",
-            { width = math.min(160, width - 40), onClick = function()
+            { width = stack.x and 64 or math.min(160, width - 40), onClick = function()
                 if disabled then return end
                 if func then Write(func, info) end
                 Refresh()
             end })
-        stack:Add(b, 28)
+        if stats.run and stack.x then stats.run[#stats.run + 1] = b else Put(stack, b, 28) end
         stats.drawn = stats.drawn + 1
         return
     end
@@ -273,7 +331,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
                 if set then Write(set, info, v) end
                 Refresh()
             end)
-        stack:Add(cb, 19)
+        Put(stack, cb, 19, 4)
         stats.drawn = stats.drawn + 1
         return
     end
@@ -291,7 +349,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
                 if set then Write(set, info, v) end
             end,
         })
-        stack:Add(w, 38)
+        Put(stack, w, 38, 4)
         stats.drawn = stats.drawn + 1
         return
     end
@@ -324,7 +382,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
             end,
         })
         stack:Label(label)
-        stack:Add(w, 28)
+        Put(stack, w, 28)
         stats.drawn = stats.drawn + 1
         return
     end
@@ -349,7 +407,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
                         if set then Write(set, info, k, v) end
                         Refresh()
                     end)
-                stack:Add(cb, 17)
+                Put(stack, cb, 17, 2)
             end
         end
         if total > shown then
@@ -369,7 +427,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
             local box = UI.TextBox(stack.p, {
                 width = width - 24, height = h, text = tostring(cur or ""),
             })
-            stack:Add(box, h + 6)
+            Put(stack, box, h + 6)
             local save = UI.Button(stack.p, "Save", { width = 70,
                 onClick = function()
                     if disabled then return end
@@ -386,7 +444,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
                     if set then Write(set, info, text) end
                     Refresh()
                 end })
-            stack:Add(save, 30)
+            Put(stack, save, 30)
         else
             local box = UI.EditBox(stack.p, {
                 width = math.min(200, width - 40), text = tostring(cur or ""),
@@ -395,7 +453,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
                     if set then Write(set, info, text) end
                 end,
             })
-            stack:Add(box, 26)
+            Put(stack, box, 26)
         end
         stats.drawn = stats.drawn + 1
         return
@@ -462,7 +520,7 @@ function ns.RenderAceOption(stack, opt, info, key, width, depth, stats, Refresh,
         box:SetPoint("LEFT", UI.ColorPicker and 38 or 24, 0)
 
         stack:Label(label)
-        stack:Add(row, 26)
+        Put(stack, row, 26, 4)
         stats.drawn = stats.drawn + 1
         return
     end

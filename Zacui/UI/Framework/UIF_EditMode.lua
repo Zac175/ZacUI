@@ -200,6 +200,7 @@ local function Movables()
             state = function() return RegistryState(m) end,
             -- (2026-12-02) a sample of itself while the pass is open
             sample = m.sample,
+            sampleSpills = m.sampleSpills,
         }
     end
     if ns.SetTipMover then
@@ -646,11 +647,23 @@ FadeHiddenParts = function(m)
         end
     end
 end
+-- A HIDDEN PREVIEW KEEPS ITS SHAPE (2026-12-05, Zac: "it needs to reflect
+-- better when i have previews enabled or not ... the class huds when
+-- preview is hidden its not fully reflective of what its actually going to
+-- look like"). Hiding a preview used to put the piece's sample away, so its
+-- box shrank to the bare holder: a row of twelve icons became a 26-wide
+-- square. Now a hidden preview is the same piece, laid out the same, just
+-- not drawn: the sample stays up and is faded with the rest, so the box
+-- (a dark card with the piece's name) is exactly the room the piece takes,
+-- and its sizes still change it. The one exception is a piece whose sample
+-- draws outside its own frame (m.sampleSpills: the raid mods' test mode puts
+-- things on nameplates and unit frames too): that sample is put away, as
+-- before.
 local function ApplyPreview(m)
     if IsParked(m.key) then SampleOn(m, false) return end      -- (hidden altogether: already faded)
     if IsGrey(m) or filtered[m.key] then SampleOn(m, false) return end
     if PreviewHidden(m) then
-        SampleOn(m, false)
+        SampleOn(m, not m.sampleSpills)
         FadeContent(m)
     else
         SampleOn(m, true)
@@ -668,7 +681,9 @@ local function ApplyPreviews()
 end
 local function SetPreviews(on)
     DB().previews = on and true or false
-    NotifyPreviews(on)
+    -- (the parts that lay themselves out for the pass - the class HUDs with
+    -- every icon on - stay laid out: off only stops them being drawn)
+    NotifyPreviews(true)
     ApplyPreviews()
 end
 local function SetPreview(m, on)
@@ -676,6 +691,10 @@ local function SetPreview(m, on)
     ApplyPreview(m)
 end
 ns.EditPreviewsOn = function() return active and DB().previews ~= false end
+-- the Previews switch, from outside (the button on the top bar does the same)
+ns.SetEditPreviews = function(on)
+    if active then SetPreviews(on and true or false) else DB().previews = on and true or false end
+end
 
 local BuildTop   -- forward: the bar across the top (built on first entry)
 local LayoutTop  -- forward: what fits on it, measured (status, search box)
@@ -1148,39 +1167,28 @@ end
 -- ============================================================
 -- SETTINGS LINK and THE MOVER'S MENU
 -- ============================================================
--- (2026-12-02, Zac: "in the edit mode if i open settings it doesnt scroll
--- to where the settings actually are and when i click settings it closes
--- the edit mode shouldnt do that") Edit Mode stays open: the settings
--- window comes up beside it, on the page, scrolled to the part about this
--- piece (ns.OpenConfigAt: the piece's name looked up as the search box
--- does), and is lifted over the boxes while Edit Mode is open (the boxes
--- are on the FULLSCREEN layer, the window on DIALOG). Drop-down lists and
--- menus are on the layer above, so they still open over it. Escape closes
--- the window first; leaving Edit Mode puts it back on its own layer.
-local configLifted
-local function LiftConfig(on)
-    local w = _G.ZacUIConfigFrame
-    if on then
-        if not (w and w.SetFrameStrata) then return end
-        if not configLifted then
-            configLifted = { strata = w:GetFrameStrata(), level = w:GetFrameLevel() }
-            if not w._zEditLiftHook then
-                w._zEditLiftHook = true
-                w:HookScript("OnHide", function()
-                    if configLifted and not w._zFolded then LiftConfig(false) end
-                end)
-            end
-        end
-        w:SetFrameStrata("FULLSCREEN")
-        w:SetFrameLevel(2000)
-    elseif configLifted then
-        local was = configLifted
-        configLifted = nil
-        if w and w.SetFrameStrata then
-            w:SetFrameStrata(was.strata or "DIALOG")
-            if was.level then w:SetFrameLevel(was.level) end
-        end
-    end
+-- (2026-12-04, Zac: "idk what to do about the settings menu staying open
+-- in edit mode i dont really like it can we do something like with edit
+-- mode open click for settings in closes edit mode opens settings then if
+-- i close settings it opens edit mode again") The two are never up
+-- together. A box's Settings: Edit Mode steps aside (everything kept, as
+-- Save & Exit keeps it) and the settings window opens on the page that
+-- styles the box, scrolled to its part (ns.OpenConfigAt, 2026-12-02).
+-- Closing that window brings Edit Mode back with the same box picked, and
+-- the trip is one pass: Undo, Redo and Cancel still reach what was done
+-- before it (ES.Keep / ES.Resume). The same when the settings are opened
+-- any other way while Edit Mode is up (/zui, the minimap button).
+-- Not brought back: the window only folded to its badge, a fight (it
+-- closed the window, and Edit Mode cannot open in one), Edit Mode opened
+-- again by hand meanwhile.
+local backTo            -- { key, kept, screen }: waiting for the settings window to close
+local function StepAside(key)
+    if not active then return end
+    local back = { key = key, kept = ES.Keep and ES.Keep() or nil, screen = entryScreen }
+    -- (the window is about to open on the box's page: not the one it was on)
+    openPage, reopenConfig = nil, false
+    Exit("save")
+    backTo = back
 end
 -- The words a box's part of its page is found by: its own (opts.find),
 -- else its name without what only Edit Mode's list needs ("Raid mods: ",
@@ -1193,21 +1201,15 @@ local function SettingsWords(m)
     w = w:gsub("^Raid mods:%s*", ""):gsub("^Warrior HUD%s*%-?%s*", ""):gsub("%s*%b()%s*$", ""):gsub("%s&%s", " and ")
     return w
 end
+local ComeBack          -- forward: Edit Mode again (after Enter, below)
 local function OpenSettings(m)
     local page = ES.PageFor(m)
     if not page then return end
-    if not active then
-        if ns.OpenConfigAt then ns.OpenConfigAt(page, SettingsWords(m)) elseif ns.OpenConfig then ns.OpenConfig(page) end
-        return
-    end
-    -- (it was put away when Edit Mode opened: it is up now, not on the way out)
-    reopenConfig = false
-    if ns.OpenConfigAt then
-        ns.OpenConfigAt(page, SettingsWords(m))
-    elseif ns.OpenConfig then
-        ns.OpenConfig(page)
-    end
-    LiftConfig(true)
+    StepAside(m.key)
+    if ns.OpenConfigAt then ns.OpenConfigAt(page, SettingsWords(m)) elseif ns.OpenConfig then ns.OpenConfig(page) end
+    -- (the settings could not open - their folder missing or switched off:
+    -- nothing to wait for, Edit Mode again)
+    if backTo and not (ns.ConfigIsOpen and ns.ConfigIsOpen()) then ComeBack() end
 end
 
 -- Its own size (m.scale), set and noticed by the session (Undo, Cancel).
@@ -1608,7 +1610,7 @@ local function NewRow(i)
     row.hl:Hide()
     row.reset = IconButton(row, "reset", "Reset", "Back to its default spot.", nil)
     row.reset:SetPoint("RIGHT", 0, 0)
-    row.cog = IconButton(row, "settings", "Open its settings", "The page that styles it opens beside Edit Mode, at the part about this frame.", nil)
+    row.cog = IconButton(row, "settings", "Open its settings", "Edit Mode steps aside and the page that styles it opens at the part about this frame. Closing the settings brings Edit Mode back.", nil)
     row.cog:SetPoint("RIGHT", row.reset, "LEFT", -4, 0)
     row.dot = row:CreateTexture(nil, "ARTWORK")
     row.dot._zui_own = true
@@ -1975,7 +1977,8 @@ BuildTop = function()
         end)
     top.prev = Btn("Previews", 72, "Previews",
         "What is under the boxes: the real frames, and the samples drawn while Edit Mode is open (a HUD with "
-            .. "every icon on). Off leaves just the boxes. One frame's own can be switched from its actions.", function()
+            .. "every icon on). Off stops drawing them and leaves the boxes, each still the size and shape of "
+            .. "its frame. One frame's own can be switched from its actions.", function()
             SetPreviews(DB().previews == false)
             if Kit.selected then Select(Kit.selected) end
             RefreshBar()
@@ -2042,7 +2045,7 @@ local function ActsFor(m)
             "Let it be dragged, nudged and reset again." }
         if ES.PageFor(m) ~= nil then
             out[#out + 1] = { "Settings", true, function() OpenSettings(m) end,
-                "The page that styles it opens beside Edit Mode, at the part about this frame." }
+                "Edit Mode steps aside and the page that styles it opens at the part about this frame. Closing the settings brings Edit Mode back." }
         end
         out[#out + 1] = { "Hide", true, function() SetParked(m, true) FillBar() end,
             "Out of the way while you place the rest. The Frames button on the top bar brings it back." }
@@ -2058,7 +2061,7 @@ local function ActsFor(m)
         "Keep it where it is: it cannot be dragged, nudged or reset by accident until you unlock it. Remembered." }
     if ES.PageFor(m) ~= nil then
         out[#out + 1] = { "Settings", true, function() OpenSettings(m) end,
-            "The page that styles it opens beside Edit Mode, at the part about this frame." }
+            "Edit Mode steps aside and the page that styles it opens at the part about this frame. Closing the settings brings Edit Mode back." }
     end
     out[#out + 1] = { "Hide", true, function() SetParked(m, true) FillBar() end,
         "Out of the way while you place the rest. The Frames button on the top bar brings it back." }
@@ -2196,10 +2199,66 @@ local function BuildActs()
             self._zFill:Hide()
         else
             self._zFill:Show()
-            if (h:GetBottom() or 100) < 40 then
-                self:SetPoint("BOTTOM", h, "TOP", 0, 18)
+            -- WHERE IT COVERS THE LEAST (2026-12-05, Zac, a picture: a HUD's
+            -- thin swing bar picked, and its actions, X / Y and three size
+            -- rows lay over the cooldown grid under it). It always went under
+            -- the box. Now the four sides are weighed - under, over, right,
+            -- left - by how much of the other boxes each would cover, and the
+            -- clearest that fits the screen is taken; under it when all are
+            -- the same.
+            local rows = SizeList(m)
+            local hasPos = ns.MoverXY and MOVERS[m.key] and ns.MoverXY(m.key) and not DB().locked[m.key]
+            local stackH = 18 + (hasPos and 28 or 0) + (rows and (8 + #rows * 18) or 0)
+            local stackW = x + 6
+            local side, dx, dy = "under", 0, 0
+            local l, b, w, ht = h:GetLeft(), h:GetBottom(), h:GetWidth(), h:GetHeight()
+            if l and b and Kit.BoxRects then
+                local us = UIParent:GetEffectiveScale() or 1
+                local k = (h:GetEffectiveScale() or us) / (us > 0 and us or 1)
+                l, b, w, ht = l * k, b * k, w * k, ht * k
+                local sw, sh = UIParent:GetWidth() or 1024, UIParent:GetHeight() or 768
+                local others = Kit.BoxRects(h)
+                local mid = l + w / 2
+                local spots = {
+                    { "under", mid - stackW / 2, b - 16 - stackH },
+                    { "over",  mid - stackW / 2, b + ht + 18 },
+                    { "right", l + w + 12, b + ht - stackH },
+                    { "left",  l - 12 - stackW, b + ht - stackH },
+                }
+                local bestCost
+                for i, sp in ipairs(spots) do
+                    local rl, rb = sp[2], sp[3]
+                    -- (slid along the box's edge to stay on the screen)
+                    local sx, sy = 0, 0
+                    if i <= 2 then sx = math.max(0, math.min(sw - stackW, rl)) - rl
+                    else sy = math.max(0, math.min(sh - stackH, rb)) - rb end
+                    rl, rb = rl + sx, rb + sy
+                    -- (a thumb on the scale for the usual side: another is
+                    -- taken only when it is clearer by a good part of the strip)
+                    local cost = (i - 1) * 0.08 * stackW * stackH
+                    -- (off the screen: the part that would be lost counts double)
+                    local lost = math.max(0, -rl) + math.max(0, rl + stackW - sw)
+                    local lostV = math.max(0, -rb) + math.max(0, rb + stackH - sh)
+                    cost = cost + (lost * stackH + lostV * stackW) * 2
+                    for _, o in ipairs(others) do
+                        local ow = math.min(rl + stackW, o.l + o.w) - math.max(rl, o.l)
+                        local oh = math.min(rb + stackH, o.b + o.h) - math.max(rb, o.b)
+                        if ow > 0 and oh > 0 then cost = cost + ow * oh end
+                    end
+                    if not bestCost or cost < bestCost then bestCost, side, dx, dy = cost, sp[1], sx / k, sy / k end
+                end
+            elseif (h:GetBottom() or 100) < 40 then
+                side = "over"
+            end
+            self.side, self.slideX, self.slideY = side, dx, dy
+            if side == "over" then
+                self:SetPoint("BOTTOM", h, "TOP", dx, 18)
+            elseif side == "right" then
+                self:SetPoint("TOPLEFT", h, "TOPRIGHT", 12, dy)
+            elseif side == "left" then
+                self:SetPoint("TOPRIGHT", h, "TOPLEFT", -12, dy)
             else
-                self:SetPoint("TOP", h, "BOTTOM", 0, -16)
+                self:SetPoint("TOP", h, "BOTTOM", dx, -16)
             end
         end
         self:Show()
@@ -2920,10 +2979,7 @@ local function Key(key)
     -- Escape: the Frames panel first when it is open, else leave,
     -- keeping the changes (a stray key never throws work away)
     if key == "ESCAPE" and active then
-        local w = _G.ZacUIConfigFrame
-        if configLifted and w and w:IsShown() then
-            UI.CloseWindow(w)
-        elseif bar and bar:IsShown() then
+        if bar and bar:IsShown() then
             bar:Hide()
         else
             Exit("save")
@@ -3014,6 +3070,11 @@ local function Enter(opts)
         if focus then ns.EditModeFocus(focus) end
         return
     end
+    -- back from a box's settings (ComeBack, or Edit Mode asked for by hand
+    -- with that window still up): the same pass carries on
+    local back = backTo
+    backTo = nil
+    if back and not focus then focus = back.key end
     active = true
     openPage = nil
     filterText = ""
@@ -3021,8 +3082,11 @@ local function Enter(opts)
     wipe(filtered)
 
     -- the config window gets out of the way and comes back on the way out
-    reopenConfig = ns.ConfigIsOpen and ns.ConfigIsOpen() or false
-    if reopenConfig and ZacUIConfigFrame then UI.CloseWindow(ZacUIConfigFrame) end
+    -- (not when this is the way back from a box's settings: that window
+    -- was the trip, it does not open again after Edit Mode)
+    local open = ns.ConfigIsOpen and ns.ConfigIsOpen() or false
+    reopenConfig = open and not back
+    if open and ZacUIConfigFrame then UI.CloseWindow(ZacUIConfigFrame) end
 
     current = Movables()
     wipe(byKey)
@@ -3036,6 +3100,10 @@ local function Enter(opts)
     ES.Begin()
     -- (the pieces' one size as it is now: Cancel puts it back)
     entryScreen = ns.Screen and ns.Screen.Scale and ns.Screen.Scale() or nil
+    if back then
+        if back.kept and ES.Resume then ES.Resume(back.kept) end
+        if back.screen then entryScreen = back.screen end
+    end
     if bar and bar.size and entryScreen and bar.size.slider then
         bar.size.slider:SetValue(math.floor(entryScreen * 100 + 0.5))
     end
@@ -3059,7 +3127,9 @@ local function Enter(opts)
     if top.hint then top.hint:Show() end
     RefreshBar()
     NotifyWatchers(true)
-    NotifyPreviews(DB().previews ~= false)
+    -- (laid out for the pass whatever the Previews switch says: with it
+    -- off they are faded, not put away - A HIDDEN PREVIEW KEEPS ITS SHAPE)
+    NotifyPreviews(true)
     ApplyPreviews()
     if focus then ns.EditModeFocus(focus) end
 end
@@ -3121,8 +3191,6 @@ Exit = function(mode)
     ClearGroup()
     if groupBar then groupBar:Hide() end
     if Kit.Raise then Kit.Raise(nil) end
-    -- (a settings window opened from a box stays open, on its own layer)
-    LiftConfig(false)
     active = false
     ES.OnChange = nil
     Kit.edit = nil
@@ -3168,6 +3236,34 @@ end
 
 local function Toggle()
     if active then Exit("save") else Enter() end
+end
+
+-- THE WAY BACK from a box's settings (StepAside, above)
+ComeBack = function()
+    if not backTo or active then return end
+    if InCombatLockdown and InCombatLockdown() then backTo = nil return end
+    Enter()
+end
+-- the settings window closed for real (Config_Window's OnWindowHide)
+function ns.EditModeConfigClosed()
+    if not backTo then return end
+    -- (hidden with the whole interface, Alt+Z: not closed)
+    if ns.ConfigIsOpen and ns.ConfigIsOpen() then return end
+    if active or (InCombatLockdown and InCombatLockdown()) then backTo = nil return end
+    -- the next frame: the window is done closing first
+    local function Go()
+        if ns.ConfigIsOpen and ns.ConfigIsOpen() then return end
+        ComeBack()
+    end
+    if C_Timer and C_Timer.After then C_Timer.After(0, Go) else Go() end
+end
+-- the settings window is about to open while Edit Mode is up (/zui, the
+-- minimap button): Edit Mode steps aside for it the same way
+function ns.EditModeAside()
+    if not active then return end
+    local h = Kit.selected
+    local m = h and MovableOf(h)
+    StepAside(m and m.key or nil)
 end
 
 -- combat: secure frames cannot move in a fight, the meter unlock and the

@@ -843,7 +843,13 @@ local function PaintTimer(b, cfg)
     local kit = Kit()
     if d:IsShown() then
         t = b.timeLeft
-        if type(t) == "number" and t > 0 then
+        -- (2026-12-05, Zac, WoW Forever, 29 times: "attempt to compare local
+        -- 't' (a secret number value)". The game hides a buff's time left
+        -- there at times; a hidden number is still a "number" and cannot be
+        -- compared. It is then left to the game's own words for the time,
+        -- below, like any buff whose time is not known - and the swipe,
+        -- which checks for itself, is not drawn.)
+        if type(t) == "number" and not Secret(t) and t > 0 then
             -- the kit: Blizzard's own words for the time (its duration
             -- text, which it keeps writing under ours); a sample's own
             if kit and not b._zSample then

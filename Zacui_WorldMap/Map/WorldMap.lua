@@ -579,8 +579,18 @@ viewFrame:SetScript("OnUpdate", Ours("view update", function(self)
 	live = live or {}                             -- (kept: the view updates every frame of a pan)
 	live[1], live[2], live[3], live[4], live[5] = u, v, zoom, sc:GetWidth(), sc:GetHeight()
 	local pu, pv = PerPx(zoom)
+	-- (2026-12-05, WoW Forever: asked for a view before the map had a size or a zoom, the
+	-- half-sizes came out not-a-number and went into every step of the close-up. A view that is
+	-- not real numbers is no view: nothing is laid, and the next real one lays everything.)
+	local hu, hv = sc:GetWidth() / 2 * pu, sc:GetHeight() / 2 * pv
+	local RealNumber = S.RealNumber
+	if RealNumber and not (RealNumber(u) and RealNumber(v) and RealNumber(hu) and RealNumber(hv)
+		and RealNumber(zoom) and hu > 0 and hv > 0) then
+		live = nil
+		return
+	end
 	local g, t0 = Before(), Clock()
-	S.SetView(u, v, sc:GetWidth() / 2 * pu, sc:GetHeight() / 2 * pv, zoom * DetailK(), zoom)
+	S.SetView(u, v, hu, hv, zoom * DetailK(), zoom)
 	After("close-up", g)
 	Clocked("ZacUI Map's view update", t0)
 	if mod.OnViewMoved then mod.OnViewMoved() end   -- (API.lua: other addons told, a few times a second at most)

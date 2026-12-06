@@ -19,12 +19,50 @@ local Look = ns.Look
 -- Recursively nil every texture REGION under a frame (bounded depth).
 -- Callers use it BEFORE creating their own textures, on decor trees where
 -- Blizzard hides art inside child frames a single-level strip can't reach.
+-- (a frame whose art the game itself reads back - a modern scroll bar, its
+-- thumb: see QuietDeep below. Wherever a window is stripped deep, one of
+-- those inside it is made unseen instead of emptied, the same as when it is
+-- skinned on its own. 2026-12-05, the professions window on WoW Forever.)
+local QuietDeep
+local function ReadsItsArt(f)
+    local function Piece(x) return type(x) == "table" end
+    return (Piece(f.Track) and (Piece(f.Back) or Piece(f.Forward)))
+        or (Piece(f.Begin) and Piece(f.Middle) and Piece(f.End)) or false
+end
 local function StripDeep(root, depth)
     if not root or depth > 3 then return end
+    if ReadsItsArt(root) then QuietDeep(root, 0) return end
     StripTextures(root)
     if root.GetChildren then
         for _, child in ipairs({ root:GetChildren() }) do
             StripDeep(child, depth + 1)
+        end
+    end
+end
+
+-- THE SAME, WITHOUT EMPTYING ANYTHING (2026-12-05, Zac, WoW Forever, opening
+-- the professions window: "bad argument #1 to '?' (Usage: local info =
+-- C_Texture.GetAtlasInfo(atlas))" in the game's MinimalScrollBar.lua:55).
+-- The game's own scroll bar thumb asks its end pieces which atlas they wear
+-- whenever its size changes, and hands the answer on. StripDeep had emptied
+-- those pieces (SetTexture(nil) takes the atlas with it), so the answer was
+-- nothing and the game raised an error in its own file. A modern scroll bar's
+-- art is therefore made unseen instead: every texture under it gets alpha 0
+-- and keeps the atlas the game put on it, so whatever the game reads back is
+-- still there. (An alpha stays through the game's own SetAtlas on hover and
+-- press.)
+QuietDeep = function(root, depth)
+    if not root or depth > 3 then return end
+    if root.GetRegions then
+        for _, region in ipairs({ root:GetRegions() }) do
+            if region.IsObjectType and region:IsObjectType("Texture") and not region._zui_own and region.SetAlpha then
+                region:SetAlpha(0)
+            end
+        end
+    end
+    if root.GetChildren then
+        for _, child in ipairs({ root:GetChildren() }) do
+            QuietDeep(child, depth + 1)
         end
     end
 end
@@ -76,9 +114,10 @@ local function SkinModernScrollBar(bar, look)
     -- Classic: Blizzard's own track, thumb and arrows stay
     if Look.Pick(look).scrollbar == "stock" then return end
 
-    -- Kill ALL Blizzard art under the bar first (border strips, caps and
-    -- arrow atlases hide in child frames key-guessing never reached).
-    StripDeep(bar, 0)
+    -- ALL Blizzard art under the bar goes unseen first (border strips, caps
+    -- and arrow atlases hide in child frames key-guessing never reached).
+    -- Unseen, not emptied: the game reads its thumb's atlases back (QuietDeep).
+    QuietDeep(bar, 0)
 
     -- Thumb: keyed if present, else the first Button under the track.
     local track = bar.Track

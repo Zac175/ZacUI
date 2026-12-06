@@ -157,6 +157,17 @@ local function Build(key)
     box:SetPoint("TOPLEFT", h, "TOPLEFT", 0, 0)
     box:SetSize(46, 46)
     st.holder, st.box = h, box
+    -- THE BUTTONS' OWN BOX (2026-12-04, Zac: "other bars still have the same
+    -- issue like potion and consumables bar weapon bar"). The bar's frame is
+    -- CB.PAD wider than its buttons on every side - room for its background
+    -- when that is shown. With no background that room is unseen, and Edit
+    -- Mode's box sat on it: two bars snapped box to box were 10 apart. This
+    -- frame is the buttons alone; Edit Mode's box sits on it while the
+    -- background is off (the mover's box, below). Nothing moves by it.
+    local hug = CreateFrame("Frame", nil, box)
+    hug:SetPoint("TOPLEFT", box, "TOPLEFT", CB.PAD, -CB.PAD)
+    hug:SetPoint("BOTTOMRIGHT", box, "BOTTOMRIGHT", -CB.PAD, CB.PAD)
+    st.hug = hug
     -- unlocked: drag the bar itself; right click locks / unlocks it
     h:SetScript("OnDragStart", function(self)
         if InCombatLockdown() or CB.Bar(key).locked ~= false then return end
@@ -186,6 +197,12 @@ local function Build(key)
               about = "Buttons for the consumables in your bags",
               on = function() return CB.Bar(key).enabled and true or false end,
               sample = function(on) if Live.Sample then Live.Sample(key, on) end end,
+              -- (its box in Edit Mode: the buttons themselves, unless the
+              -- bar's background is drawn round them)
+              box = function()
+                  if CB.Bar(key).showBackground then return nil end
+                  return { st.hug }
+              end,
               -- (its own size in Edit Mode: the bar's Scale setting, the
               -- same number the Consumable bars page shows)
               scale = { min = 0.5, max = 2,

@@ -42,10 +42,14 @@ Stack.__index = Stack
 local function NewStack(parent, x, w)
     return setmetatable({ p = parent, y = -4, x = x or 6, w = w or 280 }, Stack)
 end
+-- (never a smaller step than the thing is tall: the settings window's
+-- controls are taller than the numbers once typed in for them, and the next
+-- thing landed on top - 2026-12-05)
 function Stack:Add(widget, h)
     widget:ClearAllPoints()
     widget:SetPoint("TOPLEFT", self.p, "TOPLEFT", self.x, self.y)
-    self.y = self.y - (h or 20)
+    local real = math.ceil((widget.GetHeight and widget:GetHeight()) or 0)
+    self.y = self.y - math.max(h or 20, real)
     return widget
 end
 function Stack:Label(text, width, r, g, b)
@@ -196,37 +200,59 @@ local TABS = {
 local BY_KEY = {}
 for _, t in ipairs(TABS) do BY_KEY[t.key] = t end
 
+-- BUTTONS NEVER RUN INTO EACH OTHER (2026-12-05, Zac, with a picture of
+-- this pane: "look at all this button overlap"). A button is never narrower
+-- than its label (UI.Button widens itself), but these two rows placed each
+-- button by the width they had ASKED for: with a wider font, or the window
+-- small, "Conditions" ran over "Actions" and "New icon here" over "New bar
+-- here". Now both go by the width each button really has, and wrap onto
+-- another line when the pane has no room.
 local function TabBar(stack, width, isGroup)
     local usable = width - 16
     local list = {}
     for _, t in ipairs(TABS) do
         if not t.groupOnly or isGroup then list[#list + 1] = t end
     end
-    local perRow = math.max(1, math.min(#list, math.floor(usable / 64)))
-    local w = math.floor(usable / perRow)
-    local col, rows = 0, 1
-    for _, t in ipairs(list) do
-        local b = UI.Button(stack.p, t.label, { width = w - 2, height = 20,
+    -- every tab the same width: that of the longest label
+    local made, cell = {}, 0
+    for i, t in ipairs(list) do
+        local b = UI.Button(stack.p, t.label, { width = 40, height = 20,
             onClick = function() tab = t.key propScroll = 0 Refresh() end })
-        b:SetPoint("TOPLEFT", stack.p, "TOPLEFT", stack.x + col * w, stack.y - (rows - 1) * 22)
+        made[i] = b
+        cell = math.max(cell, math.ceil(b:GetWidth() or 40))
+    end
+    local perRow = math.max(1, math.min(#list, math.floor((usable + 2) / (cell + 2))))
+    local w = math.max(cell + 2, math.floor(usable / perRow))
+    local lineH = 22
+    for _, b in ipairs(made) do lineH = math.max(lineH, math.ceil(b:GetHeight() or 20) + 2) end
+    local col, rows = 0, 1
+    for i, t in ipairs(list) do
+        local b = made[i]
+        b:SetWidth(w - 2)
+        b:SetPoint("TOPLEFT", stack.p, "TOPLEFT", stack.x + col * w, stack.y - (rows - 1) * lineH)
         if t.key == tab and b._zText then b._zText:SetTextColor(1, 0.82, 0.2) end
         col = col + 1
         if col >= perRow then col, rows = 0, rows + 1 end
     end
     if col == 0 then rows = rows - 1 end
-    stack.y = stack.y - rows * 22 - 6
+    stack.y = stack.y - rows * lineH - 6
 end
 
 local function ButtonRow(stack, width, defs)
+    local room = width - 16
     local row = CreateFrame("Frame", nil, stack.p)
-    row:SetSize(width - 16, 24)
-    local x = 0
+    local x, y, lineH = 0, 0, 24
     for _, def in ipairs(defs) do
         local b = UI.Button(row, def[1], { width = def[2], onClick = def[3], tooltip = def[4] })
-        b:SetPoint("LEFT", row, "LEFT", x, 0)
-        x = x + def[2] + 4
+        local w = math.ceil(b:GetWidth() or def[2])
+        lineH = math.max(lineH, math.ceil(b:GetHeight() or 24))
+        -- (no room left on this line: the next one)
+        if x > 0 and x + w > room then x, y = 0, y + lineH + 4 end
+        b:SetPoint("TOPLEFT", row, "TOPLEFT", x, -y)
+        x = x + w + 4
     end
-    stack:Add(row, 28)
+    row:SetSize(room, y + lineH)
+    stack:Add(row, y + lineH + 4)
     return row
 end
 
@@ -338,7 +364,7 @@ local function Properties(stack, width)
             iconCache = {}
             Select(text)
         end })
-    stack:Add(nameBox, 26)
+    stack:Add(nameBox, math.ceil(nameBox:GetHeight() or 22) + 6)
     if E.IsGroup(d) then
         ButtonRow(stack, width, {
             { "New icon here", 100, function() local n = E.New("icon", id) expanded[id] = true iconCache = {} Select(n) end },
@@ -520,6 +546,13 @@ RegisterPage("Auras", function(L)
             Select(id)
         end })
     more:SetText("More")
+    -- (its word whole, whatever the font: room for it and the arrow)
+    if more._zText and more._zText.GetStringWidth then
+        local fs = more._zText
+        local tw = (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth()) or fs:GetStringWidth() or 0
+        local need = math.ceil(tw) + 44
+        if need > (more:GetWidth() or 0) then more:SetWidth(need) end
+    end
     strip[#strip + 1] = more
     local imp = Btn("Import", 58, function() tab = "import" selected = nil if E.SetPreview then E.SetPreview(nil) end Refresh() end)
     if tab == "import" and imp._zText then imp._zText:SetTextColor(1, 0.82, 0.2) end

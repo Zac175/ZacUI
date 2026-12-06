@@ -238,7 +238,7 @@ local MOTIONS = {
     { id = "quick", name = "Quick", tag = "Twice as fast", enabled = true, speed = 2,
       desc = "The same motion in half the time, for when you want it snappy." },
     { id = "instant", name = "Instant", tag = "No motion", enabled = false,
-      desc = "Nothing animates: everything is there the moment it is asked for, as the game's own windows are." },
+      desc = "Nothing animates: everything is there at once." },
 }
 Setup.MOTIONS = MOTIONS
 local function MotionNow()
@@ -269,6 +269,7 @@ local function NewSession()
     if LookReady() then
         Sx.live = LiveLook()
         Sx.look = (ns.Look.Pending and ns.Look.Pending()) or Sx.live
+        Sx.windowsLive = Setup.WindowStyleOf and Setup.WindowStyleOf(false) or nil
     end
 end
 
@@ -304,10 +305,93 @@ function Setup.PickLook(id)
         return false
     end
     Sx.look = id
+    -- (a look dresses the windows with it; the window step can change that again)
+    Sx.windows = nil
     if Refresh then Refresh() end
     return true
 end
 function Setup.PickedLook() return Sx and Sx.look end
+
+-- THE WINDOW STYLE, ITS OWN CHOICE (2026-12-05, Zac: "what happened to the
+-- window style picker in the setup? did you delete it or never build it?
+-- again look at ellesmereui ... there is a window style picker as well").
+-- It was never built: the look step dressed the frames, the bars and the
+-- game's windows together. The windows are now their own step: ZacUI's flat
+-- dark windows, or the game's own, whatever the frames and bars wear. It is
+-- the Style page's per-part look for "Game windows" and "Blizzard windows"
+-- (Look.StagePart), staged here and written at the reload with the rest.
+local WINDOW_PARTS = { "windows", "blizzard" }
+-- what the game's windows wear: staged (pending = true) or this session
+function Setup.WindowStyleOf(pending)
+    local L = ns.Look
+    if not (LookReady() and L.LiveFor and L.EffectiveFor) then return nil end
+    local id = pending and L.EffectiveFor("windows") or L.LiveFor("windows")
+    -- (a client where a game look still gives ZacUI's windows: say so)
+    local global = pending and ((L.Pending and L.Pending()) or (L.Active and L.Active())) or (L.Active and L.Active())
+    local own = pending and (L.PendingFor and L.PendingFor("windows")) or (L.ActiveParts and L.ActiveParts().windows)
+    if not own and L.OwnWindows and L.OwnWindows(global) then return "zacui" end
+    return id
+end
+-- the styles to choose between: ZacUI's windows and the game's own. (On WoW
+-- Forever a game look by itself still gives ZacUI's windows - Look.OwnWindows
+-- - so "the game's windows" is offered there too, as the windows' own
+-- setting: the step is on every client, not only where a look brings them.)
+local function GameWindowLook()
+    local L = ns.Look
+    local now = Setup.WindowStyleOf(true)
+    local first
+    for _, c in ipairs(LookChoices()) do
+        if c.id ~= "zacui" then
+            if c.id == now then return c end
+            first = first or c
+        end
+    end
+    -- (the game look the frames wear, when there are several)
+    local global = (L.Pending and L.Pending()) or (L.Active and L.Active())
+    for _, c in ipairs(LookChoices()) do if c.id ~= "zacui" and c.id == global then return c end end
+    return first
+end
+function Setup.WindowChoices()
+    local out = {}
+    local L = ns.Look
+    if not (LookReady() and L.StagePart and L.SetPart) then return out end
+    for _, c in ipairs(LookChoices()) do
+        if c.id == "zacui" then
+            out[#out + 1] = { id = c.id, name = "ZacUI windows", tag = "Flat and dark",
+                short = "Flat dark windows, buttons, tabs and scroll bars.",
+                desc = "The character window, bags, spellbook, quest log and the rest in ZacUI's flat dark style, with its buttons, tabs and scroll bars." }
+        end
+    end
+    local g = GameWindowLook()
+    if g then
+        out[#out + 1] = { id = g.id, name = "The game's windows", tag = "Blizzard's own",
+            short = "Blizzard's own windows and buttons, untouched.",
+            desc = "The game's own art, untouched: its windows, its buttons and its close button as Blizzard drew them." }
+    end
+    return out
+end
+function Setup.PickWindows(id)
+    local L = ns.Look
+    if not (Sx and LookReady() and L.StagePart and L.SetPart) then return false end
+    local global = (L.Pending and L.Pending()) or (L.Active and L.Active())
+    local okAll = true
+    for _, part in ipairs(WINDOW_PARTS) do
+        local done
+        if id ~= "zacui" and id == global and L.OwnWindows and L.OwnWindows(global) then
+            -- (this client gives ZacUI's windows to a part that only follows
+            -- a game look: the game's windows have to be said outright)
+            done = L.SetPart(part, id)
+        else
+            done = L.StagePart(part, id)
+        end
+        if not done then okAll = false end
+    end
+    if not okAll then return false end
+    Sx.windows = id
+    if Refresh then Refresh() end
+    return true
+end
+function Setup.PickedWindows() return Sx and (Sx.windows or Setup.WindowStyleOf(true)) end
 
 function Setup.PickMotion(id)
     if not (Sx and MotionSpec(id)) then return false end
@@ -330,6 +414,10 @@ function Setup.Changes()
     local out = { on = {}, off = {} }
     if not Sx then return out end
     if LookReady() and Sx.look and Sx.look ~= Sx.live then out.look = Sx.look end
+    if LookReady() and Sx.windowsLive then
+        local w = Setup.WindowStyleOf(true)
+        if w and w ~= Sx.windowsLive then out.windows = w end
+    end
     if Sx.motion and Sx.motion ~= Sx.motionLive and MotionSpec(Sx.motion) then out.motion = Sx.motion end
     if Sx.layout and Sx.layout ~= "keep" then out.layout = Sx.layout end
     for _, row in ipairs(Sx.parts) do
@@ -343,13 +431,14 @@ function Setup.Changes()
 end
 
 local function AnyChange(ch)
-    return ch.look ~= nil or ch.motion ~= nil or ch.layout ~= nil or #ch.on > 0 or #ch.off > 0
+    return ch.look ~= nil or ch.windows ~= nil or ch.motion ~= nil or ch.layout ~= nil or #ch.on > 0 or #ch.off > 0
 end
 
 function Setup.ReloadNeeded()
     local ch = Setup.Changes()
     local out = {}
     if ch.look then out[#out + 1] = "The look" end
+    if ch.windows then out[#out + 1] = "The window style" end
     if ch.motion then out[#out + 1] = "Motion" end
     if ch.layout then out[#out + 1] = "The layout" end
     for _, l in ipairs(ch.on) do out[#out + 1] = l .. " (on)" end
@@ -380,7 +469,7 @@ function Setup.Apply()
     if ns.RequestReload then ns.RequestReload()
     elseif type(ReloadUI) == "function" then ReloadUI()
     elseif C_UI and C_UI.Reload then C_UI.Reload() end
-    if ch.look and LookReady() then pcall(ns.Look.Commit) end
+    if (ch.look or ch.windows) and LookReady() then pcall(ns.Look.Commit) end
     -- how it moves
     if ch.motion then
         local m = MotionSpec(ch.motion)
@@ -390,7 +479,11 @@ function Setup.Apply()
         if next(ZacUIDB.motion) == nil then ZacUIDB.motion = nil end
     end
     -- where the frames sit (each through its own saved spot)
-    if ch.layout and ns.LayoutPresets then pcall(ns.LayoutPresets.Apply, ch.layout) end
+    if ch.layout and ns.LayoutPresets then
+        Setup.HudForLayout()
+        pcall(ns.LayoutPresets.Apply, ch.layout)
+        ns.LayoutPresets.hudOff, ns.LayoutPresets.hudReserve = nil, nil
+    end
     for _, row in ipairs(Sx.parts) do
         local p, want = row.spec, Sx.want[row.spec.id]
         if want ~= row.initial then
@@ -514,114 +607,168 @@ end
 -- ============================================================
 -- 1. THE LOOK
 -- ============================================================
-local function LookTile(parent, choice, w)
-    local id = choice.id
-    local tile = CreateFrame("Button", nil, parent)
-    tile:SetSize(w, TILE_H)
-    tile._zLookId = id
-    local bg = Tex(tile, "BACKGROUND", -7)
-    bg:SetAllPoints()
-    local wash = Tex(tile, "BACKGROUND", -6)
-    wash:SetAllPoints()
-    local bar = Tex(tile, "OVERLAY", 7)
-    bar:SetWidth(3)
-    bar:SetPoint("TOPLEFT")
-    bar:SetPoint("BOTTOMLEFT")
-    local edge = Edge(tile)
-
-    -- the stage and the look's live miniature (the real primitives)
-    local stage = CreateFrame("Frame", nil, tile)
-    stage:SetPoint("TOPLEFT", tile, "TOPLEFT", 10, -10)
-    stage:SetPoint("TOPRIGHT", tile, "TOPRIGHT", -10, -10)
-    stage:SetHeight(STAGE_H)
+-- THE LOOK STEP, DRAWN AGAIN (2026-12-05, Zac: "the window skinning picker
+-- etc." needs to be done better; "be creative and do zui"). It was three
+-- small tiles, each with a thumbnail of a player frame and four buttons - and
+-- not a hint of what a look does to the game's WINDOWS, the biggest thing it
+-- changes. Now it is the layout step's shape: the looks as a list on the
+-- left, and on the right one big sample of the look pointed at (or picked):
+-- its frames and bars beside a game window dressed by ZacUI's own skinners
+-- in that look (Look.WindowPreview). Point to compare, click to pick.
+local PickTile
+local LOOK_LIST_W, LOOK_ROW_H, LOOK_ROW_GAP = 300, 72, 8
+local function PageLook(host)
+    PageTitle(host, "Pick your look",
+        "How the game's frames, bars and windows are drawn. Point at a look to see it. Every ZacUI feature works in every look.")
+    local choices = LookChoices()
+    local listW = LOOK_LIST_W
+    local px = PAD + listW + 24
+    local pw = W - PAD - px
+    local ph = (H - FOOT_H - BODY_FOOT) + BODY_Y - 44
+    local stage = CreateFrame("Frame", nil, host)
+    stage:SetSize(pw, ph)
+    stage:SetPoint("TOPLEFT", host, "TOPLEFT", px, BODY_Y)
     local sbg = Tex(stage, "BACKGROUND", -8)
     sbg:SetAllPoints()
     sbg:SetVertexColor(0, 0, 0, 0.45)
     TintEdge(Edge(stage), 1, 1, 1, 0.08)
-    local sw = math.min(200, w - 36)
-    local ok, mini = pcall(ns.Look.Preview, stage, id, sw, math.floor(sw * 104 / 168 + 0.5))
-    if ok and mini then
-        mini:SetPoint("CENTER", stage, "CENTER", 0, 0)
-        if mini.EnableMouse then mini:EnableMouse(false) end
-        tile.preview = mini
-    end
-
-    -- the radio, the name, the tag and the words
-    local ring = Disc(tile, 16, "ARTWORK", 1)
-    ring:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", 2, -16)
-    local hole = Disc(tile, 12, "ARTWORK", 2)
-    hole:SetPoint("CENTER", ring, "CENTER")
-    local dot = Disc(tile, 6, "ARTWORK", 3)
-    dot:SetPoint("CENTER", ring, "CENTER")
-    local name = Text(tile, 16, choice.name or id, 1)
-    name:SetPoint("LEFT", ring, "RIGHT", 10, 0)
-    local tag = Text(tile, 11, (choice.tag or ""):upper(), function(self) AccentText(self, 0.8) end)
-    tag:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -5)
-    local desc = Text(tile, 13, choice.desc or "", S.DIM_A, { width = w - 30 })
-    desc:SetPoint("TOPLEFT", ring, "BOTTOMLEFT", -4, -32)
-    if desc.SetMaxLines then desc:SetMaxLines(3) end
-    local inUse = Text(tile, 11, "IN USE", function(self)
-        local c = GetColor("text", "green")
-        self:SetTextColor(c.r, c.g, c.b, 1)
-    end)
-    inUse:SetPoint("RIGHT", tile, "RIGHT", -12, 0)
-    inUse:SetPoint("TOP", name, "TOP", 0, 0)
-    tile.name, tile.tag, tile.desc, tile.inUse, tile.dot = name, tag, desc, inUse, dot
-
-    tile._zPaint = function(self)
-        local a = GetColor("ui", "accent")
-        local sel = Sx and Sx.look == id
-        local hot = self._zHot
-        bg:SetVertexColor(0, 0, 0, hot and TILE_HOVER_A or TILE_BG_A)
-        wash:SetShown(sel and true or false)
-        if sel then Grad(wash, a, S.NAV_GLOW) end
-        bar:SetShown(sel and true or false)
-        bar:SetVertexColor(a.r, a.g, a.b, 1)
-        if sel then TintEdge(edge, a.r, a.g, a.b, LIT_EDGE_A)
-        elseif hot then TintEdge(edge, 1, 1, 1, HOVER_EDGE_A)
-        else TintEdge(edge, 1, 1, 1, S.BORDER_A) end
-        if sel then
-            ring:SetVertexColor(a.r, a.g, a.b, 1)
-            hole:SetVertexColor(a.r, a.g, a.b, 1)
-        else
-            ring:SetVertexColor(1, 1, 1, hot and 0.45 or 0.24)
-            local b = S.BG
-            hole:SetVertexColor(b.r, b.g, b.b, 1)
+    local cap = Text(host, 12, "", S.DIM_A, { width = pw })
+    cap:SetJustifyH("LEFT")
+    cap:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", 0, -10)
+    if cap.SetMaxLines then cap:SetMaxLines(2) end
+    host.lookStage, host.lookCaption, host.lookViews = stage, cap, {}
+    -- the two samples of one look, built the first time it is shown
+    local colW = math.floor((pw - 3 * 20) / 2)
+    local function View(id)
+        local v = host.lookViews[id]
+        if v then return v end
+        v = CreateFrame("Frame", nil, stage)
+        v:SetAllPoints(stage)
+        local l1 = Text(v, 11, "Frames and bars", SECTION_A)
+        l1:SetPoint("TOPLEFT", v, "TOPLEFT", 20, -14)
+        local l2 = Text(v, 11, "A game window", SECTION_A)
+        l2:SetPoint("TOPLEFT", v, "TOPLEFT", 20 + colW + 20, -14)
+        local sw = colW
+        local sh = math.min(ph - 60, math.floor(sw * 104 / 168 + 0.5))
+        local ok1, mini = pcall(ns.Look.Preview, v, id, sw, sh)
+        if ok1 and mini then
+            mini:SetPoint("TOPLEFT", v, "TOPLEFT", 20, -40 - math.max(0, math.floor((ph - 60 - sh) / 2)))
+            if mini.EnableMouse then mini:EnableMouse(false) end
+            v.frames = mini
         end
-        dot:SetShown(sel and true or false)
-        dot:SetVertexColor(1, 1, 1, 1)
-        inUse:SetShown(Sx ~= nil and Sx.live == id)
-        name:_zPaint() tag:_zPaint() desc:_zPaint() inUse:_zPaint()
-        if self.preview and self.preview._zPaint then pcall(self.preview._zPaint, self.preview) end
+        local wh = math.min(ph - 60, 250)
+        local ok2, win = false, nil
+        if ns.Look.WindowPreview then ok2, win = pcall(ns.Look.WindowPreview, v, id, colW, wh) end
+        if ok2 and win then
+            win:SetPoint("TOPLEFT", v, "TOPLEFT", 20 + colW + 20, -40 - math.max(0, math.floor((ph - 60 - wh) / 2)))
+            v.window = win
+        end
+        v.labels = { l1, l2 }
+        host.lookViews[id] = v
+        return v
     end
-    tile:SetScript("OnEnter", function(self) self._zHot = true self:_zPaint() end)
-    tile:SetScript("OnLeave", function(self) self._zHot = nil self:_zPaint() end)
-    tile:SetScript("OnClick", function() Setup.PickLook(id) end)
-    UI.Tooltip(tile, choice.name or id, choice.desc)
-    tile:_zPaint()
-    return tile
-end
-
-local function PageLook(host)
-    PageTitle(host, "Pick your look",
-        "How the game's frames are drawn. Every ZacUI feature works in every look.")
-    local choices = LookChoices()
-    local n = #choices
-    local tw = math.min(TILE_MAX, math.floor((W - 2 * PAD - (n - 1) * TILE_GAP) / math.max(1, n)))
-    local rowW = n * tw + (n - 1) * TILE_GAP
-    local x = math.floor((W - rowW) / 2)
+    local byId = {}
+    for _, c in ipairs(choices) do byId[c.id] = c end
+    local function Show(id)
+        if not byId[id] then id = choices[1] and choices[1].id end
+        if not id then return end
+        for vid, v in pairs(host.lookViews) do v:SetShown(vid == id) end
+        local v = View(id)
+        v:Show()
+        if v.frames and v.frames._zPaint then pcall(v.frames._zPaint, v.frames) end
+        if v.window and v.window._zPaint then pcall(v.window._zPaint, v.window) end
+        local c = byId[id]
+        cap:SetText((c.name or id) .. ": " .. (c.desc or "") .. " A new look applies at the reload on the last step; "
+            .. "looks can be mixed part by part later on Appearance > Style.")
+        host.lookShown = id
+    end
     host.lookTiles = {}
-    for _, c in ipairs(choices) do
-        local tile = LookTile(host, c, tw)
-        tile:SetPoint("TOPLEFT", host, "TOPLEFT", x, BODY_Y - 8)
+    for i, c in ipairs(choices) do
+        local tile = PickTile(host, { w = listW, h = LOOK_ROW_H, stageH = 0, noStage = true, noTip = true,
+            -- (a narrow row: the short line here, the whole text under the picture)
+            name = c.name or c.id, tag = c.tag or "", desc = c.short or c.desc or "", lines = 2,
+            picked = function() return Sx and Sx.look == c.id end,
+            inUse = function() return Sx ~= nil and Sx.live == c.id end,
+            pick = function() Setup.PickLook(c.id) Show(c.id) end,
+            onHover = function(on) Show(on and c.id or (Sx and Sx.look) or c.id) end })
+        tile:SetPoint("TOPLEFT", host, "TOPLEFT", PAD, BODY_Y - (i - 1) * (LOOK_ROW_H + LOOK_ROW_GAP))
         host.lookTiles[c.id] = tile
-        x = x + tw + TILE_GAP
     end
-    local note = Text(host, 13, "Mix looks part by part any time on Appearance > Style. A new look applies "
-        .. "at the reload on the last step.", SECTION_A, { width = W - 2 * PAD, justify = "CENTER" })
-    note:SetPoint("TOP", host, "TOP", 0, BODY_Y - 8 - TILE_H - 20)
+    Show((Sx and Sx.look) or (choices[1] and choices[1].id))
     function host:Refresh()
         for _, t in pairs(self.lookTiles) do t:_zPaint() end
+        Show((Sx and Sx.look) or self.lookShown)
+    end
+end
+
+-- THE WINDOW STYLE STEP: the same shape as the look step - the styles as a
+-- list, and beside them one big game window dressed in the style pointed at
+-- (Look.WindowPreview: the game's own parts under ZacUI's own skinners), with
+-- a second, smaller one beside it so a tab strip and a list can be seen too.
+local function PageWindows(host)
+    PageTitle(host, "Pick your window style",
+        "The game's own windows: character, bags, spellbook, quest log. Separate from the look of your frames and bars.")
+    local choices = Setup.WindowChoices()
+    local listW = LOOK_LIST_W
+    local px = PAD + listW + 24
+    local pw = W - PAD - px
+    local ph = (H - FOOT_H - BODY_FOOT) + BODY_Y - 44
+    local stage = CreateFrame("Frame", nil, host)
+    stage:SetSize(pw, ph)
+    stage:SetPoint("TOPLEFT", host, "TOPLEFT", px, BODY_Y)
+    local sbg = Tex(stage, "BACKGROUND", -8)
+    sbg:SetAllPoints()
+    sbg:SetVertexColor(0, 0, 0, 0.45)
+    TintEdge(Edge(stage), 1, 1, 1, 0.08)
+    local cap = Text(host, 12, "", S.DIM_A, { width = pw })
+    cap:SetJustifyH("LEFT")
+    cap:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", 0, -10)
+    if cap.SetMaxLines then cap:SetMaxLines(2) end
+    host.winStage, host.winCaption, host.winViews = stage, cap, {}
+    local byId = {}
+    for _, c in ipairs(choices) do byId[c.id] = c end
+    local function View(id)
+        local v = host.winViews[id]
+        if v then return v end
+        v = CreateFrame("Frame", nil, stage)
+        v:SetAllPoints(stage)
+        local ww = math.min(math.floor(pw * 0.62), 340)
+        local wh = math.min(ph - 40, 270)
+        local ok1, win = false, nil
+        if ns.Look.WindowPreview then ok1, win = pcall(ns.Look.WindowPreview, v, id, ww, wh) end
+        if ok1 and win then
+            win:SetPoint("CENTER", v, "CENTER", 0, 0)
+            v.window = win
+        end
+        host.winViews[id] = v
+        return v
+    end
+    local function Show(id)
+        if not byId[id] then id = choices[1] and choices[1].id end
+        if not id then return end
+        for vid, v in pairs(host.winViews) do v:SetShown(vid == id) end
+        local v = View(id)
+        v:Show()
+        if v.window and v.window._zPaint then pcall(v.window._zPaint, v.window) end
+        local c = byId[id]
+        cap:SetText(c.name .. ": " .. c.desc .. " Applies at the reload on the last step; Appearance > Style changes it later.")
+        host.winShown = id
+    end
+    host.winTiles = {}
+    for i, c in ipairs(choices) do
+        local tile = PickTile(host, { w = listW, h = LOOK_ROW_H, stageH = 0, noStage = true, noTip = true,
+            name = c.name, tag = c.tag or "", desc = c.short or c.desc or "", lines = 2,
+            picked = function() return Setup.PickedWindows() == c.id end,
+            inUse = function() return Sx ~= nil and Sx.windowsLive == c.id end,
+            pick = function() Setup.PickWindows(c.id) Show(c.id) end,
+            onHover = function(on) Show(on and c.id or Setup.PickedWindows() or c.id) end })
+        tile:SetPoint("TOPLEFT", host, "TOPLEFT", PAD, BODY_Y - (i - 1) * (LOOK_ROW_H + LOOK_ROW_GAP))
+        host.winTiles[c.id] = tile
+    end
+    Show(Setup.PickedWindows() or (choices[1] and choices[1].id))
+    function host:Refresh()
+        for _, t in pairs(self.winTiles) do t:_zPaint() end
+        Show(Setup.PickedWindows() or self.winShown)
     end
 end
 
@@ -732,7 +879,7 @@ end
 -- place now. opts: { w, h, stageH, name, tag, desc, picked(), inUse(),
 -- pick(), draw(stage, w, h) }
 -- ============================================================
-local function PickTile(parent, opts)
+PickTile = function(parent, opts)
     local w, h = opts.w, opts.h
     local tile = CreateFrame("Button", nil, parent)
     tile:SetSize(w, h)
@@ -749,10 +896,18 @@ local function PickTile(parent, opts)
     stage:SetPoint("TOPLEFT", tile, "TOPLEFT", 10, -10)
     stage:SetPoint("TOPRIGHT", tile, "TOPRIGHT", -10, -10)
     stage:SetHeight(opts.stageH)
-    local sbg = Tex(stage, "BACKGROUND", -8)
-    sbg:SetAllPoints()
-    sbg:SetVertexColor(0, 0, 0, 0.45)
-    TintEdge(Edge(stage), 1, 1, 1, 0.08)
+    if opts.noStage then
+        -- (a row of a list: its picture is drawn somewhere else)
+        stage:SetHeight(1)
+        stage:ClearAllPoints()
+        stage:SetPoint("TOPLEFT", tile, "TOPLEFT", 12, 0)
+        stage:SetPoint("TOPRIGHT", tile, "TOPRIGHT", -12, 0)
+    else
+        local sbg = Tex(stage, "BACKGROUND", -8)
+        sbg:SetAllPoints()
+        sbg:SetVertexColor(0, 0, 0, 0.45)
+        TintEdge(Edge(stage), 1, 1, 1, 0.08)
+    end
     if opts.draw then pcall(opts.draw, stage, w - 20, opts.stageH) end
     local ring = Disc(tile, 16, "ARTWORK", 1)
     ring:SetPoint("TOPLEFT", stage, "BOTTOMLEFT", 2, -12)
@@ -772,7 +927,30 @@ local function PickTile(parent, opts)
         self:SetTextColor(c.r, c.g, c.b, 1)
     end)
     inUse:SetPoint("TOPRIGHT", stage, "BOTTOMRIGHT", 0, -14)
-    tile.name, tile.desc, tile.inUse, tile.stage = name, desc, inUse, stage
+    tile.name, tile.desc, tile.inUse, tile.stage, tile.tag = name, desc, inUse, stage, tag
+    -- THE HEAD ROW NEVER RUNS INTO ITSELF (2026-12-05, Zac, a picture of the
+    -- window step: "FLAT AND DAR" under "IN USE" - "and still text overlap
+    -- here"). The name, the tag and IN USE share one line and the tag was
+    -- simply hung after the name, however much room was left. Now the row is
+    -- measured each time it is painted: IN USE has its room first, the name
+    -- the rest (cut with dots only if it alone is too long), and the tag is
+    -- shown whole or not at all - the line under it says the same in words.
+    if name.SetWordWrap then name:SetWordWrap(false) end
+    if tag.SetWordWrap then tag:SetWordWrap(false) end
+    local HEAD_GAP = 8
+    local function FitHead()
+        -- (from the name's left edge to the stage's right edge)
+        local avail = w - 2 * (opts.noStage and 12 or 10) - 2 - 16 - 9
+        local used = inUse:IsShown() and ((inUse:GetStringWidth() or 0) + HEAD_GAP + 2) or 0
+        local room = math.max(20, avail - used)
+        name:SetWidth(0)
+        local nw = name:GetStringWidth() or 0
+        if nw > room then name:SetWidth(room) nw = room end
+        local tw = tag:GetStringWidth() or 0
+        local has = (opts.tag or "") ~= ""
+        tag:SetShown(has and nw + HEAD_GAP + tw <= room)
+    end
+    tile.FitHead = FitHead
     tile._zPaint = function(self)
         local a = GetColor("ui", "accent")
         local sel = opts.picked()
@@ -797,12 +975,13 @@ local function PickTile(parent, opts)
         dot:SetVertexColor(1, 1, 1, 1)
         inUse:SetShown(opts.inUse() and true or false)
         name:_zPaint() tag:_zPaint() desc:_zPaint() inUse:_zPaint()
+        FitHead()
         if self.stage._zPaint then pcall(self.stage._zPaint, self.stage, sel) end
     end
-    tile:SetScript("OnEnter", function(self) self._zHot = true self:_zPaint() end)
-    tile:SetScript("OnLeave", function(self) self._zHot = nil self:_zPaint() end)
+    tile:SetScript("OnEnter", function(self) self._zHot = true self:_zPaint() if opts.onHover then opts.onHover(true) end end)
+    tile:SetScript("OnLeave", function(self) self._zHot = nil self:_zPaint() if opts.onHover then opts.onHover(false) end end)
     tile:SetScript("OnClick", function() opts.pick() end)
-    UI.Tooltip(tile, opts.name, opts.desc)
+    if not opts.noTip then UI.Tooltip(tile, opts.name, opts.desc) end
     tile:_zPaint()
     return tile
 end
@@ -816,10 +995,27 @@ end
 -- ============================================================
 local MOTION_IN, MOTION_HOLD, MOTION_GAP = 0.35, 1.1, 0.5
 
+-- FOUR THINGS YOU WILL ACTUALLY SEE MOVE (2026-12-05, Zac: "for the motion
+-- stuff give better examples"; the tile used to play one grey window). Each
+-- tile now runs a small scene at its own pace, the four kinds of motion the
+-- setting drives, each with its name under it: a window opening, a menu
+-- unrolling, a bar gliding to its new value, and icons arriving on a HUD
+-- row one after another. Instant shows the same four simply appearing.
 local function DrawMotion(m)
     return function(stage, w, h)
+        local a0 = GetColor("ui", "accent")
+        local function Cap(text, anchor, x, y)
+            local fs = UI.SFont(stage, 10, { text = text })
+            fs:SetPoint("TOPLEFT", stage, "TOPLEFT", x, y)
+            fs:SetTextColor(1, 1, 1, 0.38)
+            return fs
+        end
+        local colW = math.floor((w - 36) / 2)
+        local lx, rx = 12, 12 + colW + 12
+
+        -- 1. a window opening
         local win = CreateFrame("Frame", nil, stage)
-        local ww, wh = math.min(150, w - 40), math.min(80, h - 40)
+        local ww, wh = colW, 54
         win:SetSize(ww, wh)
         local body = Tex(win, "ARTWORK", 0)
         body:SetAllPoints()
@@ -828,19 +1024,76 @@ local function DrawMotion(m)
         local head = Tex(win, "ARTWORK", 1)
         head:SetPoint("TOPLEFT", 1, -1)
         head:SetPoint("TOPRIGHT", -1, -1)
-        head:SetHeight(12)
+        head:SetHeight(10)
         local lines = {}
         for i = 1, 3 do
             local l = Tex(win, "ARTWORK", 1)
-            l:SetHeight(5)
-            l:SetPoint("TOPLEFT", win, "TOPLEFT", 10, -12 - i * 13)
-            l:SetWidth((ww - 20) * (i == 3 and 0.55 or 0.85))
+            l:SetHeight(4)
+            l:SetPoint("TOPLEFT", win, "TOPLEFT", 8, -10 - i * 10)
+            l:SetWidth((ww - 16) * (i == 3 and 0.55 or 0.85))
             lines[i] = l
         end
+        Cap("A window", nil, lx, -(12 + wh + 4))
+
+        -- 2. a menu unrolling under its button
+        local btn = CreateFrame("Frame", nil, stage)
+        btn:SetSize(colW, 14)
+        btn:SetPoint("TOPLEFT", stage, "TOPLEFT", rx, -12)
+        local bb = Tex(btn, "ARTWORK", 0)
+        bb:SetAllPoints()
+        bb:SetVertexColor(1, 1, 1, 0.10)
+        TintEdge(Edge(btn), 1, 1, 1, 0.16)
+        local menu = CreateFrame("Frame", nil, stage)
+        menu:SetPoint("TOPLEFT", btn, "BOTTOMLEFT", 0, -1)
+        menu:SetWidth(colW)
+        if menu.SetClipsChildren then menu:SetClipsChildren(true) end
+        local mb = Tex(menu, "ARTWORK", 0)
+        mb:SetAllPoints()
+        mb:SetVertexColor(S.BG.r, S.BG.g, S.BG.b, 1)
+        local rows = {}
+        for i = 1, 3 do
+            local r = Tex(menu, "ARTWORK", 1)
+            r:SetHeight(4)
+            r:SetPoint("TOPLEFT", menu, "TOPLEFT", 6, -5 - (i - 1) * 12)
+            r:SetWidth((colW - 12) * (i == 2 and 0.6 or 0.8))
+            rows[i] = r
+        end
+        local MENU_H = 39
+        Cap("A menu", nil, rx, -(12 + wh + 4))
+
+        -- 3. a bar gliding to its new value
+        local by = -(12 + wh + 24)
+        local track = Tex(stage, "ARTWORK", 0)
+        track:SetPoint("TOPLEFT", stage, "TOPLEFT", lx, by)
+        track:SetSize(colW, 9)
+        track:SetVertexColor(1, 1, 1, 0.08)
+        local fill = Tex(stage, "ARTWORK", 1)
+        fill:SetPoint("TOPLEFT", track, "TOPLEFT", 0, 0)
+        fill:SetHeight(9)
+        Cap("A bar", nil, lx, by - 13)
+
+        -- 4. icons arriving on a HUD row
+        local icons = {}
+        local ISZ = 18
+        for i = 1, 4 do
+            local ic = Tex(stage, "ARTWORK", 1)
+            ic.cx = rx + (i - 1) * (ISZ + 4) + ISZ / 2
+            ic.cy = by + 4 - ISZ / 2 + 6
+            icons[i] = ic
+        end
+        Cap("HUD icons", nil, rx, by - 13)
+
         stage._zPaint = function()
             local a = GetColor("ui", "accent")
             head:SetVertexColor(a.r, a.g, a.b, 0.85)
             for _, l in ipairs(lines) do l:SetVertexColor(1, 1, 1, 0.16) end
+            for i, r in ipairs(rows) do
+                if i == 2 then r:SetVertexColor(a.r, a.g, a.b, 0.8) else r:SetVertexColor(1, 1, 1, 0.2) end
+            end
+            fill:SetVertexColor(a.r, a.g, a.b, 0.85)
+            for i, ic in ipairs(icons) do
+                if i % 2 == 1 then ic:SetVertexColor(a.r, a.g, a.b, 0.75) else ic:SetVertexColor(1, 1, 1, 0.28) end
+            end
         end
         stage._zPaint()
         local dur = m.enabled and (MOTION_IN / (m.speed or 1)) or 0
@@ -850,8 +1103,20 @@ local function DrawMotion(m)
         local function At(p)
             -- p: 0 out of sight .. 1 in place
             win:ClearAllPoints()
-            win:SetPoint("CENTER", stage, "CENTER", 0, -14 * (1 - p))
+            win:SetPoint("TOPLEFT", stage, "TOPLEFT", lx, -12 + 8 * (1 - p))   -- (settles down into place, clear of its caption)
             win:SetAlpha(p)
+            menu:SetHeight(math.max(1, MENU_H * p))
+            menu:SetAlpha(p > 0.02 and 1 or 0)
+            fill:SetWidth(math.max(1, colW * (0.25 + 0.55 * p)))
+            for i, ic in ipairs(icons) do
+                -- each a little after the one before it
+                local q = math.max(0, math.min(1, (p - (i - 1) * 0.18) / 0.46))
+                local sz = ISZ * (0.55 + 0.45 * q)
+                ic:SetSize(sz, sz)
+                ic:ClearAllPoints()
+                ic:SetPoint("CENTER", stage, "TOPLEFT", ic.cx, ic.cy)
+                ic:SetAlpha(q)
+            end
         end
         At(0)
         stage:SetScript("OnUpdate", function(_, elapsed)
@@ -863,7 +1128,7 @@ local function DrawMotion(m)
             elseif t < 2 * dur + MOTION_HOLD then At(1 - Ease((t - dur - MOTION_HOLD) / dur))
             else At(0) end
         end)
-        stage.window = win
+        stage.window, stage.menu, stage.fill, stage.icons = win, menu, fill, icons
     end
 end
 
@@ -901,52 +1166,91 @@ end
 -- a layout can place drawn where that layout puts it: the ones it moves
 -- in the accent, the ones it leaves faint. Nothing moves until Apply.
 -- ============================================================
-local LAYOUT_TILE_H, LAYOUT_STAGE_H, LAYOUT_COLS = 176, 98, 3
 
-local function DrawLayout(id, targets)
-    return function(stage, w, h)
-        local LP = ns.LayoutPresets
-        local sw = UIParent and UIParent:GetWidth() or 1920
-        local sh = UIParent and UIParent:GetHeight() or 1080
-        if not (sw and sw > 0) then sw = 1920 end
-        if not (sh and sh > 0) then sh = 1080 end
-        -- the screen, as big as fits, at its own shape
-        local k = math.min((w - 12) / sw, (h - 12) / sh)
-        local mw, mh = sw * k, sh * k
-        local screen = CreateFrame("Frame", nil, stage)
-        screen:SetSize(mw, mh)
-        screen:SetPoint("CENTER", stage, "CENTER", 0, 0)
-        local sbg = Tex(screen, "BACKGROUND", -7)
-        sbg:SetAllPoints()
-        sbg:SetVertexColor(1, 1, 1, 0.04)
-        TintEdge(Edge(screen), 1, 1, 1, 0.14)
-        local boxes = {}
-        for _, gh in ipairs(LP.Ghosts(id, targets)) do
-            local bw, bh = math.max(2, gh.w * k), math.max(2, gh.h * k)
-            local p = gh.point
-            local ax = p:find("LEFT") and 0 or p:find("RIGHT") and mw or mw / 2
-            local ay = p:find("TOP") and mh or p:find("BOTTOM") and 0 or mh / 2
-            local px, py = ax + gh.x * k, ay + gh.y * k
-            local l, b
-            if p:find("LEFT") then l = px elseif p:find("RIGHT") then l = px - bw else l = px - bw / 2 end
-            if p:find("TOP") then b = py - bh elseif p:find("BOTTOM") then b = py else b = py - bh / 2 end
-            l = math.max(0, math.min(mw - bw, l))
-            b = math.max(0, math.min(mh - bh, b))
-            local t = Tex(screen, "ARTWORK", gh.moves and 2 or 1)
-            t:SetSize(bw, bh)
-            t:SetPoint("BOTTOMLEFT", screen, "BOTTOMLEFT", l, b)
-            boxes[#boxes + 1] = { t = t, moves = gh.moves }
+-- THE LAYOUT STEP: A LIST AND ONE BIG PICTURE (2026-12-05). Zac, with pictures
+-- of the six small tiles: "the previews look like ass with things just in
+-- random spots". Six thumbnails of anonymous blocks cannot be read. The
+-- layouts are now a list on the left and ONE picture of the screen on the
+-- right, at the screen's own shape, big enough that every block says what it
+-- is (You, Target, Raid, Bar 1, Chat, Meter, Map...). Pointing at a layout
+-- shows it; a click picks it. Gold is what the layout moves, grey is what
+-- stays. The picture comes from LP.Boxes: the places the layout really
+-- works out on this screen (Tutorial_Layouts).
+local LAYOUT_LIST_W, LAYOUT_ROW_H, LAYOUT_ROW_GAP = 300, 64, 8
+local LAYOUT_NAMES = {
+    ["uf:player"] = "You", ["uf:target"] = "Target", ["uf:targettarget"] = "ToT", ["uf:pet"] = "Pet",
+    ["uf:focus"] = "Focus", ["uf:party"] = "Party", ["uf:raid"] = "Raid", ["bar:pet"] = "Pet bar",
+    ["bar:stance"] = "Stance", ["bar:bagbar"] = "Bags", ["bar:micro"] = "Menu", ["chat"] = "Chat",
+    ["mover:minimap"] = "Map",
+}
+local function LayoutLabel(bx)
+    local n = LAYOUT_NAMES[bx.key]
+    if n then return n end
+    local bar = bx.key:match("^bar:bar(%d+)$")
+    if bar then return "Bar " .. bar end
+    if bx.key:find("^meter:") then return "Meter" end
+    return bx.label or ""
+end
+
+-- the picture of one layout on `stage` (w x h): redrawn whole each time
+local function DrawLayout(stage, w, h, id, targets)
+    local LP = ns.LayoutPresets
+    Clear(stage)
+    local list, sw, sh = LP.Boxes(id, targets)
+    sw, sh = sw or 1920, sh or 1080
+    local k = math.min(w / sw, h / sh)
+    local mw, mh = math.floor(sw * k + 0.5), math.floor(sh * k + 0.5)
+    local screen = CreateFrame("Frame", nil, stage)
+    screen:SetSize(mw, mh)
+    screen:SetPoint("TOP", stage, "TOP", 0, 0)
+    local sbg = Tex(screen, "BACKGROUND", -7)
+    sbg:SetAllPoints()
+    sbg:SetVertexColor(0, 0, 0, 0.5)
+    TintEdge(Edge(screen), 1, 1, 1, 0.14)
+    local a = GetColor("ui", "accent")
+    -- what stays first, what moves over it
+    table.sort(list, function(x, y) if x.moves ~= y.moves then return not x.moves end return x.key < y.key end)
+    local moved = 0
+    local boxes = {}
+    for _, bx in ipairs(list) do
+        local bw, bh = math.max(4, math.floor(bx.w * k + 0.5)), math.max(3, math.floor(bx.h * k + 0.5))
+        local l = math.max(0, math.min(mw - bw, math.floor(bx.l * k + 0.5)))
+        local b = math.max(0, math.min(mh - bh, math.floor(bx.b * k + 0.5)))
+        -- (a hair smaller than its place, so two that touch read as two)
+        local t = Tex(screen, "ARTWORK", bx.moves and 3 or 1)
+        t:SetSize(math.max(2, bw - 1), math.max(2, bh - 1))
+        t:SetPoint("BOTTOMLEFT", screen, "BOTTOMLEFT", l, b)
+        if bx.moves then
+            moved = moved + 1
+            t:SetVertexColor(a.r, a.g, a.b, 0.82)
+        else
+            t:SetVertexColor(1, 1, 1, 0.17)
         end
-        stage._zPaint = function(_, sel)
-            local a = GetColor("ui", "accent")
-            for _, bx in ipairs(boxes) do
-                if bx.moves then bx.t:SetVertexColor(a.r, a.g, a.b, sel and 0.85 or 0.55)
-                else bx.t:SetVertexColor(1, 1, 1, 0.16) end
+        local label = LayoutLabel(bx)
+        if label ~= "" and bh >= 10 then
+            -- PLAIN LETTERS, NO BLACK EDGE (2026-12-05, Zac, a picture of this: "this text
+            -- is not readable"). ZacUI's text wears a black outline; dark letters on a
+            -- gold block with a black outline round them were black blobs. A label here
+            -- has no outline and no shadow: dark on gold, light on grey.
+            local fs = UI.SFont(screen, (bh >= 13) and 11 or 9, { text = label, outline = "" })
+            if fs.SetShadowOffset then fs:SetShadowOffset(0, 0) end
+            if (fs:GetStringWidth() or 999) + 6 <= bw then
+                fs:SetPoint("CENTER", t, "CENTER", 0, 0)
+                if bx.moves then
+                    fs._zPaint = function(self) self:SetTextColor(0.07, 0.05, 0.02, 1) end
+                else
+                    fs._zPaint = function(self) self:SetTextColor(1, 1, 1, 0.75) end
+                end
+                fs:_zPaint()
+            else
+                fs:Hide()
             end
+            boxes[#boxes + 1] = { key = bx.key .. ":label", label = fs }
         end
-        stage._zPaint(stage, false)
-        stage.boxes = boxes
+        boxes[#boxes + 1] = { key = bx.key, moves = bx.moves, tex = t }
     end
+    stage.boxes, stage.screen, stage.moved, stage.shownId = boxes, screen, moved, id
+    return moved, mw, mh
 end
 
 local function LayoutAvailable()
@@ -954,33 +1258,110 @@ local function LayoutAvailable()
     return LP ~= nil and LP.Available and LP.Available() and true or false
 end
 
+-- Whether a class HUD is part of the layouts: only when the Class HUDs part is
+-- picked on the parts step. Picked but not loaded yet (it was off): its room
+-- is kept free. (LP.hudOff / LP.hudReserve, Tutorial_Layouts.)
+function Setup.HudForLayout()
+    local LP = ns.LayoutPresets
+    if not LP then return end
+    local want = Sx and Sx.want and Sx.want.hud
+    LP.hudOff = (want == false) or nil
+    LP.hudReserve = (want == true) or nil
+end
+
 local function PageLayout(host)
     local LP = ns.LayoutPresets
     PageTitle(host, "Pick your layout",
-        "Where your frames sit on this screen. Lit boxes are what the layout moves. Edit Mode moves anything later.")
+        "Where everything sits, worked out for this screen. Point at a layout to see it; gold is what it moves, grey stays.")
+    Setup.HudForLayout()
     local targets = LP.Targets()
-    local presets = LP.PRESETS
-    local cols = LAYOUT_COLS
-    local tw = math.floor((W - 2 * PAD - (cols - 1) * TILE_GAP) / cols)
-    host.layoutTiles = {}
-    for i, p in ipairs(presets) do
-        local col, line = (i - 1) % cols, math.floor((i - 1) / cols)
-        local moves = 0
-        if p.id ~= "keep" then
-            for _, gh in ipairs(LP.Ghosts(p.id, targets)) do if gh.moves then moves = moves + 1 end end
-        end
-        local tag = (p.id == "keep") and "Nothing moves" or (moves .. (moves == 1 and " frame" or " frames"))
-        local tile = PickTile(host, { w = tw, h = LAYOUT_TILE_H, stageH = LAYOUT_STAGE_H, name = p.name, tag = tag,
-            desc = p.desc, lines = 2, draw = DrawLayout(p.id, targets),
-            picked = function() return Sx and Sx.layout == p.id end,
-            inUse = function() return p.id == "keep" end,
-            pick = function() Setup.PickLayout(p.id) end })
-        tile:SetPoint("TOPLEFT", host, "TOPLEFT", PAD + col * (tw + TILE_GAP), BODY_Y + 2 - line * (LAYOUT_TILE_H + 10))
-        tile._zMoves = moves
-        host.layoutTiles[p.id] = tile
+    -- THE CLASS HUD'S SWITCH, HERE (2026-12-05, Zac: "you never added the
+    -- option for class hud in the setup wizard"). It has been a row on the
+    -- parts step all along - one of nearly thirty, two steps back. The layouts
+    -- are where it matters (the HUD stands between you and your target in
+    -- every one of them), so the same switch is on this step too, at the top
+    -- right: one setting, shown in both places. Not there when the Class
+    -- HUDs part is not installed.
+    if Sx and Sx.byId and Sx.byId.hud then
+        local tg = UI.SettingsBuild(UI.Toggle, host, "Class HUD", Sx.want.hud and true or false, function(on)
+            Setup.SetWant("hud", on)
+        end)
+        local lw = (tg._zText and tg._zText.GetStringWidth and tg._zText:GetStringWidth()) or 70
+        tg:SetWidth(math.ceil(lw) + 12 + S.TOGGLE_W)
+        tg:ClearAllPoints()
+        tg:SetPoint("TOPRIGHT", host, "TOPRIGHT", -PAD, TITLE_Y - 4)
+        UI.Tooltip(tg, "Class HUD", "A HUD for your class, in the middle between you and your target. On: every layout "
+            .. "gives it that place. Off: the layouts leave it out and the part does not load. The same switch as "
+            .. "\"Class HUDs\" on the parts step.")
+        host.hudToggle = tg
     end
+    host._hudWant = Sx and Sx.want and Sx.want.hud
+    local listW = LAYOUT_LIST_W
+    local px = PAD + listW + 24
+    local pw = W - PAD - px
+    local ph = (H - FOOT_H - BODY_FOOT) + BODY_Y - 30        -- down to the footer, less the line under the picture
+    local stage = CreateFrame("Frame", nil, host)
+    stage:SetSize(pw, ph)
+    stage:SetPoint("TOPLEFT", host, "TOPLEFT", px, BODY_Y)
+    local cap = Text(host, 12, "", S.DIM_A, { width = pw })
+    cap:SetJustifyH("LEFT")
+    host.layoutStage, host.layoutCaption = stage, cap
+    local function Show(id)
+        local p = LP.Preset(id)
+        local moved, _, mh = DrawLayout(stage, pw, ph, id, targets)
+        cap:ClearAllPoints()
+        cap:SetPoint("TOPLEFT", stage, "TOPLEFT", 0, -(mh or ph) - 10)
+        local what = (id == "keep") and "nothing moves" or (moved .. ((moved == 1) and " thing moves" or " things move"))
+        -- (the whole text here: the list row has room for one short line)
+        cap:SetText((p and p.name or "") .. ": " .. ((p and p.desc) and (p.desc .. " ") or "") .. "Here " .. what
+            .. ". You can still drag anything afterwards in Edit Mode (/zui edit).")
+        return moved
+    end
+    host.layoutTiles = {}
+    local n = 0
+    for _, p in ipairs(LP.PRESETS) do
+        -- ("ZacUI default" is a reset, not an arrangement: Edit Mode has it)
+        if p.id ~= "default" then
+            local moves = 0
+            if p.id ~= "keep" then
+                for _, bx in ipairs((LP.Boxes(p.id, targets))) do if bx.moves then moves = moves + 1 end end
+            end
+            local tag = (p.id == "keep") and "" or (moves .. ((moves == 1) and " thing" or " things"))
+            local tile = PickTile(host, { w = listW, h = LAYOUT_ROW_H, stageH = 0, noStage = true, noTip = true,
+                name = p.name, tag = tag, desc = p.short or p.desc, lines = 2,
+                picked = function() return Sx and Sx.layout == p.id end,
+                inUse = function() return p.id == "keep" end,
+                pick = function() Setup.PickLayout(p.id) Show(p.id) end,
+                onHover = function(on) Show(on and p.id or (Sx and Sx.layout) or "keep") end })
+            tile:SetPoint("TOPLEFT", host, "TOPLEFT", PAD, BODY_Y - n * (LAYOUT_ROW_H + LAYOUT_ROW_GAP))
+            tile._zMoves = moves
+            host.layoutTiles[p.id] = tile
+            n = n + 1
+        end
+    end
+    Show((Sx and Sx.layout) or "keep")
     function host:Refresh()
+        -- (the class HUD switched on or off, here or on the parts step: the
+        -- layouts are worked out again with or without it)
+        local want = Sx and Sx.want and Sx.want.hud
+        if want ~= self._hudWant then
+            self._hudWant = want
+            Setup.HudForLayout()
+            targets = LP.Targets()
+            for id, t in pairs(self.layoutTiles) do
+                if id ~= "keep" then
+                    local moves = 0
+                    for _, bx in ipairs((LP.Boxes(id, targets))) do if bx.moves then moves = moves + 1 end end
+                    t._zMoves = moves
+                    t.tag:SetText(((moves .. ((moves == 1) and " thing" or " things"))):upper())
+                end
+            end
+        end
+        if self.hudToggle and self.hudToggle:GetChecked() ~= (want and true or false) then
+            self.hudToggle:SetChecked(want and true or false)
+        end
         for _, t in pairs(self.layoutTiles) do t:_zPaint() end
+        Show((Sx and Sx.layout) or "keep")
     end
 end
 
@@ -999,6 +1380,10 @@ local function PageFinish(host)
 
     Section(host, "What changes", x1, BODY_Y, colW)
     local lines = {}
+    if ch.windows then
+        local function WName(id) return id == "zacui" and "ZacUI windows" or "The game's windows" end
+        lines[#lines + 1] = { "Windows", WName(ch.windows) .. " (was " .. WName(Sx.windowsLive) .. ")", "ui", "accent" }
+    end
     if ch.look then
         lines[#lines + 1] = { "Look", LookName(ch.look) .. " (was " .. LookName(Sx.live) .. ")", "ui", "accent" }
     end
@@ -1039,7 +1424,7 @@ local function PageFinish(host)
     Section(host, "After the reload", x2, BODY_Y, colW)
     local cmds = {
         { "/zui", "every setting, page by page" },
-        { "/zui edit", "move anything: double-click a box for its settings, Ctrl+Z to undo" },
+        { "/zui edit", "move anything on the screen; Ctrl+Z undoes" },
         { "/zui setup", "this setup again, any time" },
         { "/zui tour", "a walk round the settings window" },
     }
@@ -1066,6 +1451,10 @@ end
 local ALL_STEPS = {
     { id = "look", title = "Look", build = PageLook,
       available = function() return #LookChoices() > 1 end },
+    -- (only where there is a choice: a client whose game looks still give
+    -- ZacUI's windows has one style, and no step)
+    { id = "windows", title = "Windows", build = PageWindows,
+      available = function() return #Setup.WindowChoices() > 1 end },
     { id = "parts", title = "Parts", build = PageParts },
     { id = "motion", title = "Motion", build = PageMotion },
     { id = "layout", title = "Layout", build = PageLayout, available = LayoutAvailable },
@@ -1113,9 +1502,12 @@ local function PaintStepper()
     -- the row sits right of centre, its last disc clear of the close box
     local n = #steps
     local right = W - 130
+    -- (six steps since the window style has its own: a little closer together,
+    -- so the first one stays clear of the title)
+    local gap = (n > 5) and (STEP_GAP - 16) or STEP_GAP
     for i, s in ipairs(stepper.items) do
         s:ClearAllPoints()
-        s:SetPoint("CENTER", root, "TOPLEFT", right - (n - i) * STEP_GAP, -44)
+        s:SetPoint("CENTER", root, "TOPLEFT", right - (n - i) * gap, -44)
     end
 end
 
@@ -1238,10 +1630,13 @@ local function Build()
 
     f:HookScript("OnHide", function(self)
         UI.CloseAllDropdowns()
+        -- (the layouts outside the setup go by what is on the screen)
+        if ns.LayoutPresets then ns.LayoutPresets.hudOff, ns.LayoutPresets.hudReserve = nil, nil end
         if self._zCombatHide then return end
         if watch then watch:UnregisterEvent("PLAYER_REGEN_DISABLED") end
         -- closed without the apply: the staged look goes too
-        if Sx and not Sx.applied and LookReady() and Sx.look ~= Sx.live and ns.Look.Discard then
+        if Sx and not Sx.applied and LookReady() and ns.Look.Discard
+            and (Sx.look ~= Sx.live or (ns.Look.Dirty and ns.Look.Dirty())) then
             ns.Look.Discard()
         end
     end)
@@ -1375,10 +1770,65 @@ function ns.SetupCard(L)
             .. "nameplate and screen effect settings and the rest), then reloads into a fresh install. "
             .. "ZacUI stays on. /zui reset all does the same.",
         onClick = function() Setup.Uninstall() end })
-    L:Flow({ run, hints, uninstall })
+    local remove = UI.Button(card, "Uninstall ZacUI", { width = 140,
+        tooltip = "Everything Reset ZacUI does, and then ZacUI and all its parts are switched off for every "
+            .. "character: after the reload the game is as it was before ZacUI. The folders stay on the disk "
+            .. "until you delete them. /zui uninstall does the same.",
+        onClick = function() Setup.Remove() end })
+    L:Flow({ run, hints, uninstall, remove })
+    L:Desc("Uninstall ZacUI does what the reset does and then switches ZacUI off for every character, so the "
+        .. "game is as it was before it. To bring it back, tick ZacUI in the game's AddOns list.")
     L:EndCard()
     return card
 end
+
+-- UNINSTALL (2026-12-05, Zac: "i want an uninstall in zui as well and like a
+-- reset all settings etc."). The reset was there ("Reset ZacUI": every ZacUI
+-- setting cleared, every game setting ZacUI changed put back - and ZacUI
+-- stays on, into a fresh install). An uninstall goes one step on: the same,
+-- and then ZacUI and each of its own parts is switched off in the game's
+-- AddOns list for every character, so the reload comes up without it. Only
+-- ZacUI's own folders ("Zacui" and "Zacui_...") are touched; no other addon.
+function Setup.OwnAddons()
+    local out = {}
+    local count = (C_AddOns and C_AddOns.GetNumAddOns and C_AddOns.GetNumAddOns()) or (GetNumAddOns and GetNumAddOns()) or 0
+    local info = (C_AddOns and C_AddOns.GetAddOnInfo) or GetAddOnInfo
+    for i = 1, count do
+        local name = info and info(i)
+        if type(name) == "string" and (name == "Zacui" or name:find("^Zacui_")) then out[#out + 1] = name end
+    end
+    return out
+end
+function Setup.Remove()
+    if not (ns.CVar and ns.CVar.ResetAll) then Print("The reset helper did not load.") return end
+    if InCombat() then Print("Uninstall cannot run in combat.") return end
+    UI.Confirm({
+        title = "Uninstall ZacUI",
+        text = "Every ZacUI setting is cleared (account-wide and this character's), every game setting ZacUI "
+            .. "changed goes back to what it was, and ZacUI and all its parts are switched off for every "
+            .. "character. The interface reloads without ZacUI. This cannot be undone; export a profile first "
+            .. "if you want a copy. The folders stay on your disk until you delete them; to bring ZacUI back, "
+            .. "tick it in the game's AddOns list.",
+        acceptText = "Uninstall and reload",
+        onAccept = function()
+            if InCombat() then Print("Uninstall could not run right now (in combat). Try again after the fight.") return end
+            -- the reload first, then the writes (the apply's note)
+            if ns.RequestReload then ns.RequestReload()
+            elseif type(ReloadUI) == "function" then ReloadUI()
+            elseif C_UI and C_UI.Reload then C_UI.Reload() end
+            local ok = ns.CVar.ResetAll()
+            if not ok then Print("Uninstall could not run right now (in combat?). Try again after the fight.") return end
+            local off = (C_AddOns and C_AddOns.DisableAddOn) or DisableAddOn
+            local n = 0
+            for _, name in ipairs(Setup.OwnAddons()) do
+                if off and pcall(off, name) then n = n + 1 end
+            end
+            Setup.removed = n
+        end,
+    })
+end
+ns.SlashCommands = ns.SlashCommands or {}
+ns.SlashCommands.uninstall = function() Setup.Remove() end
 
 function Setup.Uninstall()
     if not (ns.CVar and ns.CVar.ResetAll) then Print("The reset helper did not load.") return end

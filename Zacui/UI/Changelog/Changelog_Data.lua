@@ -28,6 +28,38 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.25", date = "2026-12-05", title = "A setup you can see, and layouts made for your screen",
+        sections = {
+            { type = "added", items = {
+                { "Setup: every style and every window style is drawn as a sample, with a new step to pick ZacUI's windows or the game's.", feature = "tutorial" },
+                { "Setup: layouts are worked out for your own screen, each shown as one big picture of where everything goes.", feature = "tutorial" },
+                { "Setup: a Healer layout with big raid frames at the bottom, the action bars either side, and you and your target just above.", feature = "tutorial" },
+                { "Setup: the Motion step plays a window, a menu, a bar and HUD icons at each pace.", feature = "tutorial" },
+                { "Setup: layouts give the class HUD its place between you and your target, with a switch for it on the layout step.", feature = { "tutorial", "hud" } },
+                { "Layouts size the raid frames to your screen, and a new install starts with smaller raid frames.", feature = "unitframes" },
+                { "Warrior HUD: every icon, and the rage and swing bars, can have their own border colour and glow.", feature = "hud_warrior" },
+                { "Priest HUD: every icon can have its own border colour and glow.", feature = "hud_classes" },
+                { "Unit frames: the old raid frames of the Classic WoW UI style can be made smaller or bigger as a whole.", feature = "unitframes" },
+                { "Bag bar: the pop-out arrow also works on WoW Forever's own bag bar.", feature = "bars", only = "forever" },
+                "General: Uninstall ZacUI switches every part off, next to the reset. Type /zui uninstall.",
+                "Edit Mode: the names of boxes keep clear of each other, and a box's buttons go where they cover the least.",
+            } },
+            { type = "changed", items = {
+                "Edit Mode: opening a box's settings steps out of Edit Mode, and closing the settings brings you back to it.",
+                { "Edit Mode: a bar's box is exactly its buttons, so bars snap together without a gap.", feature = "bars" },
+                { "Edit Mode: the warrior HUD shows what a usual fight looks like, and a hidden preview keeps its size.", feature = "hud_warrior" },
+            } },
+            { type = "fixed", items = {
+                "Settings: buttons and other controls no longer run into each other on some pages.",
+                { "Setup: text no longer runs into other text on the choices.", feature = "tutorial" },
+                { "Minimap: the small buttons on its edge no longer touch the corner ones.", feature = "minimap" },
+                { "World map: an error on WoW Forever.", feature = "worldmap", only = "forever" },
+                { "Buffs: an error in a fight on WoW Forever.", feature = "buffs", only = "forever" },
+                { "An error when opening the professions window on WoW Forever.", only = "forever" },
+            } },
+        },
+    },
+    {
         version = "3.0.24", date = "2026-12-02", title = "A better Edit Mode",
         sections = {
             { type = "added", items = {

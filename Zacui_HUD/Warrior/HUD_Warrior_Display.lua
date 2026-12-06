@@ -38,11 +38,31 @@ function D:SetPreview(on)
     -- (the pieces' visibility rules stand aside while everything is shown)
     if HUD.VisibilityRefreshAll then HUD.VisibilityRefreshAll() end
 end
+-- In Edit Mode the test shows a usual fight, not every icon (HUD_Shared,
+-- "A USUAL FIGHT"): the rows as long as this character has had them, the
+-- grid with this stance's buttons. The page's "every icon in Edit Mode"
+-- tick (editAll) keeps the full test there.
+local function Usual()
+    if not (D.preview and HUD.inEdit) then return false end
+    local c = WH.Store and WH.Store()
+    return not (c and c.editAll)
+end
+D.Usual = Usual
+-- (a row's list cut to its usual length: what is past it is not drawn)
+local function CutToUsual(list, key, least, guess)
+    local keep = HUD.UsualCount(key, least, guess)
+    for i = #list, keep + 1, -1 do
+        list[i]:Hide()
+        list[i] = nil
+    end
+end
 -- Edit Mode shows the HUD itself while its boxes are placed
 if HUD.EditPreview then
     HUD.EditPreview(function() local c = WH.Store and WH.Store() return c and c.enabled and true or false end,
         function() return D.preview end,
-        function(v) D:SetPreview(v) end)
+        function(v) D:SetPreview(v) end,
+        -- (its rows are drawn on the next tick: this draws them now)
+        function() if D.Refresh then D:Refresh() end end)
 end
 
 local function PreviewNameIcon(name)
@@ -844,7 +864,8 @@ local function MainHandle(def, cfg, frozen)
         D._styleSerial = nil      -- the shared look with the rest on the next pass
     end
     local visible = false
-    if D.preview and not off then
+    -- (in Edit Mode: only the buttons this stance shows, as in play)
+    if D.preview and not off and (StanceOK(def, frozen) or not Usual()) then
         icon:SetIconTexture(D.MainDefPreviewTex(def) or QUESTION_ICON)
         icon:ClearSwipe()
         icon:SetDesat(false)
@@ -914,6 +935,7 @@ local function RefreshMainRow(cfg)
     local list, held = mainActive, false
     if not D.preview then list, held = W.HeldList(mainActive, mainLast, mainHold, GetTime()) end
     if held then WakeWhenHoldEnds() end
+    if D.ApplyRowLooks then D.ApplyRowLooks(cfg, "main", mainActive) end
     if ListMoved(list, mainLast) then
         RememberList(list, mainLast)
         W.LayoutMainRow(mainAnchor, list, cfg.mainRow.rows, cfg.mainRow.spacing)
@@ -1713,7 +1735,8 @@ local function GetTrinketClone(i, slot)
         icon:Hide()
         icon:AddText("p", "BELOW", 14, { 1, 1, 1, 1 }, 0, 0)
         icon:AddText("s", "INNER_TOPRIGHT", 14, { 1, 1, 1, 1 }, 0, 0)
-        icon.def = { key = key, kind = "trinketClone" }
+        -- (a second buff of the same trinket wears the trinket icon's own look)
+        icon.def = { key = key, kind = "trinketClone", lookKey = (slot == 14) and "trinket2" or "trinket1" }
         auraIcons[key] = icon
     end
     return icon
@@ -2112,6 +2135,259 @@ local function AuraHandle(def, cfg)
     end
 end
 
+-- A BUFF'S OWN GLOW AND BORDER (2026-12-05, Zac: "for my buff row in zui can
+-- i configure and change glow effects and colors etc. for each proc? or
+-- trinket used etc." - "the active buffs row on the huds"). He could not:
+-- every icon in the row looked the same. Each icon of the row can now be
+-- given a glow of its own (a slow pulse, a fast pulse or a steady light, in
+-- any colour, the whole time it is up or only in its last seconds) and a
+-- border colour of its own. Nothing is set until he sets it, so the row looks
+-- as it did.
+--   cfg.auraRow.looks[key] = { glow = "pulse" | "fast" | "steady",
+--       color = { r, g, b }, last = seconds (nil / 0: the whole time),
+--       border = { r, g, b } }
+--   an icon he added himself keeps it in its own entry: custom[i].look
+D.BUFF_GLOWS = {
+    { value = "pulse",  text = "Slow pulse",   freq = 0.2 },
+    { value = "fast",   text = "Fast pulse",   freq = 0.085 },
+    { value = "steady", text = "Steady light", static = true },
+}
+D.BUFF_GLOW_COLOR = { 1, 0.82, 0.25 }
+local GLOW_BY = {}
+for _, g in ipairs(D.BUFF_GLOWS) do GLOW_BY[g.value] = g end
+-- EVERY ROW, NOT ONLY THE BUFFS (same day, Zac: "it shouldnt just be for
+-- active buffs i want that lvl of customization for all bars and stuff").
+-- The cooldown grid and the target debuff row keep looks the same way, each
+-- in its own row's settings: cfg.mainRow.looks, cfg.debuffRow.looks. A grid
+-- icon's glow can also be kept for while the spell is ready, or while it is
+-- on cooldown (look.when = "ready" | "cd").
+local LOOK_ROWS = {
+    buffs   = { store = "auraRow",   cust = "^bcust(%d+)$" },
+    main    = { store = "mainRow",   cust = "^cust(%d+)$" },
+    debuffs = { store = "debuffRow", cust = "^dcust(%d+)$" },
+    -- the stance icon, the execute helper and the three bars (cfg.resources.looks)
+    res     = { store = "resources", cust = "^$" },
+}
+-- (what the "res" row holds; a bar has a border and a background, no glow)
+D.ResIconList = {
+    { key = "stance",  label = "Stance icon" },
+    { key = "execute", label = "Execute helper" },
+    { key = "rage",    label = "Rage bar", bar = true },
+    { key = "swingMH", label = "Main-hand swing bar", bar = true },
+    { key = "swingOH", label = "Off-hand swing bar", bar = true },
+}
+D.LOOK_ROWS = LOOK_ROWS
+function D.IconLook(cfg, row, key, create)
+    local R = LOOK_ROWS[row or "buffs"]
+    local store = cfg and R and cfg[R.store]
+    if not (type(store) == "table" and key) then return nil end
+    local n = tostring(key):match(R.cust)
+    if n then
+        local e = store.custom and store.custom[tonumber(n)]
+        if type(e) ~= "table" then return nil end
+        if create and type(e.look) ~= "table" then e.look = {} end
+        return type(e.look) == "table" and e.look or nil
+    end
+    local looks = store.looks
+    if type(looks) ~= "table" then
+        if not create then return nil end
+        looks = {}
+        store.looks = looks
+    end
+    if create and type(looks[key]) ~= "table" then looks[key] = {} end
+    return type(looks[key]) == "table" and looks[key] or nil
+end
+-- (a look with nothing in it is no look: the entry goes, so a save holds only what was set)
+function D.IconLookTidy(cfg, row, key)
+    local look = D.IconLook(cfg, row, key)
+    if not look or next(look) ~= nil then return end
+    local R = LOOK_ROWS[row or "buffs"]
+    local store = cfg[R.store]
+    local n = tostring(key):match(R.cust)
+    if n then
+        local e = store.custom and store.custom[tonumber(n)]
+        if e then e.look = nil end
+    elseif store.looks then
+        store.looks[key] = nil
+        if next(store.looks) == nil then store.looks = nil end
+    end
+end
+function D.BuffLook(cfg, key, create) return D.IconLook(cfg, "buffs", key, create) end
+function D.BuffLookTidy(cfg, key) return D.IconLookTidy(cfg, "buffs", key) end
+local function RGB(c, d)
+    if type(c) ~= "table" then c = d end
+    return c.r or c[1] or 1, c.g or c[2] or 1, c.b or c[3] or 1
+end
+-- `sample`: the page's or Edit Mode's test (nothing is running out: a glow
+-- kept for the last seconds shows, so it can be seen and judged)
+function D.ApplyBuffLook(icon, cfg, now, sample) return D.ApplyIconLook(icon, cfg, "buffs", now, sample) end
+-- The glow itself, on an icon or on a bar (a bar keeps its glows in
+-- `_ownGlows`; an icon in the `glows` it already has). One frame per style,
+-- made the first time, recoloured in place, shown or hidden.
+function D.OwnGlow(frame, look, on)
+    local glows = frame.glows
+    if not glows then
+        glows = frame._ownGlows
+        if not glows then
+            if not (look and GLOW_BY[look.glow or ""]) then return end
+            glows = {}
+            frame._ownGlows = glows
+        end
+    end
+    local style = look and GLOW_BY[look.glow or ""]
+    for _, g in ipairs(D.BUFF_GLOWS) do
+        local gl = glows["own_" .. g.value]
+        if gl and (not style or style.value ~= g.value) and gl:IsShown() then gl:Hide() end
+    end
+    if not style then return end
+    local gk = "own_" .. style.value
+    local r, g, b = RGB(look.color, D.BUFF_GLOW_COLOR)
+    local gl = glows[gk]
+    if not gl then
+        gl = W.CreateBorderGlow(frame, { color = { r, g, b, 1 }, freq = style.freq, static = style.static })
+        glows[gk] = gl
+    elseif gl.color and (gl.color[1] ~= r or gl.color[2] ~= g or gl.color[3] ~= b) then
+        W.SetGlowColor(gl, r, g, b, 1)
+    end
+    if on and not gl:IsShown() then gl:Show() elseif not on and gl:IsShown() then gl:Hide() end
+end
+function D.ApplyIconLook(icon, cfg, row, now, sample)
+    local def = icon.def
+    local look = def and D.IconLook(cfg, row, def.lookKey or def.key)
+    local style = look and GLOW_BY[look.glow or ""]
+    if icon.glows then
+        if not style then D.OwnGlow(icon, look, false) end
+        if style then
+            local on = true
+            local last = tonumber(look.last)
+            if (look.when == "ready" or look.when == "cd") and not sample then
+                -- (a real cooldown: the global one does not count)
+                local t = now or GetTime()
+                local onCd = icon.itemOnCd == true
+                    or ((icon.cdDuration or 0) > 1.6 and (icon.cdStart or 0) > 0 and t < icon.cdStart + icon.cdDuration)
+                on = (look.when == "cd") == (onCd and true or false)
+            elseif last and last > 0 and not sample then
+                local left
+                if (icon.cdDuration or 0) > 0 and (icon.cdStart or 0) > 0 then
+                    left = icon.cdStart + icon.cdDuration - (now or GetTime())
+                end
+                on = left ~= nil and left <= last
+            end
+            D.OwnGlow(icon, look, on)
+        end
+    end
+    local bd = icon.border
+    if bd and bd[1] then
+        if look and type(look.border) == "table" then
+            local r, g, b = RGB(look.border)
+            -- (read back, not remembered: the shared look and the Crusader's
+            -- two-colour border both paint these strips too)
+            local cr, cg, cb = bd[1]:GetVertexColor()
+            if not cr or math.abs(cr - r) > 0.004 or math.abs(cg - g) > 0.004 or math.abs(cb - b) > 0.004 then
+                for _, t in ipairs(bd) do t:SetVertexColor(r, g, b, 1) end
+            end
+            icon._ownBorder = true
+            icon._whiteBorder = nil
+        elseif icon._ownBorder then
+            icon._ownBorder = nil
+            icon._whiteBorder = nil
+            if icon.ApplyLook then icon:ApplyLook() end
+        end
+    end
+end
+
+-- (each icon's own glow and border, for the rows that have any: nothing is
+-- done for a row with no look set and no icon of his own in it)
+local ownLooks = {}
+-- `sample`, `state`: another HUD (the Priest's) passes its own test flag and
+-- its own table of "this row has looks" flags; the Warrior HUD's are the default
+function D.ApplyRowLooks(cfg, row, active, sample, state)
+    local store = cfg[LOOK_ROWS[row].store]
+    if not store then return end
+    local flags = state or ownLooks
+    if not (store.looks or flags[row] or (store.custom and store.custom[1])) then return end
+    if sample == nil then sample = D.preview end
+    local now, any = GetTime(), false
+    for _, icon in ipairs(active) do
+        D.ApplyIconLook(icon, cfg, row, now, sample)
+        if icon._ownBorder or (icon.def and D.IconLook(cfg, row, icon.def.lookKey or icon.def.key)) then any = true end
+    end
+    -- (one more pass after the last look is cleared puts the icons back)
+    flags[row] = any or nil
+    if not state then D._ownLooks = (ownLooks.buffs or ownLooks.main or ownLooks.debuffs or ownLooks.res) or nil end
+end
+
+-- THE BARS AND THE TWO LONE ICONS (Zac: "for all bars and stuff"): the stance
+-- icon and the execute helper take a glow and a border like any icon; the
+-- rage bar and the two swing bars take a border colour and a background
+-- colour of their own (their fill colours are on the Look tab already).
+local function PaintStrips(strips, c)
+    if not (strips and strips[1]) then return end
+    local r, g, b = RGB(c)
+    local cr, cg, cb = strips[1]:GetVertexColor()
+    if not cr or math.abs(cr - r) > 0.004 or math.abs(cg - g) > 0.004 or math.abs(cb - b) > 0.004 then
+        for _, t in ipairs(strips) do t:SetVertexColor(r, g, b, 1) end
+    end
+end
+function D.ApplyResLooks(cfg)
+    local store = cfg.resources
+    if not store or not (store.looks or ownLooks.res) then return end
+    local now, any = GetTime(), false
+    for _, pair in ipairs({ { stanceIcon, "stance" }, { execIcon, "execute" } }) do
+        local icon = pair[1]
+        if icon then
+            icon.def = icon.def or { key = pair[2] }
+            icon.def.lookKey = pair[2]
+            D.ApplyIconLook(icon, cfg, "res", now, D.preview)
+            if icon._ownBorder or D.IconLook(cfg, "res", pair[2]) then any = true end
+        end
+    end
+    for _, pair in ipairs({ { rageBar, "rage" }, { swingMH, "swingMH" }, { swingOH, "swingOH" } }) do
+        local bar, look = pair[1], D.IconLook(cfg, "res", pair[2])
+        if bar then
+            -- (a bar's glow: the whole time, or - the rage bar - from an amount of rage up)
+            local glowOn = look and look.glow and true or false
+            if glowOn and pair[2] == "rage" and tonumber(look.rage) and not D.preview then
+                glowOn = (UnitPower("player", 1) or 0) >= tonumber(look.rage)
+            end
+            if look and look.glow or bar._ownGlows then
+                D.OwnGlow(bar, look, glowOn)
+                if look and look.glow then any = true end
+            end
+            local own = look and (type(look.border) == "table" or type(look.bg) == "table")
+            if own then
+                if type(look.border) == "table" then PaintStrips(bar.border, look.border) end
+                if type(look.bg) == "table" and bar.bg then
+                    local r, g, b = RGB(look.bg)
+                    local a = look.bg.a or look.bg[4] or 0.6
+                    local cr, cg, cb, ca = bar.bg:GetVertexColor()
+                    if not cr or math.abs(cr - r) > 0.004 or math.abs(cg - g) > 0.004 or math.abs(cb - b) > 0.004 or math.abs((ca or 1) - a) > 0.004 then
+                        bar.bg:SetVertexColor(r, g, b, a)
+                    end
+                end
+                bar._ownLook = (type(look.border) == "table" and "b" or "") .. (type(look.bg) == "table" and "g" or "")
+                any = true
+            end
+            -- (a part of it given back: the shared look paints the bar again, then what is still his)
+            local sig = own and bar._ownLook or nil
+            if bar._ownLookWas and bar._ownLookWas ~= sig then
+                if bar.ApplyLook then bar:ApplyLook() end
+                if own then
+                    if type(look.border) == "table" then PaintStrips(bar.border, look.border) end
+                    if type(look.bg) == "table" and bar.bg then
+                        local r, g, b = RGB(look.bg)
+                        bar.bg:SetVertexColor(r, g, b, look.bg.a or look.bg[4] or 0.6)
+                    end
+                end
+            end
+            bar._ownLookWas = sig
+            if not own then bar._ownLook = nil end
+        end
+    end
+    ownLooks.res = any or nil
+    D._ownLooks = (ownLooks.buffs or ownLooks.main or ownLooks.debuffs or ownLooks.res) or nil
+end
+
 local function RefreshAuraRow(cfg)
     local show = cfg.auraRow.enabled
     wipe(auraActive)
@@ -2137,8 +2413,14 @@ local function RefreshAuraRow(cfg)
         for _, icon in pairs(auraIcons) do icon:Hide() end
     end
     local list, held = auraActive, false
-    if not D.preview then list, held = W.HeldList(auraActive, auraLast, auraHold, GetTime()) end
+    if not D.preview then
+        list, held = W.HeldList(auraActive, auraLast, auraHold, GetTime())
+        HUD.Seen("warriorBuffs", #auraActive)
+    elseif Usual() then
+        CutToUsual(auraActive, "warriorBuffs", 3, 6)
+    end
     if held then WakeWhenHoldEnds() end
+    D.ApplyRowLooks(cfg, "buffs", auraActive)
     if ListMoved(list, auraLast) then
         RememberList(list, auraLast)
         W.LayoutHRow(auraAnchor, list,
@@ -2240,6 +2522,19 @@ end
 local debuffActive = {}
 local debuffLast = {}
 local debuffHold = W.NewHold()
+-- How many icons each row has up right now (the page, and the checks).
+-- the icons the buff row has up right now (the tests read their glow and border)
+-- (the bars and lone icons, for the tests)
+function D.ResParts() return { stance = stanceIcon, execute = execIcon, rage = rageBar, swingMH = swingMH, swingOH = swingOH } end
+function D.RowIcons(which)
+    if which == "main" then return mainActive elseif which == "debuffs" then return debuffActive end
+    return auraActive
+end
+function D.RowLength(which)
+    if which == "buffs" then return #auraActive end
+    if which == "debuffs" then return #debuffActive end
+    return #mainActive
+end
 
 -- one debuff icon per call; answers whether the entry is on (so the core
 -- knows to read the target)
@@ -2293,8 +2588,14 @@ local function RefreshDebuffRow(cfg)
     end
     WH.WantDebuffs(want and not D.preview)
     local list, held = debuffActive, false
-    if not D.preview then list, held = W.HeldList(debuffActive, debuffLast, debuffHold, GetTime()) end
+    if not D.preview then
+        list, held = W.HeldList(debuffActive, debuffLast, debuffHold, GetTime())
+        HUD.Seen("warriorDebuffs", #debuffActive)
+    elseif Usual() then
+        CutToUsual(debuffActive, "warriorDebuffs", 2, 3)
+    end
     if held then WakeWhenHoldEnds() end
+    if row then D.ApplyRowLooks(cfg, "debuffs", debuffActive) end
     if ListMoved(list, debuffLast) then
         RememberList(list, debuffLast)
         if row then W.LayoutHRow(debuffAnchor, list, row.iconW or 26, row.iconH or 26, row.spacing) end
@@ -2370,6 +2671,7 @@ function D:Refresh()
     end
     RefreshMainRow(cfg)
     RefreshResources(cfg)
+    D.ApplyResLooks(cfg)
     RefreshAuraRow(cfg)
     RefreshDebuffRow(cfg)
     EnsureTextTicker()

@@ -446,6 +446,12 @@ function AB.SavePosition(frame, cfg)
     end
 end
 
+-- where a bar's first button sits from its header's anchor corner
+function AB.ButtonInset(cfg)
+    local _, v, h = AB.AnchorOf(cfg)
+    return (h == "LEFT") and 5 or -3, (v == "TOP") and -3 or 5
+end
+
 -- Lays a header's buttons out in rows from its anchor corner, and sizes
 -- the overlay (the mouse-over area used for fading and dragging) around
 -- them. Pure anchoring: safe out of combat only, like every caller.
@@ -453,8 +459,7 @@ function AB.LayoutButtons(header, buttons, cfg, size, count)
     count = math.min(count or #buttons, #buttons)
     local perRow, rows, padX, padY = AB.LayoutShape(cfg, count)
     local anchor, v, h = AB.AnchorOf(cfg)
-    local ox = (h == "LEFT") and 5 or -3
-    local oy = (v == "TOP") and -3 or 5
+    local ox, oy = AB.ButtonInset(cfg)
     for i, btn in ipairs(buttons) do
         btn:ClearAllPoints()
         if i == 1 then
@@ -491,6 +496,58 @@ function AB.LayoutButtons(header, buttons, cfg, size, count)
         ov:SetSize(math.max(1, (size + padX) * perRow - padX + 8),
                    math.max(1, (size + padY) * rows - padY + 8))
     end
+    -- THE BUTTONS' OWN BOX (2026-12-04, Zac, with a picture of Edit Mode:
+    -- "the size of action bars doesnt reflect the size i have set ...
+    -- even with the border disabled still have an annoying border"). The
+    -- overlay above is 4 wider than the buttons on every side (2 and 6
+    -- when a bar grows left or up), and Edit Mode's box sat on it: the
+    -- box was bigger than the bar, and two bars snapped box to box - or a
+    -- bar snapped to the screen's edge - kept that margin between them,
+    -- whatever the space between buttons said. The block is exactly the
+    -- buttons; Edit Mode's box sits on it where the bar is a plain grid of
+    -- same-sized buttons (header._zHug: the action bars, pet, stance).
+    -- Nobody's bars move: only the box, and what snaps to what from now on.
+    local bk = header.block
+    if bk then
+        bk:ClearAllPoints()
+        bk:SetPoint(anchor, header, anchor, ox, oy)
+        bk:SetSize(math.max(1, (size + padX) * perRow - padX), math.max(1, (size + padY) * rows - padY))
+    end
+end
+
+-- The buttons' own box for a bar whose buttons are not all one size (the
+-- bags with a narrow slot or two, the taller micro buttons), under ZacUI's
+-- own look: worked out from the buttons' own sizes, row by row, the way
+-- AB.LayoutButtons chains them (a row stands as tall as its first button).
+-- Under a game look the row wears the game's art at the game's sizes and
+-- keeps the wider box. Out of combat only, like the layout itself.
+function AB.HugButtons(header, buttons, cfg, count)
+    local bk = header.block
+    if not bk then return end
+    header._zHug = nil
+    if AB.Kit and AB.Kit() ~= "zacui" then return end
+    count = math.min(count or #buttons, #buttons)
+    if count < 1 then return end
+    local perRow, rows, padX, padY = AB.LayoutShape(cfg, count)
+    local anchor = AB.AnchorOf(cfg)
+    local ox, oy = AB.ButtonInset(cfg)
+    local W, H = 0, 0
+    for r = 0, rows - 1 do
+        local w = 0
+        for c = 1, perRow do
+            local i = r * perRow + c
+            local b = (i <= count) and buttons[i] or nil
+            if b then w = w + (b:GetWidth() or 0) + (c > 1 and padX or 0) end
+        end
+        local first = buttons[r * perRow + 1]
+        if w > W then W = w end
+        H = H + (first and first:GetHeight() or 0) + (r > 0 and padY or 0)
+    end
+    if W <= 0 or H <= 0 then return end
+    bk:ClearAllPoints()
+    bk:SetPoint(anchor, header, anchor, ox, oy)
+    bk:SetSize(W, H)
+    header._zHug = true
 end
 
 -- ============================================================
@@ -842,6 +899,11 @@ function AB.NewHeader(key, name, label)
     ov:SetFrameLevel(h:GetFrameLevel())
     ov:EnableMouse(false)
     h.overlay = ov
+    -- the buttons' own box, no margin (AB.LayoutButtons)
+    local bk = CreateFrame("Frame", nil, h)
+    bk:SetFrameLevel(h:GetFrameLevel())
+    bk:EnableMouse(false)
+    h.block = bk
     AB.headers[key] = h
     return h
 end
@@ -1745,8 +1807,13 @@ function AB.MoverFor(header, cfg, onMoved)
         local mx = (h == "LEFT") and self:GetLeft() or self:GetRight()
         local my = (v == "TOP") and self:GetTop() or self:GetBottom()
         if not (mx and my) then AB.FitMover(self) return end
-        mx = mx - ((h == "LEFT") and 1 or -1) * s
-        my = my - ((v == "TOP") and 1 or -1) * s
+        -- (the box is the buttons themselves, or the overlay round them:
+        -- AB.BoxOf - the header's corner is that far from the box's)
+        local _, hug = AB.BoxOf(hdr)
+        local ix, iy = (h == "LEFT") and 1 or -1, (v == "TOP") and 1 or -1
+        if hug then ix, iy = AB.ButtonInset(cfg) end
+        mx = mx - ix * s
+        my = my - iy * s
         hdr:ClearAllPoints()
         hdr:SetPoint(anchor, UIParent, "BOTTOMLEFT", mx / s, my / s)
         AB.SavePosition(hdr, cfg)
@@ -1806,8 +1873,16 @@ function AB.MoverFor(header, cfg, onMoved)
     return m
 end
 
+-- what a bar's Edit Mode box sits on: its buttons' own box where the bar
+-- is a plain grid (AB.LayoutButtons), else the overlay round it; true
+-- when it is the buttons' box
+function AB.BoxOf(header)
+    if header._zHug and header.block then return header.block, true end
+    return header.overlay or header, false
+end
+
 function AB.FitMover(m)
-    local ov = m.header.overlay or m.header
+    local ov = AB.BoxOf(m.header)
     m:ClearAllPoints()
     m:SetPoint("TOPLEFT", ov, "TOPLEFT", 0, 0)
     m:SetPoint("BOTTOMRIGHT", ov, "BOTTOMRIGHT", 0, 0)

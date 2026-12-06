@@ -387,7 +387,7 @@ local pillDef = {}
 local function PlacePillsOn(map, list, busy, lift)
     local pad = tonumber(Look("pillPad")) or PILL_PAD
     local gap = tonumber(Look("pillGap")) or PILL_GAP
-    local stack = {}
+    local stack, placed = {}, {}
     local function To(k)
         if k == "map" then return map end
         for _, pc in ipairs(list) do if PIECE_OF[pc.key] == k then return pc.frame end end
@@ -415,6 +415,39 @@ local function PlacePillsOn(map, list, busy, lift)
                 f:ClearAllPoints()
                 f:SetPoint(point, map, point, x, top and -y or y)
                 stack[point] = (stack[point] or 0) + (f:GetHeight() or 0) + gap
+                placed[#placed + 1] = { f = f, point = point, x = x, y = y, top = top }
+            end
+        end
+    end
+    -- THE PILLS OF ONE EDGE DO NOT LIE ON EACH OTHER (2026-12-05: on the
+    -- Minimap page's sample the clock in the middle of the bottom edge and
+    -- the friends pill in its corner overlapped - a small map, or a big
+    -- text, and three pills side by side are wider than the map). Each point
+    -- was stacked on its own. Now, when a pill in the middle of an edge
+    -- would touch a pill in a corner of the same edge, the middle ones are
+    -- stood one row further in, over the corner pills. With room for all of
+    -- them side by side nothing changes.
+    local mapW = map.GetWidth and map:GetWidth() or 0
+    if mapW > 0 then
+        for _, edgeName in ipairs({ "TOP", "BOTTOM" }) do
+            local reach, tall, mids, halfMost = 0, 0, {}, 0
+            for _, pl in ipairs(placed) do
+                if pl.point == edgeName .. "LEFT" or pl.point == edgeName .. "RIGHT" then
+                    reach = math.max(reach, math.abs(pl.x) + (pl.f:GetWidth() or 0))
+                elseif pl.point == edgeName then
+                    mids[#mids + 1] = pl
+                    halfMost = math.max(halfMost, (pl.f:GetWidth() or 0) / 2)
+                end
+            end
+            for _, corner in ipairs({ edgeName .. "LEFT", edgeName .. "RIGHT" }) do
+                tall = math.max(tall, stack[corner] or 0)
+            end
+            if #mids > 0 and reach > 0 and reach + gap > mapW / 2 - halfMost then
+                for _, pl in ipairs(mids) do
+                    local y = pl.y + tall
+                    pl.f:ClearAllPoints()
+                    pl.f:SetPoint(pl.point, map, pl.point, pl.x, pl.top and -y or y)
+                end
             end
         end
     end

@@ -907,16 +907,50 @@ end
 --   on()      -> true when this HUD is enabled for this character
 --   get()     -> its test state now;  set(v)  switch it
 local editPreviews = {}
-function HUD.EditPreview(on, get, set)
-    editPreviews[#editPreviews + 1] = { on = on, get = get, set = set }
+--   now()     -> (optional) draw it this instant, for a HUD whose test only
+--                shows on its next tick (HUD.Blocks measures it at once)
+function HUD.EditPreview(on, get, set, now)
+    editPreviews[#editPreviews + 1] = { on = on, get = get, set = set, now = now }
 end
--- (2026-11-10, Zac: "the ability to show previews or hide them") it follows
--- Edit Mode's "Previews" switch (ns.WatchEditPreviews: told true when Edit
--- Mode opens with previews on or they are switched on, false when they are
--- switched off and when it closes)
+-- (2026-11-10, Zac: "the ability to show previews or hide them") it is on
+-- for the whole pass (ns.WatchEditPreviews: told true when Edit Mode opens,
+-- false when it closes). Edit Mode's "Previews" switch no longer puts it
+-- away (2026-12-05): off fades the pieces instead, so each box keeps the
+-- size and shape of the row it stands for.
+--
+-- A USUAL FIGHT, NOT EVERY ICON (2026-12-05, Zac, with two pictures of Edit
+-- Mode: "now it overlaps things but it actually doesnt. maybe instead of
+-- showing everything it only shows some stuff or reflects better"). A HUD's
+-- test shows every icon it could ever draw - 28 buffs in a row 1300 wide -
+-- which is far more than is ever up at once, so in Edit Mode its rows lay
+-- over frames they never reach in play. While Edit Mode is open
+-- (HUD.inEdit) a HUD that knows how shows what a fight really has: each
+-- row as long as the most this character has had up at once (HUD.Seen,
+-- remembered per character as it plays), and only this stance's buttons.
+-- A HUD's own "show everything" tick outside Edit Mode is unchanged, and a
+-- tick on its page brings every icon back in Edit Mode too.
+HUD.inEdit = false
+-- The most icons a row has had up at once on this character (kept in the
+-- character's saved data; a row counts itself only as it changes).
+function HUD.Seen(key, n)
+    ZacUICharDB = ZacUICharDB or {}
+    local t = ZacUICharDB.hudSeen
+    if n then
+        if not t then t = {} ZacUICharDB.hudSeen = t end
+        if n > (t[key] or 0) then t[key] = n end
+        return t[key]
+    end
+    return t and t[key] or nil
+end
+-- How long a row is drawn in Edit Mode: what was seen, never under `least`;
+-- `guess` until the character has had the row up in play.
+function HUD.UsualCount(key, least, guess)
+    return math.max(least or 1, HUD.Seen(key) or guess or least or 1)
+end
 local watch = ns.WatchEditPreviews or ns.WatchEditMode
 if watch then
     watch(function(open)
+        HUD.inEdit = open and true or false
         for _, p in ipairs(editPreviews) do
             local ok, want = pcall(p.on)
             if open then
@@ -928,6 +962,9 @@ if watch then
             elseif p.held then
                 p.held = nil
                 pcall(p.set, p.was and true or false)
+            elseif not open and ok and want and p.get() then
+                -- (its own test was already on: drawn again in full now)
+                pcall(p.set, true)
             end
         end
     end)
@@ -963,7 +1000,7 @@ function HUD.RegisterGroup(key, label, handle, store, members)
     -- dragged: it is fitted to the handle itself (exact), never to what is
     -- drawn round it, which changes as the HUD's pieces show and hide
     HUD.RegisterMover(key, label, handle, store, { exact = true, clear = false })
-    groups[key] = { handle = handle, members = members }
+    groups[key] = { handle = handle, members = members, label = (tostring(label):gsub("%s*[-:]%s*[Mm][Oo][Vv][Ee] [Aa][Ll][Ll]%s*$", "")) }
 end
 
 local function ShiftMember(m, dx, dy)
@@ -992,6 +1029,9 @@ local function WatchGroups()
         end
         if proxy and proxy:IsShown() then
             local cx, cy = proxy:GetCenter()
+            -- (HUD.ShiftGroup just moved the handle with its members: the
+            -- box catching up with it is not a drag)
+            if g.quiet and GetTime() < g.quiet then g.lastX, g.lastY = nil, nil end
             if cx and g.lastX and (cx ~= g.lastX or cy ~= g.lastY) then
                 local dx, dy = cx - g.lastX, cy - g.lastY
                 for _, m in ipairs(g.members) do ShiftMember(m, dx, dy) end
@@ -1019,6 +1059,109 @@ function HUD.SyncGroups()
             g.lastX, g.lastY = nil, nil
         end
     end
+end
+
+-- THE WHOLE HUD AS ONE BLOCK (2026-12-05, Zac: "the layout need to
+-- incorperate the hud if users decide to use the class huds as well"). The
+-- setup's layouts moved the unit frames and the raid frames with no idea a
+-- class HUD stood under the character: a HUD's rows are empty out of a fight,
+-- so nothing was "there". HUD.Blocks gives each HUD that is on as one
+-- rectangle the size of a usual fight (the same sample Edit Mode shows: it is
+-- put up, measured and put back in the same instant, so nothing is seen), and
+-- HUD.ShiftGroup moves a whole HUD by a distance, every piece together.
+--   -> { { key, label, l, b, w, h }, ... }  in UIParent units
+local blockCache
+local function UnitsOf(f)
+    local us = UIParent:GetEffectiveScale() or 1
+    local fs = f.GetEffectiveScale and f:GetEffectiveScale() or us
+    return (fs > 0 and us > 0) and fs / us or 1
+end
+local function BlockOf(g)
+    local l, b, r, t
+    local function Walk(f, depth)
+        if not f.GetChildren then return end
+        for _, c in ipairs({ f:GetChildren() }) do
+            if c.IsShown and c:IsShown() and (not c.GetAlpha or c:GetAlpha() >= 0.05 or HUD.inEdit) then
+                local cl, cb, cw, ch = c:GetRect()
+                if cl and cw and cw >= 2 and ch >= 2 then
+                    local k = UnitsOf(c)
+                    cl, cb, cw, ch = cl * k, cb * k, cw * k, ch * k
+                    if not l or cl < l then l = cl end
+                    if not b or cb < b then b = cb end
+                    if not r or cl + cw > r then r = cl + cw end
+                    if not t or cb + ch > t then t = cb + ch end
+                end
+                if depth < 3 then Walk(c, depth + 1) end
+            end
+        end
+    end
+    for _, m in ipairs(g.members) do
+        local hld = m.holder
+        -- (a piece parked or switched off in Edit Mode is not part of it)
+        if hld and hld.IsShown and hld:IsShown() then Walk(hld, 1) end
+    end
+    if not l then return nil end
+    return l, b, r - l, t - b
+end
+function HUD.Blocks(fresh)
+    local now = GetTime and GetTime() or 0
+    if blockCache and not fresh and now - blockCache.at < 4 then return blockCache.list end
+    local list, held = {}, {}
+    local fight = InCombatLockdown and InCombatLockdown()
+    local wasEdit = HUD.inEdit
+    if not fight then
+        HUD.inEdit = true
+        for _, p in ipairs(editPreviews) do
+            local ok, want = pcall(p.on)
+            if ok and want and not p.held then
+                local was = p.get() and true or false
+                pcall(p.set, true)
+                if p.now then pcall(p.now) end
+                held[#held + 1] = { p = p, was = was }
+            end
+        end
+    end
+    local keys = {}
+    for key in pairs(groups) do keys[#keys + 1] = key end
+    table.sort(keys)
+    for _, key in ipairs(keys) do
+        local g = groups[key]
+        local l, b, w, h = BlockOf(g)
+        if l and w >= 8 and h >= 8 then
+            list[#list + 1] = { key = key, label = g.label or key, l = l, b = b, w = w, h = h }
+        end
+    end
+    for _, e in ipairs(held) do
+        pcall(e.p.set, e.was)
+        if e.p.now then pcall(e.p.now) end
+    end
+    HUD.inEdit = wasEdit
+    blockCache = { at = now, list = list }
+    return list
+end
+function HUD.ShiftGroup(key, dx, dy)
+    local g = groups[key]
+    if not g or not (dx and dy) then return false end
+    if InCombatLockdown and InCombatLockdown() then return false end
+    for _, m in ipairs(g.members) do ShiftMember(m, dx, dy) end
+    if g.handle then ShiftMember({ key = key, holder = g.handle }, dx, dy) end
+    g.quiet = (GetTime and GetTime() or 0) + 1.5
+    g.lastX, g.lastY = nil, nil
+    if blockCache then
+        for _, e in ipairs(blockCache.list) do
+            if e.key == key then e.l, e.b = e.l + dx, e.b + dy end
+        end
+    end
+    return true
+end
+-- (which pieces belong to a HUD's block: the layouts leave those to the block)
+function HUD.GroupMembers()
+    local out = {}
+    for key, g in pairs(groups) do
+        out[key] = key
+        for _, m in ipairs(g.members) do out[m.key] = key end
+    end
+    return out
 end
 
 -- Shows or hides the drag proxies of every registered anchor whose key

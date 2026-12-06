@@ -61,6 +61,10 @@ local function SmallBarCommon(header, cfg, buttons, size, count, initial)
     end
     AB.Place(header, cfg, initial)
     AB.LayoutButtons(header, buttons, cfg, size, count)
+    -- (pet and stance are plain grids of same-sized buttons: Edit Mode's
+    -- box is the buttons themselves, AB.BoxOf; the bags with their narrow
+    -- slots and the taller micro buttons keep the overlay)
+    header._zHug = header.styled and true or nil
     for _, b in ipairs(buttons) do b:EnableMouse(not cfg.clickthrough) end
     -- pet and stance buttons wear the bar's button look (bag slots and
     -- micro buttons are the client's own art and keep it)
@@ -436,6 +440,8 @@ function AB.GameBagBar()
             if type(b) == "table" then AB.ClassicBagSlot(b) end
         end
     end
+    -- (pop-out bags on the game's own bar: POP-OUT BAGS, further down)
+    if AB.GameBagPop then AB.GameBagPop() end
 end
 function AB.GameMicro()
     local mm = _G.MicroMenu
@@ -488,8 +494,9 @@ end
 -- away a slot is see-through and takes no clicks, and keeps its place in
 -- the row: nothing moves and nothing protected is touched, so the arrow
 -- works in a fight. While an item is on the cursor they are out, to drop
--- it on a bag. Only ZacUI's own bag bar (WoW Forever under a game look
--- keeps the game's own bar).
+-- it on a bag. This part is ZacUI's own bag bar; WoW Forever under a
+-- game look keeps the game's own bar, which has the same arrow from
+-- AB.GameBagPop further down.
 -- ============================================================
 local popArrow
 local cursorItem = false
@@ -581,6 +588,188 @@ local function PopFit(cfg, size)
     PaintPop()
 end
 
+-- POP-OUT BAGS ON THE GAME'S OWN BAG BAR (2026-12-05, Zac, on WoW Forever
+-- under Classic WoW UI: "you never did the collapable bag menu thing i told
+-- you about that ellesmereui does"). It was built for ZacUI's own bag bar
+-- only; on WoW Forever under a game look ZacUI keeps the game's bar, and
+-- the tick box was greyed out there - the one place he plays. Same tick,
+-- same saved state (cfg.popout, cfg.collapsed): an arrow of ZacUI's on the
+-- seam between the backpack and the first bag. The game's buttons are
+-- never moved, hidden or re-parented: tucked away they are see-through and
+-- take no clicks (alpha and mouse only), so the arrow works in a fight.
+-- Under WoW Forever's own look the bar's frame and dividers go with them.
+-- A client whose bag bar has an arrow of its own (retail's
+-- BagBarExpandToggle) keeps that one: nothing is added there.
+local gameArrow
+local gameCursor = false
+local function GameOwnToggle()
+    local t = _G.BagBarExpandToggle
+    return type(t) == "table" and t.IsShown and t:IsShown() and true or false
+end
+AB.GameBagOwnToggle = GameOwnToggle
+local function GamePopOn(cfg)
+    return cfg and cfg.popout and not GameOwnToggle() and true or false
+end
+-- the game's bag buttons that tuck away (every one of them but the backpack)
+local function GameTuckable()
+    local out = {}
+    for _, name in ipairs(GAME_BAGS) do
+        local b = _G[name]
+        if type(b) == "table" and b ~= _G.MainMenuBarBackpackButton and b.SetAlpha then out[#out + 1] = b end
+    end
+    return out
+end
+-- the bag next to the backpack, as the game has laid the row out
+local function GameNeighbour(pack)
+    local px, py = pack:GetCenter()
+    if not px then return nil end
+    local best, bestD
+    for _, b in ipairs(GameTuckable()) do
+        if b.IsShown and b:IsShown() then
+            local x, y = b:GetCenter()
+            if x then
+                local d = math.abs(x - px) + math.abs(y - py)
+                if not bestD or d < bestD then best, bestD = b, d end
+            end
+        end
+    end
+    return best
+end
+local function GamePaint()
+    local profile = AB.Profile and AB.Profile()
+    local cfg = profile and profile.bagbar
+    local pack = _G.MainMenuBarBackpackButton
+    if not (cfg and type(pack) == "table") then return end
+    local on = GamePopOn(cfg)
+    local out = (not on) or (not cfg.collapsed) or gameCursor
+    -- (only ever touched once the tick has been on: off from the start,
+    -- the game's bar is exactly as the game has it)
+    if on or AB._gamePopTouched then
+        AB._gamePopTouched = on or nil
+        local fight = InCombatLockdown and InCombatLockdown()
+        for _, b in ipairs(GameTuckable()) do
+            b:SetAlpha(out and 1 or 0)
+            if not (fight and b.IsProtected and b:IsProtected()) then b:EnableMouse(out) end
+        end
+        local bar = _G.BagsBar
+        if type(bar) == "table" and AB.Kit() == "forever" then
+            local art = rawget(bar, "BorderArt")
+            if type(art) == "table" and art.SetAlpha then art:SetAlpha(out and 1 or 0) end
+            for _, key in ipairs({ "HorizontalDividersPool", "VerticalDividersPool" }) do
+                local pool = rawget(bar, key)
+                if type(pool) == "table" and pool.EnumerateActive then
+                    for d in pool:EnumerateActive() do if d.SetAlpha then d:SetAlpha(out and 1 or 0) end end
+                end
+            end
+        end
+    end
+    local a = gameArrow
+    if not a then return end
+    local near = on and pack.IsVisible and pack:IsVisible() and GameNeighbour(pack) or nil
+    if not near then a:Hide() return end
+    -- where: on the seam between the backpack and the bag beside it, in the
+    -- buttons' own units
+    local s = (pack:GetEffectiveScale() or 1) / ((UIParent:GetEffectiveScale() or 1))
+    if not (s > 0) then s = 1 end
+    a:SetScale(s)
+    a:SetFrameStrata(pack:GetFrameStrata() or "MEDIUM")
+    a:SetFrameLevel((pack:GetFrameLevel() or 1) + 6)
+    local px, py = pack:GetCenter()
+    local nx, ny = near:GetCenter()
+    local pw, ph = pack:GetWidth() or 37, pack:GetHeight() or 37
+    local side
+    a:ClearAllPoints()
+    if math.abs(nx - px) >= math.abs(ny - py) then
+        local left = nx < px
+        local gap = left and ((pack:GetLeft() or 0) - (near:GetRight() or 0)) or ((near:GetLeft() or 0) - (pack:GetRight() or 0))
+        gap = math.max(0, gap)
+        side = left and "RIGHT" or "LEFT"
+        a:SetSize(math.max(12, math.min(POP_W, gap)), math.floor(ph * 0.62 + 0.5))
+        a:SetPoint("CENTER", pack, left and "LEFT" or "RIGHT", (left and -1 or 1) * gap / 2, 0)
+    else
+        local above = ny > py
+        local gap = above and ((near:GetBottom() or 0) - (pack:GetTop() or 0)) or ((pack:GetBottom() or 0) - (near:GetTop() or 0))
+        gap = math.max(0, gap)
+        side = above and "DOWN" or "UP"
+        a:SetSize(math.floor(pw * 0.62 + 0.5), math.max(12, math.min(POP_W, gap)))
+        a:SetPoint("CENTER", pack, above and "TOP" or "BOTTOM", 0, (above and 1 or -1) * gap / 2)
+    end
+    a.side = side
+    a:Show()
+    -- out: it points at the backpack (tuck them in); tucked: away from it
+    local t = a.tex
+    if side == "RIGHT" or side == "LEFT" then
+        t:SetTexture(ns.TEX_ARROWL)
+        t:SetSize(8, 12)
+        local pointsLeft = (side == "LEFT") == out
+        if pointsLeft then t:SetTexCoord(0, 1, 0, 1) else t:SetTexCoord(1, 0, 0, 1) end
+    else
+        t:SetTexture(ns.TEX_ARROW)
+        t:SetSize(12, 8)
+        local pointsDown = (side == "DOWN") == out
+        if pointsDown then t:SetTexCoord(0, 1, 0, 1) else t:SetTexCoord(0, 1, 1, 0) end
+    end
+    local hot = a:IsMouseOver()
+    local c = ns.GetColor(hot and "ui" or "text", hot and "accent" or "normal")
+    t:SetVertexColor(c.r, c.g, c.b, 1)
+    a.plate:SetVertexColor(0, 0, 0, hot and 0.85 or 0.6)
+end
+AB.PaintGameBagPop = GamePaint
+function AB.GameBagPop()
+    local profile = AB.Profile and AB.Profile()
+    local cfg = profile and profile.bagbar
+    local pack = _G.MainMenuBarBackpackButton
+    if not (cfg and type(pack) == "table") then return end
+    if GamePopOn(cfg) and not gameArrow then
+        local a = CreateFrame("Button", "ZacUIGameBagPopArrow", UIParent)
+        a:RegisterForClicks("LeftButtonUp")
+        a.plate = a:CreateTexture(nil, "BACKGROUND")
+        a.plate:SetAllPoints()
+        a.plate:SetTexture("Interface\\Buttons\\WHITE8X8")
+        a.tex = a:CreateTexture(nil, "ARTWORK")
+        a.tex:SetPoint("CENTER")
+        a:SetScript("OnClick", function()
+            local c = AB.Profile().bagbar
+            if c.collapsed then c.collapsed = nil else c.collapsed = true end
+            GamePaint()
+            if GameTooltip:IsOwned(a) then a:GetScript("OnEnter")(a) end
+        end)
+        a:SetScript("OnEnter", function(self)
+            local c = AB.Profile().bagbar
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            GameTooltip:AddLine("Bags")
+            GameTooltip:AddLine(c.collapsed and "Click: bring the bags out." or "Click: tuck the bags away.", 1, 1, 1)
+            GameTooltip:AddLine("An item you pick up brings them out, to drop it on a bag.", 0.7, 0.7, 0.7, true)
+            GameTooltip:Show()
+            GamePaint()
+        end)
+        a:SetScript("OnLeave", function() GameTooltip:Hide() GamePaint() end)
+        -- an item on the cursor: the bags out while it is there (one call
+        -- each, nothing on a timer)
+        a:SetScript("OnEvent", function()
+            local was = gameCursor
+            gameCursor = (GetCursorInfo and GetCursorInfo() == "item") and true or false
+            if gameCursor ~= was then GamePaint() end
+        end)
+        pcall(a.RegisterEvent, a, "CURSOR_CHANGED")
+        pcall(a.RegisterEvent, a, "CURSOR_UPDATE")
+        a:Hide()
+        gameArrow = a
+        -- the game lays its bags out again, or shows / hides the backpack:
+        -- the arrow follows, and what is tucked stays tucked
+        local bar = _G.BagsBar
+        if type(bar) == "table" and type(bar.Layout) == "function" then
+            hooksecurefunc(bar, "Layout", function() GamePaint() end)
+        end
+        if pack.HookScript then
+            pack:HookScript("OnShow", function() GamePaint() end)
+            pack:HookScript("OnHide", function() GamePaint() end)
+        end
+    end
+    if not GamePopOn(cfg) then gameCursor = false end
+    GamePaint()
+end
+
 local function ApplyBagBar(profile)
     local cfg = profile.bagbar
     if AB.GameExtras() then AB.GameBagBar() return end
@@ -593,6 +782,7 @@ local function ApplyBagBar(profile)
                 if bagbar.cfg and bagbar.cfg.enabled and not InCombatLockdown() then
                     AB.LayoutButtons(bagbar, bagbar.buttons, bagbar.cfg, 37, #bagbar.buttons)
                     PopFit(bagbar.cfg, 37)
+                    AB.HugButtons(bagbar, bagbar.buttons, bagbar.cfg, #bagbar.buttons)
                 end
             end)
         end
@@ -715,6 +905,8 @@ local function ApplyBagBar(profile)
             if AB.Kit() == "classic" and AB.Modern2004() and b ~= popArrow then AB.ClassicBagSlot(b) end
         end
     end
+    -- (Edit Mode's box: the slots themselves, narrow ones and all - AB.HugButtons)
+    AB.HugButtons(bagbar, bagbar.buttons, cfg, #bagbar.buttons)
     -- (just seated on the client's row: centred on it at the row's real size,
     -- and once more a frame later - AB.ReSeat)
     if seated then rawset(bagbar, "_zSeated", true) end
@@ -935,6 +1127,9 @@ function AB.LayoutMicro(header, buttons, cfg)
     AB.LayoutButtons(header, buttons, lay, 32, #buttons)
     for _, b in ipairs(buttons) do b:SetSize(32, 40) end
     if header.overlay then header.overlay:SetHeight(math.max(header.overlay:GetHeight(), 48)) end
+    -- (Edit Mode's box: the buttons themselves - AB.HugButtons; the preview's
+    -- look-alike has no such box and is left alone)
+    if header.block then AB.HugButtons(header, buttons, lay, #buttons) end
 end
 
 local function MicroLayout()

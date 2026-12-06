@@ -280,6 +280,138 @@ local function LayoutTexts(h)
     h._zLabelInside = inside
 end
 
+-- NAMES THAT DO NOT LIE ON EACH OTHER (2026-12-05, Zac, a picture of Edit
+-- Mode with a class HUD's seven boxes in a cluster: "wtf is this mess" -
+-- "Warrior HUD Swing Timers" under "...MOVE ALL", "Stance Icon" under
+-- "Cooldown Grid"). Every name that sits outside its box went to the same
+-- corner, the top left, whatever was already there. In Edit Mode the names
+-- are now placed together: each takes the first of six spots round its box
+-- (above left, below left, above right, below right, beside it right, beside
+-- it left) where it lies on no other name, and as little as it can on another
+-- box. A name with no free spot is put away (the box still says what it is
+-- under the mouse); the picked box's name is placed first and always shows.
+local function UnitsK(f)
+    local us = UIParent:GetEffectiveScale() or 1
+    local fs = f.GetEffectiveScale and f:GetEffectiveScale() or us
+    return (us > 0 and fs > 0) and fs / us or 1
+end
+-- every box that is up: { h, l, b, w, h } in UIParent's units
+function Kit.BoxRects(skip)
+    local out = {}
+    for h in pairs(dressed) do
+        if h ~= skip and h.IsShown and h:IsShown() then
+            local l, b, w, ht = h:GetLeft(), h:GetBottom(), h:GetWidth(), h:GetHeight()
+            if l and b and w and ht and w > 0 and ht > 0 then
+                local k = UnitsK(h)
+                out[#out + 1] = { box = h, l = l * k, b = b * k, w = w * k, h = ht * k, k = k }
+            end
+        end
+    end
+    return out
+end
+local LABEL_SPOTS = {
+    { "BOTTOMLEFT", "TOPLEFT", 4, 4 }, { "TOPLEFT", "BOTTOMLEFT", 4, -4 },
+    { "BOTTOMRIGHT", "TOPRIGHT", -4, 4 }, { "TOPRIGHT", "BOTTOMRIGHT", -4, -4 },
+    { "LEFT", "RIGHT", 8, 0 }, { "RIGHT", "LEFT", -8, 0 },
+}
+local function Lap(a, c)
+    local w = math.min(a.l + a.w, c.l + c.w) - math.max(a.l, c.l)
+    local h = math.min(a.b + a.h, c.b + c.h) - math.max(a.b, c.b)
+    if w <= 0 or h <= 0 then return 0 end
+    return w * h
+end
+function Kit.Declutter()
+    if not Kit.edit then return end
+    local boxes = Kit.BoxRects()
+    local sw, sh = UIParent:GetWidth() or 1024, UIParent:GetHeight() or 768
+    local list = {}
+    for _, bx in ipairs(boxes) do
+        local h = bx.box
+        local lab = h._zLabel
+        if lab and not rawget(h, "_zDragging") then
+            if rawget(h, "_zLabelHid") then
+                rawset(h, "_zLabelHid", nil)
+                lab:Show()
+                local tag = rawget(h, "_zTag")
+                if tag and rawget(h, "_zClear") then tag:Show() end
+            end
+            if not rawget(h, "_zLabelInside") and (lab:GetText() or "") ~= "" then
+                bx.first = (Kit.selected == h or rawget(h, "_zHover")) and 0 or 1
+                bx.name = tostring(lab:GetText())
+                list[#list + 1] = bx
+            end
+        end
+    end
+    -- (boxes are refitted twice a second while Edit Mode is open: when no box
+    -- has moved or changed since the last pass, the names stand as they are)
+    local parts = { tostring(Kit.selected) }
+    for _, bx in ipairs(list) do
+        parts[#parts + 1] = ("%s:%d,%d,%d,%d,%d"):format(bx.name, bx.l, bx.b, bx.w, bx.h, bx.first)
+    end
+    table.sort(parts)
+    local sig = #boxes .. "|" .. table.concat(parts, "|")
+    if sig == Kit._declSig then return end
+    Kit._declSig = sig
+    -- (the picked box first, then the bigger boxes: a small piece's name gives way)
+    table.sort(list, function(a, c)
+        if a.first ~= c.first then return a.first < c.first end
+        local aa, ca = a.w * a.h, c.w * c.h
+        if aa ~= ca then return aa > ca end
+        return a.name < c.name
+    end)
+    local placed = {}
+    for _, bx in ipairs(list) do
+        local h, lab = bx.box, bx.box._zLabel
+        local k = bx.k
+        local lw, lh = ((lab:GetStringWidth() or 40) + 8) * k, ((lab:GetStringHeight() or 10) + 4) * k
+        local best, bestCost, bestRect
+        for i, sp in ipairs(LABEL_SPOTS) do
+            local ax = sp[2]:find("LEFT") and bx.l or (bx.l + bx.w)
+            local ay = sp[2]:find("TOP") and (bx.b + bx.h) or sp[2]:find("BOTTOM") and bx.b or (bx.b + bx.h / 2)
+            local px, py = ax + sp[3] * k, ay + sp[4] * k
+            -- (the name's own rectangle, its dark tag round it included)
+            local l = sp[1]:find("LEFT") and (px - 4 * k) or (px - lw + 4 * k)
+            local b = sp[1]:find("TOP") and (py - lh + 2 * k) or sp[1]:find("BOTTOM") and (py - 2 * k) or (py - lh / 2)
+            local r = { l = l, b = b, w = lw, h = lh }
+            if r.l >= 0 and r.b >= 0 and r.l + r.w <= sw and r.b + r.h <= sh then
+                local clash = false
+                for _, q in ipairs(placed) do if Lap(r, q) > 0 then clash = true break end end
+                if not clash then
+                    local cost = (i - 1) * 0.04
+                    for _, o in ipairs(boxes) do
+                        if o.box ~= h then cost = cost + Lap(r, o) / (lw * lh) end
+                    end
+                    if not bestCost or cost < bestCost - 0.0001 then best, bestCost, bestRect = sp, cost, r end
+                end
+            end
+        end
+        rawset(h, "_zLabelSpot", best)
+        if best then
+            lab:ClearAllPoints()
+            lab:SetPoint(best[1], h, best[2], best[3], best[4])
+            placed[#placed + 1] = bestRect
+        elseif bx.first == 0 then
+            placed[#placed + 1] = { l = bx.l + 4 * k, b = bx.b + bx.h + 2 * k, w = lw, h = lh }
+        else
+            rawset(h, "_zLabelHid", true)
+            lab:Hide()
+            local tag = rawget(h, "_zTag")
+            if tag then tag:Hide() end
+        end
+    end
+    Kit.declutterN = (Kit.declutterN or 0) + 1
+end
+local declutterDue
+function Kit.DeclutterSoon()
+    if declutterDue or not Kit.edit then return end
+    declutterDue = true
+    C_Timer.After(0.05, function()
+        declutterDue = nil
+        local ok, err = pcall(Kit.Declutter)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end)
+end
+
 -- smaller boxes above bigger ones (a box inside another stays grabbable)
 local function Restack(h)
     local w, ht = h:GetWidth() or 0, h:GetHeight() or 0
@@ -303,8 +435,25 @@ function Kit.Refresh(h)
     Restack(h)
     Paint(h)          -- (decides whether it is see-through now)
     LayoutTexts(h)
+    -- (the names' own pass chose a spot for this one: it keeps it until that
+    -- pass runs again, so a box refitted twice a second does not make its
+    -- name jump to the corner and back)
+    local spot = Kit.edit and rawget(h, "_zLabelSpot")
+    if spot and h._zLabel and not rawget(h, "_zLabelInside") and not rawget(h, "_zDragging") then
+        h._zLabel:ClearAllPoints()
+        h._zLabel:SetPoint(spot[1], h, spot[2], spot[3], spot[4])
+    end
     Paint(h)          -- (the tag and the line under the name follow the layout)
+    if Kit.edit and rawget(h, "_zLabelHid") and not rawget(h, "_zDragging") then
+        local tag = rawget(h, "_zTag")
+        if tag then tag:Hide() end
+    elseif rawget(h, "_zLabelHid") and h._zLabel then
+        rawset(h, "_zLabelHid", nil)
+        h._zLabel:Show()
+        Kit._declSig = nil
+    end
     if Kit.edit and Kit.edit.coords and Kit.edit.coords() then Kit.UpdateReadout(h) end
+    if Kit.edit then Kit.DeclutterSoon() end
 end
 
 -- bring one box above the others (nil: none raised)
@@ -494,6 +643,7 @@ function Kit.Select(h)
     Kit.selected = h
     if old and old ~= h and Spec(old) then Paint(old) Kit.UpdateReadout(old) end
     if h and Spec(h) then Paint(h) Kit.UpdateReadout(h) end
+    if Kit.edit and old ~= h then Kit.DeclutterSoon() end
 end
 
 local function Hover(h, on)
@@ -756,6 +906,14 @@ local pending = {}      -- [key] = "apply" | "reset": waits for combat to end
 --                    the scale is set on this frame itself, so its saved
 --                    spot is rewritten to stay put); false: none; nil: the
 --                    registry's own (ZacUIDB.moverScale)
+--   box              fn() -> a list of frames: what the piece DRAWS, when
+--                    its frame is bigger than that (a bar of buttons with
+--                    an unseen margin round them). Edit Mode's box is then
+--                    exactly those frames - the size seen, and what snaps
+--                    to what - and a drop puts THEM where the box was. nil
+--                    or an empty list: the frame and its shown children,
+--                    as ever. (2026-12-04, Zac: "other bars still have the
+--                    same issue like potion and consumables bar weapon bar")
 --   sizes            its other sizes, for Edit Mode's size rows (width,
 --                    height, icon size, spacing ...): a list, or a function
 --                    returning one, of { label, unit, min, max, step, fine,
@@ -833,10 +991,14 @@ local function RegisterMover(key, label, getFrame, defPoint, defX, defY, reflow,
         m.screen = opts.screen
         m.scale = opts.scale
         m.sizes = opts.sizes
+        m.box = opts.box
         -- (2026-12-02) sample(on): the piece shows a sample of itself while
         -- Edit Mode is open, until sample(false); about: what it is, in a
         -- few words, for its box while it draws nothing
         m.sample = opts.sample
+        -- (its sample draws outside its own frame too: put away, not
+        -- faded, when its preview is hidden - UIF_EditMode)
+        m.sampleSpills = opts.sampleSpills
         m.about = opts.about
         m.on = opts.on          -- function() -> the piece is switched on
         -- (the words its part of its settings page is found by, when its
@@ -969,6 +1131,28 @@ local function DrawnRect(f, l, b, w, h)
     return l, b, r - l, t - b
 end
 
+-- what the piece says it draws (opts.box): one box round those frames, in
+-- UIParent units; nil when it says nothing or none of them is up
+local function OwnBox(m)
+    if type(m.box) ~= "function" then return nil end
+    local ok, list = pcall(m.box)
+    if not ok or type(list) ~= "table" then return nil end
+    local l, b, r, t
+    for _, c in ipairs(list) do
+        if type(c) == "table" and c.IsShown and c:IsShown() then
+            local cl, cb, cw, ch = FrameRect(c)
+            if cl then
+                if not l or cl < l then l = cl end
+                if not b or cb < b then b = cb end
+                if not r or cl + cw > r then r = cl + cw end
+                if not t or cb + ch > t then t = cb + ch end
+            end
+        end
+    end
+    if not l then return nil end
+    return l, b, r - l, t - b
+end
+
 local function SetFramePos(f, point, x, y)
     f:ClearAllPoints()
     f:SetPoint(point or "CENTER", UIParent, point or "CENTER", x or 0, y or 0)
@@ -1052,7 +1236,11 @@ local function FitProxy(p)
     -- the box covers what is drawn; the numbers follow the frame itself,
     -- so the gap between the two centres is kept for the drop
     local dl, db, dw, dh = l, b, w, h
-    if f and FrameRect(f) and not m.exact then dl, db, dw, dh = DrawnRect(f, l, b, w, h) end
+    if f and FrameRect(f) and not m.exact then
+        -- (what the piece says it draws, when it says: no unseen margin)
+        local ol, ob, ow, oh = OwnBox(m)
+        if ol then dl, db, dw, dh = ol, ob, ow, oh else dl, db, dw, dh = DrawnRect(f, l, b, w, h) end
+    end
     p._fw, p._fh = w, h
     p._dw, p._dh = dw, dh
     p._ox, p._oy = (dl + dw / 2) - (l + w / 2), (db + dh / 2) - (b + h / 2)
@@ -1167,6 +1355,8 @@ local function Drawn(f)
     if not f or not f.IsVisible or not f:IsVisible() then return false end
     local a = f.GetEffectiveAlpha and f:GetEffectiveAlpha() or 1
     if (a or 0) < 0.05 then return false end
+    -- (its own alpha too: a preview hidden in Edit Mode is this frame at 0)
+    if (f.GetAlpha and f:GetAlpha() or 1) < 0.05 then return false end
     local w, h = f:GetWidth() or 0, f:GetHeight() or 0
     if w < 2 or h < 2 then return false end
     return HasContent(f, 3)

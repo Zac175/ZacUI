@@ -388,6 +388,21 @@ local grainBox = {}             -- { u0, v0, u1, v1, hu =, amount = } as last la
 -- view lays it again.
 local GRAIN_TILES_MAX = 512
 local function Real(x) return type(x) == "number" and x == x and x > -math.huge and x < math.huge end
+-- A NUMBER THAT IS NOT ONE, ASKED BY ITS NAME (2026-12-05, Zac, WoW Forever: the report this file
+-- makes when the game refuses the grain's coordinates came back with "coords -nan(ind) ... hu
+-- -nan(ind) hv -nan(ind) ... tile -nan(ind)"). The view's half-sizes were not-a-number - the map
+-- asked for a view before it had a size, nothing times no-zoom - and Real() above let them
+-- through: on that client a not-a-number passes "x == x" and "x > 0", the comparisons every other
+-- client fails it on. So the view's own numbers are also asked what they print as: nan,
+-- -nan(ind), inf, 1.#IND, 1.#QNAN and 1.#INF all have an "n" or a "#" in them, and no real
+-- number does. Only the view's few numbers are asked this way (a string each), not every
+-- coordinate worked out from them.
+local function Named(x)
+	if not Real(x) then return false end
+	local s = tostring(x)
+	return not (s:find("n", 1, true) or s:find("#", 1, true))
+end
+S.RealNumber = Named
 
 local function UpdateGrain(layer, u, v, hu, hv, amount)
 	if not grain then
@@ -400,7 +415,7 @@ local function UpdateGrain(layer, u, v, hu, hv, amount)
 	end
 	local gb = grainBox
 	local W, H = S.Size()
-	if not (Real(u) and Real(v) and Real(hu) and Real(hv) and Real(amount) and Real(W) and Real(H)
+	if not (Named(u) and Named(v) and Named(hu) and Named(hv) and Real(amount) and Real(W) and Real(H)
 		and hu > 0 and hv > 0 and W > 0 and H > 0) or amount <= 0.01 then
 		if gb.amount ~= 0 then
 			for _, g in ipairs(grain) do g.tex:Hide() end
@@ -426,9 +441,28 @@ local function UpdateGrain(layer, u, v, hu, hv, amount)
 		local ku, kv = math.floor(tu0), math.floor(tv0)
 		local tu1, tv1 = u1 * W / size - ku, v1 * H / size - kv
 		-- (see A VIEW THE GRAIN CANNOT BE LAID ON)
+		-- THE CLIENT HAS THE LAST WORD (2026-12-05, WoW Forever again, ZacUI 3.0.24: "TexCoord
+		-- out of range" a third time, with every number here a real one between 0 and
+		-- GRAIN_TILES_MAX - which coordinates that client refuses is its own secret).
+		-- So the coordinates are handed over under pcall: refused, this layer is simply not
+		-- laid for this view and the map carries on. The numbers it refused are kept
+		-- (S.grainRefused, and in the map's saved settings) and reported ONCE a session through
+		-- the error handler - no more often than the error itself came before - so the next
+		-- report says exactly what was refused instead of leaving it to be guessed.
+		local laid = false
 		if Real(tu0) and Real(tv0) and Real(tu1) and Real(tv1) and Real(a)
-			and tu1 <= GRAIN_TILES_MAX + 1 and tv1 <= GRAIN_TILES_MAX + 1 then
-			g.tex:SetTexCoord(tu0 - ku, tu1, tv0 - kv, tv1)
+			and tu1 <= GRAIN_TILES_MAX + 1 and tv1 <= GRAIN_TILES_MAX + 1
+			and tu1 > tu0 - ku and tv1 > tv0 - kv then
+			laid = pcall(g.tex.SetTexCoord, g.tex, tu0 - ku, tu1, tv0 - kv, tv1)
+			if not laid and not S.grainRefused then
+				S.grainRefused = ("coords %.9g %.9g %.9g %.9g  view u %.9g v %.9g hu %.9g hv %.9g  map %.9g x %.9g  tile %.9g"):format(
+					tu0 - ku, tu1, tv0 - kv, tv1, u, v, hu, hv, W, H, size)
+				-- (kept in the map's saved settings, no longer raised as an error: the one report
+				-- that was wanted came - not-a-number half-sizes, see Named above)
+				if mod and mod.db then mod.db.grainRefused = S.grainRefused end
+			end
+		end
+		if laid then
 			S.PlaceWorld(g.tex, u0, v0, u1, v1)
 			g.tex:SetAlpha(a)
 			g.tex:SetShown(a > 0.004)   -- (an octave crossfaded out still costs the whole view: hidden)

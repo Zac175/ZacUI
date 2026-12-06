@@ -770,6 +770,7 @@ PR.MainIconList = MAIN_DEFS
 -- The grid's fill order: the seventeen in the order they always had, the
 -- new ones among them (rotation first, then cooldowns, racial, trinkets,
 -- items).
+
 local MAIN_ORDER = {}
 do
     local byKey = {}
@@ -1350,6 +1351,21 @@ end
 -- the HUD's pieces show while it is on - or always, on the preview's sample
 local function On(V, cfg) return (cfg.enabled or V.sample) and true or false end
 
+-- AN ICON'S OWN GLOW AND BORDER (2026-12-05, Zac: "it shouldnt just be for
+-- active buffs i want that lvl of customization for all bars and stuff";
+-- "if its not done ... finish it"). The Warrior HUD's own code does it for
+-- this HUD's three rows too (HUD_Warrior_Display, D.ApplyRowLooks: the same
+-- icons, the same settings shape - cfg.mainRow.looks, cfg.auraRow.looks,
+-- cfg.debuffRow.looks). Nothing is done for a row with no look set. A view
+-- that is not the live one (the page's sample) always shows a glow.
+function PR.RowLooks(V, cfg, row, active)
+    local WD = ns.WarriorHUD and ns.WarriorHUD.Display
+    if not (WD and WD.ApplyRowLooks) then return end
+    V.lookFlags = V.lookFlags or {}
+    WD.ApplyRowLooks(cfg, row, active, (V ~= LIVE) or (PR.preview and true or false), V.lookFlags)
+end
+PR.lookPicks = {}
+
 local function RefreshMainRow(V, cfg)
     local VS = V.S
     wipe(V.mainActive)
@@ -1387,6 +1403,7 @@ local function RefreshMainRow(V, cfg)
     end
     -- (the equipped trinkets are read only while one is on the grid)
     if V == LIVE then PR.wantTrinkets = trinkets end
+    PR.RowLooks(V, cfg, "main", V.mainActive)
     HUD.LayoutGrid(V.memo.main, V.mainActive, V.Main, m.rows or DEFAULTS.mainRow.rows,
         m.spacing or 4)
 end
@@ -1471,6 +1488,7 @@ local function RefreshDebuffRow(V, cfg)
         end
     end
     local size = d.iconSize or 26
+    PR.RowLooks(V, cfg, "debuffs", V.debuffActive)
     HUD.LayoutRow(V.memo.debuff, V.debuffActive, V.Debuffs, size, size, d.spacing or 4)
 end
 
@@ -1533,6 +1551,7 @@ local function RefreshBuffRow(V, cfg)
             if shown then V.buffActive[#V.buffActive + 1] = icon end
         end
     end
+    PR.RowLooks(V, cfg, "buffs", V.buffActive)
     HUD.LayoutRow(V.memo.buff, V.buffActive, V.Buffs, size, size, a.spacing or 4)
 end
 
@@ -2324,6 +2343,20 @@ local function Tab_Look(L, cfg)
     end
     HUD.ColorGrid(L, entries)
     L:EndCard()
+
+    -- (a glow and a border for one icon of the grid, the buffs, the debuffs)
+    local WHx = ns.WarriorHUD
+    if WHx and WHx.LookCard then
+        local function Items(list)
+            local out = {}
+            for _, def in ipairs(list or {}) do out[#out + 1] = { key = def.key, label = def.label or def.key } end
+            return out
+        end
+        local wake = function() if PR.Display and PR.Display.Refresh then PR.Display:Refresh() end end
+        WHx.LookCard(L, cfg, "main", { items = Items(PR.MainIconList), picks = PR.lookPicks, wake = wake })
+        WHx.LookCard(L, cfg, "buffs", { items = Items(PR.BuffList), picks = PR.lookPicks, wake = wake })
+        WHx.LookCard(L, cfg, "debuffs", { items = Items(PR.DebuffList), picks = PR.lookPicks, wake = wake })
+    end
 
     HUD.SharedLookCards(L)
 end

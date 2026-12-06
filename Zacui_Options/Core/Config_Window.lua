@@ -798,6 +798,8 @@ local function OnWindowHide()
     if ns.Profiles and ns.Profiles.WriteBack then pcall(ns.Profiles.WriteBack) end
     -- a look picked but not applied is dropped with the window (Core_Look)
     if ns.Look and ns.Look.Discard then ns.Look.Discard() end
+    -- opened from a box in Edit Mode: Edit Mode comes back (UIF_EditMode)
+    if ns.EditModeConfigClosed then ns.EditModeConfigClosed() end
 end
 
 -- ============================================================
@@ -1489,6 +1491,9 @@ function ns.ConfigWindowCard(L)
 end
 
 local function OpenConfig(pageId)
+    -- never up together with Edit Mode: it steps aside, and comes back
+    -- when this window closes (UIF_EditMode)
+    if ns.EditModeAside then ns.EditModeAside() end
     if not window then UI.SettingsBuild(Build) end
     if pageId then ConfigState().selected = pageId end
     if window:IsShown() then

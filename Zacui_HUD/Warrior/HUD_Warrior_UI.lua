@@ -77,11 +77,27 @@ local function Check(L, label, checked, onSet, indent)
 end
 
 local function PreviewCheck(L)
-    return Check(L, "Show every enabled icon on screen (test)",
+    local w = Check(L, "Show every enabled icon on screen (test)",
         WH.Display and WH.Display.preview or false,
         function(v)
             if WH.Display then WH.Display:SetPreview(v) end
         end)
+    -- Edit Mode draws a usual fight (2026-12-05): each row as long as this
+    -- character has had it, this stance's buttons. This tick: every icon there too.
+    local cfg = WH.Store and WH.Store()
+    if cfg then
+        local all = Check(L, "Edit Mode shows every icon too", cfg.editAll and true or false, function(v)
+            cfg.editAll = v and true or nil
+            if WH.Display and WH.Display.InvalidateLayout then WH.Display:InvalidateLayout() end
+            if WH.Wake then WH.Wake() end
+        end)
+        if all and UI.Tooltip then
+            UI.Tooltip(all, "Edit Mode shows every icon too", "Off: in Edit Mode the HUD is drawn as in a usual fight - each row as long as "
+                .. "the most this character has had up at once, and only this stance's buttons - so its boxes are the room it really takes. "
+                .. "On: every enabled icon, as the test above.")
+        end
+    end
+    return w
 end
 
 local STANCE_ITEMS = {
@@ -489,6 +505,9 @@ local function UpdateWarriorSample(canvas, P)
         end
     end
     for _, icon in pairs(st.grid) do if not seen[icon] then icon:Hide() end end
+    if D.ApplyIconLook then
+        for _, icon in ipairs(list) do if icon.def then D.ApplyIconLook(icon, cfg, "main", now, true) end end
+    end
     W.LayoutMainRow(st.anchors.Main, list, cfg.mainRow.rows, cfg.mainRow.spacing)
 
     -- the active buff row: a handful up with timers (one with stacks)
@@ -496,7 +515,16 @@ local function UpdateWarriorSample(canvas, P)
     wipe(alist)
     if show.AuraRow then
         local want = combat and 7 or 2
+        -- (the buff whose glow is being set on the Buff row tab comes first,
+        -- so what is being changed is always in the sample)
+        local order = st.auraOrder or {}
+        st.auraOrder = order
+        wipe(order)
         for i, def in ipairs(tex.buffDefs or {}) do
+            if def.key == WH.lookPick then table.insert(order, 1, i) else order[#order + 1] = i end
+        end
+        for _, i in ipairs(order) do
+            local def = tex.buffDefs[i]
             if #alist >= want then break end
             local icon = st.aura[def.key]
             if not icon or icon.def.kind ~= def.kind then
@@ -533,6 +561,9 @@ local function UpdateWarriorSample(canvas, P)
         end
     end
     for _, icon in pairs(st.aura) do if not aseen[icon] then icon:Hide() end end
+    if D.ApplyBuffLook then
+        for _, icon in ipairs(alist) do D.ApplyBuffLook(icon, cfg, now, true) end
+    end
     W.LayoutHRow(st.anchors.AuraRow, alist, cfg.auraRow.iconW, cfg.auraRow.iconH, cfg.auraRow.spacing)
 
     -- the target debuff row: the entries that are on, in a fight (a
@@ -561,6 +592,9 @@ local function UpdateWarriorSample(canvas, P)
         end
     end
     for _, icon in pairs(st.debuff) do if not dseen[icon] then icon:Hide() end end
+    if D.ApplyIconLook then
+        for _, icon in ipairs(dlist) do if icon.def then D.ApplyIconLook(icon, cfg, "debuffs", now, true) end end
+    end
     W.LayoutHRow(st.anchors.DebuffRow, dlist, cfg.debuffRow.iconW, cfg.debuffRow.iconH, cfg.debuffRow.spacing)
 
     -- resources
@@ -939,6 +973,201 @@ local function TabGrid(L, cfg)
     MacroBindEditor(L, cfg)
     CustomEditor(L, cfg.mainRow.custom, "Add:", "cd")
     L:EndCard()
+    WH.LookCard(L, cfg, "main")
+end
+
+-- AN ICON'S OWN GLOW AND BORDER (2026-12-05, Zac: "can i configure and change
+-- glow effects and colors etc. for each proc? or trinket used" - then: "it
+-- shouldnt just be for active buffs i want that lvl of customization for all
+-- bars and stuff"). One card, the same on the Grid, Buff row and Debuffs
+-- tabs: one icon of that row is picked, and what is set is that icon's alone.
+-- Nothing set = the row's usual look (HUD_Warrior_Display, D.ApplyIconLook).
+local LOOK_CARDS = {
+    buffs   = { title = "Glow and border for one buff", list = "AuraIconList", prefix = "bcust",
+                what = "a proc you must not miss, a trinket you just used" },
+    main    = { title = "Glow and border for one grid icon", list = "MainIconList", prefix = "cust",
+                what = "the cooldown you always forget, the button you must press on time" },
+    debuffs = { title = "Glow and border for one debuff", list = "DebuffIconList", prefix = "dcust",
+                what = "Sunder Armor about to fall off, a debuff that must stay up" },
+    res     = { title = "Border, background and glow for one bar or icon", list = "ResIconList", prefix = "\0",
+                what = "the rage bar's frame, a swing bar's background, a light round the stance icon" },
+}
+WH.lookPicks = WH.lookPicks or {}
+-- `other`: another class's HUD using the same card (the Priest's):
+--   { items = { { key =, label = } ... }, picks = its own table of picks,
+--     wake = redraw its HUD, title = (optional) }
+function WH.LookCard(L, cfg, row, other)
+    local D = WH.Display
+    local C = LOOK_CARDS[row]
+    local R = D and D.LOOK_ROWS and D.LOOK_ROWS[row]
+    if not (C and R and D.IconLook and (other and other.items or D[C.list])) then return end
+    if other then
+        C = { title = other.title or C.title, what = C.what, prefix = C.prefix, other = true }
+    end
+    local store = cfg[R.store]
+    if type(store) ~= "table" then return end
+    L:Card(C.title)
+    if row == "res" then
+        L:Desc("Pick a bar or one of the two lone icons and give it a border or a background colour of its own, "
+            .. "or a glow for an icon: " .. C.what .. ". What you leave alone keeps the HUD's usual look; "
+            .. "the bars' fill colours are under Colours above.")
+    else
+        L:Desc("Pick one icon of this row and give it a glow or a border colour of its own: " .. C.what
+            .. ". Every icon you leave alone keeps the row's usual look.")
+    end
+    local items, labels, isBar = {}, {}, {}
+    for _, e in ipairs(other and other.items or D[C.list]) do
+        if other or not (WH.NotHere and WH.NotHere(e.key)) then
+            items[#items + 1] = { text = e.label or tostring(e.key), value = e.key }
+            isBar[e.key] = e.bar or nil
+        end
+    end
+    for i, e in ipairs((row ~= "res" and not other and store.custom) or {}) do
+        items[#items + 1] = { text = tostring(e.input or ("Icon " .. i)) .. " (added by you)", value = C.prefix .. i }
+    end
+    local own = {}
+    for _, it in ipairs(items) do
+        labels[it.value] = it.text
+        if D.IconLook(cfg, row, it.value) then
+            own[#own + 1] = it.text
+            it.text = it.text .. "  (own look)"
+        end
+    end
+    local picks = (other and other.picks) or WH.lookPicks
+    if not (picks[row] and labels[picks[row]]) then picks[row] = items[1] and items[1].value or nil end
+    local key = picks[row]
+    if not key then L:EndCard() return end
+    -- (the page's sample puts the picked buff first)
+    if row == "buffs" and not other then WH.lookPick = key end
+    local function Look(create) return D.IconLook(cfg, row, key, create) end
+    local function Changed(redraw)
+        D.IconLookTidy(cfg, row, key)
+        if other then
+            if other.wake then other.wake() end
+        elseif WH.Wake then WH.Wake() end
+        if redraw then HUD.RefreshPage() end
+    end
+    HUD.Dropdown(L, 260, items,
+        function() return labels[picks[row]] or "" end,
+        function(v) picks[row] = v HUD.RefreshPage() end,
+        "The icon the settings below are for.")
+    local look = Look()
+    local bar = isBar[key]
+    local glowItems = { { text = "No glow", value = "none" } }
+    local glowText = { none = "No glow" }
+    for _, g in ipairs(D.BUFF_GLOWS) do
+        glowItems[#glowItems + 1] = { text = g.text, value = g.value }
+        glowText[g.value] = g.text
+    end
+    HUD.Dropdown(L, 260, glowItems,
+        function() local l = Look() return glowText[(l and l.glow) or "none"] or "No glow" end,
+        function(v)
+            if v == "none" then
+                local l = Look()
+                if l then l.glow, l.color, l.last, l.when, l.rage = nil, nil, nil, nil, nil end
+            else
+                Look(true).glow = v
+            end
+            Changed(true)
+        end,
+        bar and "A light round the bar." or "The light round the icon.")
+    if look and look.glow and key == "rage" and row == "res" and not C.other then
+        local RAGE = { { text = "The whole time", value = 0 }, { text = "At 30 rage or more", value = 30 },
+            { text = "At 50 rage or more", value = 50 }, { text = "At 80 rage or more", value = 80 } }
+        local rageText = {}
+        for _, w in ipairs(RAGE) do rageText[w.value] = w.text end
+        HUD.Dropdown(L, 260, RAGE,
+            function() local l = Look() return rageText[(l and tonumber(l.rage)) or 0] or RAGE[1].text end,
+            function(v) Look(true).rage = (v and v > 0) and v or nil Changed(false) end,
+            "When the rage bar glows. The sample beside this page always shows the glow.")
+    end
+    if look and look.glow and not bar and row ~= "res" then
+        local WHEN, read, write
+        if row == "main" then
+            WHEN = { { text = "Whenever the icon shows", value = "always" }, { text = "Only while it is ready", value = "ready" },
+                { text = "Only while it is on cooldown", value = "cd" } }
+            read = function(l) return (l and l.when) or "always" end
+            write = function(l, v) l.when = (v ~= "always") and v or nil end
+        else
+            WHEN = { { text = "The whole time it is up", value = 0 }, { text = "Only in its last 3 seconds", value = 3 },
+                { text = "Only in its last 5 seconds", value = 5 }, { text = "Only in its last 10 seconds", value = 10 } }
+            read = function(l) return (l and tonumber(l.last)) or 0 end
+            write = function(l, v) l.last = (v and v > 0) and v or nil end
+        end
+        local whenText = {}
+        for _, w in ipairs(WHEN) do whenText[w.value] = w.text end
+        HUD.Dropdown(L, 260, WHEN,
+            function() return whenText[read(Look())] or WHEN[1].text end,
+            function(v) write(Look(true), v) Changed(false) end,
+            "When it glows. The sample beside this page always shows the glow, so it can be judged.")
+    end
+    local colours = {}
+    if bar then
+        colours[#colours + 1] = { "Background colour",
+            get = function()
+                local l = Look()
+                local c = l and l.bg
+                if c then return c[1], c[2], c[3], c[4] or 0.6 end
+                return 0, 0, 0, 0.6
+            end,
+            set = function(r, g, b, a)
+                local had = Look()
+                had = had and had.bg
+                Look(true).bg = { r, g, b, a or 0.6 }
+                Changed(not had)
+            end }
+    end
+    if look and look.glow then
+        colours[#colours + 1] = { "Glow colour", alpha = false,
+            get = function()
+                local l = Look()
+                local c = (l and l.color) or D.BUFF_GLOW_COLOR
+                return c[1], c[2], c[3], 1
+            end,
+            set = function(r, g, b)
+                Look(true).color = { r, g, b }
+                Changed(false)
+            end }
+    end
+    colours[#colours + 1] = { "Border colour", alpha = false,
+        get = function()
+            local l = Look()
+            local c = l and l.border
+            if c then return c[1], c[2], c[3], 1 end
+            return 0, 0, 0, 1
+        end,
+        set = function(r, g, b)
+            local had = Look()
+            had = had and had.border
+            Look(true).border = { r, g, b }
+            Changed(not had)
+        end }
+    HUD.ColorGrid(L, colours)
+    if look and look.bg then
+        HUD.Button(L, "Usual background", 170, function()
+            local l = Look()
+            if l then l.bg = nil end
+            Changed(true)
+        end, "This bar's background goes back to the HUD's.")
+    end
+    if look and look.border then
+        HUD.Button(L, "Usual border", 150, function()
+            local l = Look()
+            if l then l.border = nil end
+            Changed(true)
+        end, "This icon's border goes back to the row's.")
+    end
+    if look then
+        HUD.Button(L, "Clear this icon's look", 190, function()
+            local l = Look()
+            if l then for k in pairs(l) do l[k] = nil end end
+            Changed(true)
+        end, "No glow and the usual border for " .. tostring(labels[key]) .. " again.")
+    end
+    if #own > 0 then
+        L:Desc("With a look of their own: " .. table.concat(own, ", ") .. ".")
+    end
+    L:EndCard()
 end
 
 local function TabBuffRow(L, cfg)
@@ -952,6 +1181,8 @@ local function TabBuffRow(L, cfg)
     end
     CustomEditor(L, cfg.auraRow.custom, "Add:", "buff")
     L:EndCard()
+
+    WH.LookCard(L, cfg, "buffs")
 end
 
 local function TabDebuffs(L, cfg)
@@ -968,6 +1199,7 @@ local function TabDebuffs(L, cfg)
     end
     CustomEditor(L, cfg.debuffRow.custom, "Add:", "any", DEBUFF_KIND_ITEMS, DEBUFF_KIND_LABELS)
     L:EndCard()
+    WH.LookCard(L, cfg, "debuffs")
 end
 
 local COLOR_LABELS = {
@@ -1055,6 +1287,7 @@ local function TabLook(L, cfg)
     end
     HUD.ColorGrid(L, entries)
     L:EndCard()
+    WH.LookCard(L, cfg, "res")
 
     HUD.SharedLookCards(L, { ownBorder = true })
 end
@@ -1157,6 +1390,7 @@ HUD.RegisterPage("warrior", "Warrior HUD",
     .. "overpower sapper potion stance active buffs salv sizing scale spacing "
     .. "add spell add buff hide icon custom icon grid icons buff row preview "
     .. "smart macro spec defaults arms fury protection target debuffs sunder armor "
-    .. "demoralizing shout thunder clap rend " .. HUD.PAGE_KEYWORDS,
+    .. "demoralizing shout thunder clap rend proc trinket used glow colour per buff own look border color "
+    .. HUD.PAGE_KEYWORDS,
     { WARRIOR = true },
     BuildPage)

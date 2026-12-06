@@ -795,6 +795,7 @@ local function ApplyBar(n, cfg, core)
     header:SetAttribute("offset", cfg.offset or 0)
     AB.Place(header, cfg)
     AB.LayoutButtons(header, header.buttons, cfg, cfg.buttonSize or AB.BUTTON, cfg.buttons or 12)
+    header._zHug = true     -- Edit Mode's box: the buttons themselves (AB.BoxOf)
     -- a game look's chrome: end caps (bar 1 by default), WoW Forever's
     -- frame and dividers (AB_Core, THE BAR'S CHROME)
     if AB.KitChrome then AB.KitChrome(header, cfg, cfg.buttonSize or AB.BUTTON, cfg.buttons or 12, n) end
