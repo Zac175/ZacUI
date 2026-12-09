@@ -1223,6 +1223,7 @@ local function Build()
             b:SetScript("OnClick", onClick)
             b:_zPaint()
             UI.Tooltip(b, title, tip)
+            b._zGlyph = t
             return b
         end
         local reload = IconBtn("reload128", "Reload", "/reload - the settings that say they need one.",
@@ -1273,6 +1274,32 @@ local function Build()
         minus:SetPoint("RIGHT", pctBox, "LEFT", 1, 0)
         reload:SetPoint("RIGHT", minus, "LEFT", -(CORNER_GAP + 8), 0)
         window.scaleUp, window.scaleDown, window.reloadButton = plus, minus, reload
+        -- UNDO AND REDO (2026-12-06; UIF_Undo): the last changes made to
+        -- settings in this window, one step at a time. Two plates left of
+        -- Reload, the header's back arrow and the same arrow turned round;
+        -- each is dim while it has nothing to do. Ctrl+Z and Ctrl+Y do the
+        -- same (Config_SearchBox's key handler).
+        local U = ns.SettingsUndo
+        if U then
+            local redo = IconBtn("back64", "Redo  (Ctrl+Y)", "Puts back the change you just undid.",
+                function() U.Redo() end)
+            redo._zGlyph:SetTexCoord(1, 0, 0, 1)
+            redo:SetPoint("RIGHT", reload, "LEFT", -(CORNER_GAP + 8), 0)
+            local undo = IconBtn("back64", "Undo  (Ctrl+Z)",
+                "Takes back the last change you made to a setting in this window, one step at a time: ticks, sliders, "
+                .. "lists, colours and typed values. Buttons such as Reset or Remove are not undone.",
+                function() U.Undo() end)
+            undo:SetPoint("RIGHT", redo, "LEFT", 1, 0)
+            local function Dress()
+                local cu, cr = U.CanUndo(), U.CanRedo()
+                undo:SetAlpha(cu and 1 or 0.35)
+                redo:SetAlpha(cr and 1 or 0.35)
+                undo:EnableMouse(true) redo:EnableMouse(true)
+            end
+            U.OnChange(Dress)
+            Dress()
+            window.undoButton, window.redoButton = undo, redo
+        end
         UI.Tooltip(pctBox, "Window scale", "Grows or shrinks this window only. Under the ZacUI look a size "
             .. "close to whole screen pixels is nudged onto them, so text and lines stay sharp.")
         window:SetScale(ExactScale(Scale()))

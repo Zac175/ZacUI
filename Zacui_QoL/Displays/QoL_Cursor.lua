@@ -322,13 +322,6 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > On screen
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
 local function Pick(L, label, list, get, set, width)
     local UI = ns.UI
@@ -362,7 +355,7 @@ local function Sample(L)
     L:Row(box, 84)
 end
 
-AddTab("qol", "onscreen", "On screen", function(L)
+ns.AddPageTab("qol", "onscreen", "On screen", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local d = DB()
@@ -414,6 +407,4 @@ AddTab("qol", "onscreen", "On screen", function(L)
     end
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "cursor ring circle mouse find cursor gcd global cooldown cast ring stream")
-end
+ns.AddMenuKeywords("qol", "cursor ring circle mouse find cursor gcd global cooldown cast ring stream")

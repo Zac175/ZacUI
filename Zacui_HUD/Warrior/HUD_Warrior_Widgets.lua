@@ -1087,62 +1087,35 @@ if ns.Media and type(ns.Media.RetextureTracked) == "function" and hooksecurefunc
     end)
 end
 
--- Dynamic row layouts: port of the "Warrior Main" customGrow. rowsCfg =
--- array of { limit, w, h } (WA: 8/9/8 at 26/24/26); overflow fills the
--- last row. Positions are CENTER offsets from the row anchor; the WA's
--- -1px y correction below row 1 is kept.
-local CORRECTION_Y = -1
-local DEFAULT_ROWS = { { limit = 8, w = 26, h = 26 },
-                       { limit = 9, w = 24, h = 24 },
-                       { limit = 8, w = 26, h = 26 } }
+-- The cooldown grid (port of the "Warrior Main" customGrow): laid out by
+-- HUD.GridPlan from cfg.mainRow (rows, rowCount, fit, growUp; HUD_Shared).
+-- Positions are CENTER offsets from the row anchor, row 1's centre on it.
+-- The WA set the other rows a row 1's height (plus spacing) apart, less
+-- 1px; kept, so the grid sits where it always has.
+local CORRECTION_Y = 1
+local plan = {}
 
-function W.LayoutMainRow(anchor, frames, rowsCfg, spacing)
-    rowsCfg = (rowsCfg and #rowsCfg > 0) and rowsCfg or DEFAULT_ROWS
-    spacing = spacing or 3
-    local total = #frames
-    local nRows = #rowsCfg
-
-    local rowOf, rowTotals = {}, {}
-    do
-        local row, used = 1, 0
-        for i = 1, total do
-            local limit = rowsCfg[row].limit or 8
-            if used >= limit and row < nRows then
-                row = row + 1
-                used = 0
+function W.LayoutMainRow(anchor, frames, m)
+    local n = #frames
+    if n == 0 then return end
+    local spacing = m.spacing or 3
+    HUD.GridPlan(plan, n, m.rows, m, spacing)
+    for r = 1, plan.n do
+        local row = plan[r]
+        local w, h = row.w, row.h
+        local y = row.y
+        if r > 1 then
+            local pull = (row.ch - plan[1].h) / 2 + CORRECTION_Y
+            y = y + ((y < 0) and pull or -pull)
+        end
+        local first = -(w + spacing) / 2 * (row.to - row.from)
+        for i = row.from, row.to do
+            local f = frames[i]
+            f:SetSize(w, h)
+            W.Place(f, anchor, first + (i - row.from) * (w + spacing), y)
+            if f.SetIconTexture and f.curTexture then
+                f:SetIconTexture(f.curTexture)   -- re-crop for the new size
             end
-            rowOf[i] = row
-            used = used + 1
-            rowTotals[row] = (rowTotals[row] or 0) + 1
-        end
-    end
-
-    -- y offset of each row: cumulative prior heights + spacing + correction
-    local rowY = { [1] = 0 }
-    do
-        local acc = 0
-        for r = 2, nRows do
-            acc = acc + (rowsCfg[r - 1].h or 26)
-            rowY[r] = -(acc + spacing * (r - 1)) - CORRECTION_Y
-        end
-    end
-
-    local xCount, lastRow = 0, nil
-    for i, f in ipairs(frames) do
-        local r = rowOf[i]
-        local rc = rowsCfg[r]
-        local w, h = rc.w or 26, rc.h or 26
-        if r ~= lastRow then
-            lastRow = r
-            xCount = 0
-        end
-        f:SetSize(w, h)
-        local rowTotal = rowTotals[r] or 1
-        local x = -(w + spacing) / 2 * (rowTotal - 1) + xCount * (w + spacing)
-        xCount = xCount + 1
-        W.Place(f, anchor, x, rowY[r] or 0)
-        if f.SetIconTexture and f.curTexture then
-            f:SetIconTexture(f.curTexture)   -- re-crop for the new size
         end
     end
 end

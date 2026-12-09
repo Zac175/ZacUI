@@ -383,6 +383,8 @@ function UI.Font(parent, size, opts)
     opts = opts or {}
     local layer = opts.layer or "OVERLAY"
     local fs = parent:CreateFontString(nil, layer, opts.template or "GameFontNormal")
+    -- (in the language picked: Core_Locale)
+    if ns.Locale then ns.Locale.Speak(fs) end
     FontApply(fs, size, opts)
     rawset(fs, "_zIs", "text")
     if opts.look == false then rawset(fs, "_zNoLook", true) end
@@ -480,6 +482,8 @@ function UI.Fill(frame, cat, key, alpha)
     tex:SetTexture(alpha == "bar" and TEX_NORM or FLAT)
     tex._zCat, tex._zKey, tex._zAlpha = cat, key, (alpha ~= "bar") and alpha or nil
     frame._zFill = tex
+    -- (a window's, card's, menu's or tooltip's: round corners when picked, Core_Shapes)
+    if ns.Shapes and ns.Shapes.RoundsFill(cat, key) then ns.Shapes.Round(frame) end
     return tex
 end
 
@@ -514,6 +518,7 @@ function UI.Border(frame, cat, key, alpha)
     frame._zBorder = strips
     frame._zBorderCat, frame._zBorderKey = cat or "ui", key or "border"
     frame._zBorderAlpha = alpha
+    if ns.Shapes and ns.Shapes.Known(frame) then ns.Shapes.Round(frame) end
     return strips
 end
 
@@ -547,6 +552,72 @@ function UI.Box(parent, cat, key, opts)
         ns.Finish.Dress(f._zFill, "card", { inset = (opts.border ~= false) and 1 or 0 })
     end
     return f
+end
+
+-- KEY CAPTURE: a button that takes the next key press - with Shift, Ctrl
+-- or Alt held - and hands it to onSet as a binding name ("ALT-Q").
+-- opts.label(key) -> its text (the game's key names by default),
+-- opts.mouse: a click (BUTTON1..5) or the wheel counts too, opts.none: the
+-- text with no key yet, opts.width, opts.tooltip. Escape cancels.
+local CAPTURE_MOUSE = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3",
+    Button4 = "BUTTON4", Button5 = "BUTTON5" }
+local CAPTURE_MODIFIERS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
+    SHIFT = true, CTRL = true, ALT = true, UNKNOWN = true }
+local function CaptureMods()
+    return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "")
+end
+local function KeyText(key)
+    local prefix, base = (key or ""):match("^(.-)([^%-]+)$")
+    local mods = (prefix or ""):gsub("ALT%-", "Alt+"):gsub("CTRL%-", "Ctrl+"):gsub("SHIFT%-", "Shift+")
+    local t = base and GetBindingText and GetBindingText(base) or base
+    return mods .. (t ~= "" and t or base or "")
+end
+function UI.KeyCapture(parent, current, onSet, opts)
+    opts = opts or {}
+    local label = opts.label or KeyText
+    local none = opts.none or "Click here, then press the key"
+    local function Text(k) return (k and k ~= "") and label(k) or none end
+    local b = UI.Button(parent, Text(current), { width = opts.width or 240, tooltip = opts.tooltip
+        or "Click this, then press the key you want - with Shift, Ctrl or Alt held if you want them. Escape cancels." })
+    b:RegisterForClicks("AnyUp")
+    local capturing = false
+    local function Stop()
+        capturing = false
+        b:EnableKeyboard(false)
+        b:EnableMouseWheel(false)
+        b:SetScript("OnKeyDown", nil)
+        b:SetScript("OnMouseWheel", nil)
+    end
+    local function Take(key)
+        Stop()
+        current = key
+        b:SetLabel(Text(key))
+        onSet(key)
+    end
+    b:SetScript("OnClick", function(self, button)
+        if not capturing then
+            capturing = true
+            self:SetLabel("Now press it...")
+            self:EnableKeyboard(true)
+            self:SetPropagateKeyboardInput(false)
+            self:SetScript("OnKeyDown", function(_, key)
+                if key == "ESCAPE" then Stop() b:SetLabel(Text(current)) return end
+                if CAPTURE_MODIFIERS[key] then return end
+                Take(CaptureMods() .. key)
+            end)
+            if opts.mouse then
+                self:EnableMouseWheel(true)
+                self:SetScript("OnMouseWheel", function(_, delta)
+                    Take(CaptureMods() .. (delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"))
+                end)
+            end
+            return
+        end
+        local mb = opts.mouse and CAPTURE_MOUSE[button]
+        if mb then Take(CaptureMods() .. mb) end
+    end)
+    b:HookScript("OnHide", Stop)
+    return b
 end
 
 -- Hover wiring. Takes the two colour keys rather than two closures: every
@@ -3443,6 +3514,8 @@ function UI.Tooltip(frame, title, body)
     -- One hook per frame, reading what the last call set: a tooltip set
     -- again (a rebuilt page, a description moved into it) replaces the
     -- text instead of stacking a second one under it.
+    -- (in the language picked: Core_Locale)
+    if ns.T then title, body = ns.T(title), ns.T(body) end
     frame._zTipTitle, frame._zTipBody = title, body
     if frame._zTipHooked then return end
     frame._zTipHooked = true

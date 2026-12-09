@@ -365,15 +365,8 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Reminders
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "reminders", "Reminders", function(L)
+ns.AddPageTab("qol", "reminders", "Reminders", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -437,6 +430,4 @@ AddTab("qol", "reminders", "Reminders", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "pet missing passive hunter warlock tracking herbs minerals find reminder ready check mana drink")
-end
+ns.AddMenuKeywords("qol", "pet missing passive hunter warlock tracking herbs minerals find reminder ready check mana drink")

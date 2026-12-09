@@ -58,7 +58,10 @@ ns.defaults = {
         -- (the built-in UnitGetIncomingHeals reports totals only). Per-healer
         -- colors live in `heal` below, not here.
         incomingHeal  = { 0.30, 0.78, 0.42, 0.55 },
+        absorb        = { 0.80, 0.92, 1.00, 0.55 },  -- absorb shields (Elements: buildAbsorb)
     },
+    -- absorb shields on every frame, where the game has them (Elements)
+    absorbs = { show = true },
 
     -- Incoming-heal display. Prediction itself is a PER-FRAME toggle
     -- (cfg.healPrediction, off by default everywhere); this block is the shared
@@ -413,6 +416,43 @@ for _, k in ipairs({ "player", "target", "targettarget", "pet" }) do
 end
 ns.defaults.party.portrait = ns.Copy(PORTRAIT)
 ns.defaults.raid.portrait  = ns.Copy(PORTRAIT)
+
+-- Ready check mark and summon icon (Elements.lua, 2026-12-06), per frame
+-- like the other status icons: <key>Icon, <key>Size, <key>Anchor, X, Y.
+-- ON for you, the party and the raid on a brand-new save. A save that
+-- exists never had the keys: ns.KeepNewMarksOff writes them switched off
+-- before the defaults are filled in (Core.lua InitDB, Profiles.lua), so
+-- nothing shows there that did not show before.
+do
+    local function marks(d, size, on)
+        d.readyIcon, d.readySize, d.readyAnchor, d.readyX, d.readyY = on, size, "CENTER", 0, 0
+        d.summonIcon, d.summonSize, d.summonAnchor, d.summonX, d.summonY = on, size, "CENTER", 0, 0
+    end
+    marks(ns.defaults.frames.player, 18, true)
+    marks(ns.defaults.frames.target, 18, false)
+    marks(ns.defaults.frames.targettarget, 12, false)
+    marks(ns.defaults.frames.pet, 12, false)
+    marks(ns.defaults.party, 16, true)
+    marks(ns.defaults.raid, 14, true)
+end
+-- Who comes first in the party and the raid (Groups.lua's ns.SortFirst):
+-- nobody until it is picked.
+ns.defaults.party.sortFirst = "none"
+ns.defaults.raid.sortFirst = "none"
+
+function ns.KeepNewMarksOff(db)
+    if type(db) ~= "table" then return end
+    local function off(c)
+        if type(c) ~= "table" then return end
+        if c.readyIcon == nil then c.readyIcon = false end
+        if c.summonIcon == nil then c.summonIcon = false end
+    end
+    if type(db.frames) ~= "table" then db.frames = {} end
+    if type(db.frames.player) ~= "table" then db.frames.player = {} end
+    if type(db.party) ~= "table" then db.party = {} end
+    if type(db.raid) ~= "table" then db.raid = {} end
+    off(db.frames.player) off(db.party) off(db.raid)
+end
 
 -- is the portrait on for this frame cfg (see PORTRAIT above)
 function ns.PortraitOn(cfg)

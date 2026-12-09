@@ -1158,3 +1158,181 @@ end
 SLASH_ZACUIKB1 = "/kb"
 SLASH_ZACUIKB2 = "/zkb"
 SlashCmdList["ZACUIKB"] = function() AB.QuickKeybind() end
+
+-- ============================================================
+-- GLOW A BUTTON WHILE ITS BUFF IS MISSING (2026-12-07; the EllesmereUI
+-- comparison, area 7). core.buffGlow: nil (as shipped) = never. A button
+-- holding one of your own long buffs - Battle Shout, a blessing, an
+-- armor, an aspect, Arcane Intellect, Fortitude, Mark of the Wild... -
+-- wears a glow of its own (not the spell-alert one) while you do not have
+-- that buff. Where a class can have only one of a kind on it (a mage's
+-- armors, a hunter's aspects, a paladin's auras and blessings - anyone's
+-- blessing counts) having any one of them is enough.
+-- NEVER PER EVENT: an aura change, a slot change, a fight starting only
+-- mark it to be looked at; one look every half second at most does the
+-- reading (the player's buffs once, then every button).
+-- ============================================================
+do
+    local BG = { dirty = true }
+    -- spell ids (any rank: matched by name) and the kind each belongs to
+    -- (one of a kind on you at a time); nil kind = its own
+    local SPELLS = {
+        [6673] = false,                                     -- Battle Shout
+        [19740] = "blessing", [19742] = "blessing", [20217] = "blessing", [1038] = "blessing",
+        [19977] = "blessing", [20911] = "blessing",
+        [25782] = "blessing", [25894] = "blessing", [25898] = "blessing", [25895] = "blessing",
+        [25890] = "blessing", [25899] = "blessing",         -- the greater ones
+        [25780] = false,                                    -- Righteous Fury
+        [465] = "paura", [7294] = "paura", [19746] = "paura", [19876] = "paura", [19888] = "paura",
+        [19891] = "paura", [20218] = "paura",               -- paladin auras
+        [1243] = false, [588] = false, [14752] = false, [976] = false,   -- Fortitude, Inner Fire, Divine Spirit, Shadow Protection
+        [1459] = false, [168] = "marmor", [7302] = "marmor", [6117] = "marmor",  -- Arcane Intellect, the armors
+        [1126] = false, [467] = false, [16864] = false,     -- Mark of the Wild, Thorns, Omen of Clarity
+        [13165] = "aspect", [13163] = "aspect", [5118] = "aspect", [13159] = "aspect", [20043] = "aspect",
+        [19506] = false,                                    -- Trueshot Aura
+        [687] = "wlarmor", [706] = "wlarmor",               -- Demon Skin, Demon Armor
+        [324] = false,                                      -- Lightning Shield
+    }
+    -- the group's whole-buff names too (a raid buff counts for its single one)
+    local ALSO = { [1243] = { 21562 }, [1459] = { 23028 }, [1126] = { 21849 }, [14752] = { 27681 }, [976] = { 27683 } }
+    local NAME, KIND        -- name -> true; name -> kind (built once spell names can be read)
+    local function Names()
+        if NAME then return true end
+        if not GetSpellInfo then return false end
+        local n, k = {}, {}
+        for id, kind in pairs(SPELLS) do
+            local nm = GetSpellInfo(id)
+            if nm then
+                n[nm] = id
+                if kind then k[nm] = kind end
+            end
+        end
+        NAME, KIND = n, k
+        BG.alias = {}
+        for id, list in pairs(ALSO) do
+            local base = GetSpellInfo(id)
+            for _, other in ipairs(list) do
+                local o = GetSpellInfo(other)
+                if base and o then BG.alias[o] = base end
+            end
+        end
+        return true
+    end
+    function AB.BuffGlowOn()
+        local c = AB.CoreCfg()
+        return c and c.buffGlow == true or false
+    end
+    local function Ensure(btn)
+        local g = rawget(btn, "zBuffGlow")
+        if g then return g end
+        g = CreateFrame("Frame", nil, btn)
+        g:SetFrameLevel((btn:GetFrameLevel() or 1) + 5)
+        if g.EnableMouse then g:EnableMouse(false) end
+        g.strips = {}
+        for i = 1, 4 do
+            local t = g:CreateTexture(nil, "OVERLAY", nil, 6)
+            t._zui_own = true
+            t:SetTexture(ns.FLAT or "Interface\\Buttons\\WHITE8X8")
+            g.strips[i] = t
+        end
+        g:Hide()
+        rawset(btn, "zBuffGlow", g)
+        return g
+    end
+    local function Show(btn, on)
+        local g = rawget(btn, "zBuffGlow")
+        if not on then
+            if g and g:IsShown() then
+                if ns.Motion then ns.Motion.Stop(g) end
+                g:Hide()
+            end
+            return
+        end
+        g = Ensure(btn)
+        if g:IsShown() then return end
+        local c = AB.CoreCfg()
+        local t = math.max(1, math.floor(tonumber(c.buffGlowSize) or 2))
+        if ns.Pixel and ns.Pixel.On and ns.Pixel.On() then t = t * ns.Pixel.One(btn) end
+        local w, h = btn:GetWidth() or AB.BUTTON, btn:GetHeight() or AB.BUTTON
+        g:ClearAllPoints()
+        g:SetPoint("CENTER", btn, "CENTER", 0, 0)
+        g:SetSize(w + 2 * t, h + 2 * t)
+        local s = g.strips
+        s[1]:ClearAllPoints() s[1]:SetPoint("TOPLEFT") s[1]:SetPoint("TOPRIGHT") s[1]:SetHeight(t)
+        s[2]:ClearAllPoints() s[2]:SetPoint("BOTTOMLEFT") s[2]:SetPoint("BOTTOMRIGHT") s[2]:SetHeight(t)
+        s[3]:ClearAllPoints() s[3]:SetPoint("TOPLEFT", 0, -t) s[3]:SetPoint("BOTTOMLEFT", 0, t) s[3]:SetWidth(t)
+        s[4]:ClearAllPoints() s[4]:SetPoint("TOPRIGHT", 0, -t) s[4]:SetPoint("BOTTOMRIGHT", 0, t) s[4]:SetWidth(t)
+        local r, gg, b, a = ns.ColorOf(c.buffGlowColor, { 1, 0.25, 0.2, 1 })
+        for _, tex in ipairs(s) do tex:SetVertexColor(r, gg, b, a) end
+        g:Show()
+        if ns.Motion then ns.Motion.Play(g, c.glowAnim, "update") end
+    end
+    local have, haveKind = {}, {}
+    local function ReadBuffs()
+        wipe(have) wipe(haveKind)
+        for i = 1, 40 do
+            local name
+            if C_UnitAuras and C_UnitAuras.GetAuraDataByIndex then
+                local a = C_UnitAuras.GetAuraDataByIndex("player", i, "HELPFUL")
+                if not a then break end
+                name = a.name
+            elseif UnitBuff then
+                name = UnitBuff("player", i)
+                if not name then break end
+            end
+            if type(name) == "string" and not (issecretvalue and issecretvalue(name)) then
+                have[name] = true
+                local base = BG.alias and BG.alias[name]
+                if base then have[base] = true end
+                local k = KIND and KIND[base or name]
+                if k then haveKind[k] = true end
+            end
+        end
+    end
+    function AB.BuffGlowPass()
+        BG.dirty = false
+        local on = AB.BuffGlowOn() and Names()
+        local dead = UnitIsDeadOrGhost and UnitIsDeadOrGhost("player")
+        if on then ReadBuffs() end
+        for _, header in pairs(bars) do
+            for _, btn in ipairs(header.buttons or {}) do
+                local want = false
+                if on and not dead and btn:IsVisible() then
+                    local action = btn.action or (btn.GetAttribute and btn:GetAttribute("action"))
+                    local kind, id = nil, nil
+                    if action and GetActionInfo then kind, id = GetActionInfo(action) end
+                    if kind == "spell" and id then
+                        local nm = GetSpellInfo and GetSpellInfo(id)
+                        if nm and NAME[nm] then
+                            local k = KIND[nm]
+                            if k then want = not haveKind[k] else want = not have[nm] end
+                        end
+                    end
+                end
+                Show(btn, want)
+            end
+        end
+    end
+    function AB.BuffGlowDirty() BG.dirty = true end
+    local acc = 0
+    local watch = CreateFrame("Frame")
+    watch:SetScript("OnEvent", function(_, event, unit)
+        if event == "UNIT_AURA" and unit ~= "player" then return end
+        BG.dirty = true
+    end)
+    for _, e in ipairs({ "UNIT_AURA", "ACTIONBAR_SLOT_CHANGED", "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED",
+        "PLAYER_DEAD", "PLAYER_UNGHOST", "PLAYER_ALIVE", "UPDATE_BONUS_ACTIONBAR", "ACTIONBAR_PAGE_CHANGED" }) do
+        pcall(watch.RegisterEvent, watch, e)
+    end
+    -- one look every half second at most, only while something is to be
+    -- looked at (the switch on, or glows still up to take down)
+    watch:SetScript("OnUpdate", function(_, dt)
+        acc = acc + (dt or 0)
+        if acc < 0.5 then return end
+        acc = 0
+        if BG.dirty and (AB.BuffGlowOn() or BG.wasOn) then
+            BG.wasOn = AB.BuffGlowOn()
+            AB.BuffGlowPass()
+        end
+    end)
+end

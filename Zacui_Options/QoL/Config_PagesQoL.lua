@@ -1800,11 +1800,9 @@ local function SnowballTab(L, QoL)
 end
 
 -- search words for what the page does not say in so many words
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "gcd global cooldown tracker icons casts presses "
-        .. "pull break timer timers countdown dbm bigwigs snowball snow airborne jump "
-        .. "animation slide fade preview font colour color texture bar")
-end
+ns.AddMenuKeywords("qol", "gcd global cooldown tracker icons casts presses "
+    .. "pull break timer timers countdown dbm bigwigs snowball snow airborne jump "
+    .. "animation slide fade preview font colour color texture bar")
 
 RegisterPage("QoL", function(L)
     local QoL = ns.QoL

@@ -95,13 +95,53 @@ local function Empty(spec) return type(spec) ~= "table" or next(spec) == nil end
 -- is drawn in, by the item's class. Free slots are the last group, so
 -- there is always somewhere to drop something.
 local GROUP_HEAD = 15
-local GROUP_NAMES = { "Consumables", "Gear", "Trade goods", "Quest items", "Everything else", "Free" }
+local BUILT_IN_GROUPS = { "Consumables", "Gear", "Trade goods", "Quest items", "Everything else", "Free" }
 local GROUP_BY_CLASS = { [0] = 1, [2] = 2, [4] = 2, [7] = 3, [5] = 3, [9] = 3, [12] = 4 }
+-- (2026-12-07) GROUPS OF YOUR OWN (ZacUIDB.bags.myGroups = { { name,
+-- items = { item ids } } }): they come first, in their order, and an item
+-- on one of them is drawn there whatever its kind. GROUP_NAMES is one
+-- table filled again in place when they change (Bags_Rail holds it), so
+-- "Free" is always the last group; nothing saved = the built-in groups.
+local GROUP_NAMES = {}
+for i, n in ipairs(BUILT_IN_GROUPS) do GROUP_NAMES[i] = n end
 local groupOfLink = {}
+local myOf = {}             -- item id -> its group of yours
+local myOffset = 0
+local mySeen, mySeenN = false, -1
+local function MyGroups()
+    local c = ZacUIDB and ZacUIDB.bags
+    local g = c and c.myGroups
+    return type(g) == "table" and g or nil
+end
+local function SyncMyGroups(force)
+    local g = MyGroups()
+    local n = g and #g or 0
+    if not force and g == mySeen and n == mySeenN then return end
+    mySeen, mySeenN = g, n
+    for k in pairs(groupOfLink) do groupOfLink[k] = nil end
+    for k in pairs(myOf) do myOf[k] = nil end
+    for i = #GROUP_NAMES, 1, -1 do GROUP_NAMES[i] = nil end
+    myOffset = 0
+    for i = 1, n do
+        local grp = g[i]
+        if type(grp) == "table" then
+            myOffset = myOffset + 1
+            GROUP_NAMES[myOffset] = (type(grp.name) == "string" and grp.name ~= "") and grp.name or ("Group " .. i)
+            for _, id in ipairs(type(grp.items) == "table" and grp.items or {}) do
+                id = tonumber(id)
+                if id and not myOf[id] then myOf[id] = myOffset end
+            end
+        end
+    end
+    for _, name in ipairs(BUILT_IN_GROUPS) do GROUP_NAMES[#GROUP_NAMES + 1] = name end
+end
 local function GroupOf(item)
+    SyncMyGroups()
     if not item then return #GROUP_NAMES end
+    local mine = item.itemID and myOf[item.itemID]
+    if mine then return mine end
     local link = item.link or item.id
-    if not link then return 5 end
+    if not link then return myOffset + 5 end
     local g = groupOfLink[link]
     if g then return g end
     local classID
@@ -109,7 +149,7 @@ local function GroupOf(item)
         local ok, _, _, _, _, _, cid = pcall(GetItemInfoInstant, link)
         if ok then classID = cid end
     end
-    g = GROUP_BY_CLASS[classID or -1] or 5
+    g = myOffset + (GROUP_BY_CLASS[classID or -1] or 5)
     if classID ~= nil then groupOfLink[link] = g end
     return g
 end
@@ -2951,6 +2991,17 @@ ns.BagLook = {
     -- (Bags_Rail: the rail window's sections and its rail of bag slots)
     GroupOf = GroupOf,
     GROUP_NAMES = GROUP_NAMES,
+    BUILT_IN_GROUPS = BUILT_IN_GROUPS,
+    -- (a group of yours added, renamed, filled or taken away: the names
+    -- and the items read again, every window laid out afresh)
+    GroupsChanged = function()
+        SyncMyGroups(true)
+        for _, view in pairs(views) do
+            view._layoutSig = nil
+            if view.Layout then view:Layout(true) end
+            view:Refresh()
+        end
+    end,
     CreateBagSlot = CreateBagSlot,
     BagInvSlot = BagInvSlot,
     FOOTER = FOOTER,
@@ -2980,3 +3031,166 @@ if ns.OnSettingsChanged and ns.Coalesce then
         if s and s.selected == "bags" then ns.BagLook.Changed() end
     end))
 end
+
+-- ============================================================
+-- GROUPS OF YOUR OWN (2026-12-07): made, named, filled and ordered on the
+-- Bags page's Groups tab. Shown in the grouped layout ("By kind") and the
+-- rail window's Kind view, above the built-in groups.
+-- ============================================================
+local MG = {}
+ns.BagGroups = MG
+MG.MAX = 12
+
+local function List(make)
+    local c = BagCfg()
+    if type(c.myGroups) ~= "table" then
+        if not make then return nil end
+        c.myGroups = {}
+    end
+    return c.myGroups
+end
+local function Done()
+    local g = List(false)
+    if g and #g == 0 then BagCfg().myGroups = nil end
+    ns.BagLook.GroupsChanged()
+end
+function MG.List() return List(false) or {} end
+
+function MG.Add(name)
+    local g = List(true)
+    if #g >= MG.MAX then return nil, "Twelve groups is the most." end
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if name == "" then name = "Group " .. (#g + 1) end
+    g[#g + 1] = { name = name, items = {} }
+    Done()
+    return #g
+end
+function MG.Remove(i)
+    local g = List(false)
+    if not (g and g[i]) then return end
+    table.remove(g, i)
+    Done()
+end
+function MG.Rename(i, name)
+    local g = List(false)
+    if not (g and g[i]) then return end
+    name = tostring(name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    g[i].name = (name ~= "") and name or nil
+    Done()
+end
+function MG.Move(i, by)
+    local g = List(false)
+    local j = i + by
+    if not (g and g[i] and g[j]) then return end
+    g[i], g[j] = g[j], g[i]
+    Done()
+end
+-- an item by id, a link, or the name of an item the game knows
+function MG.ItemId(text)
+    text = tostring(text or ""):gsub("^%s+", ""):gsub("%s+$", "")
+    if text == "" then return nil, "Type an item's name or id first." end
+    local id = tonumber(text) or tonumber(text:match("item:(%d+)"))
+    if id then return id end
+    -- (by name: any item the game has seen this session, everything in
+    -- the bags included)
+    local _, link = GetItemInfo(text)
+    id = type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil
+    if id then return id end
+    return nil, "No item by that name is known here. Type its id instead."
+end
+function MG.AddItem(i, text)
+    local g = List(false)
+    if not (g and g[i]) then return false, "No such group." end
+    local id, why = MG.ItemId(text)
+    if not id then return false, why end
+    if type(g[i].items) ~= "table" then g[i].items = {} end
+    for _, have in ipairs(g[i].items) do
+        if tonumber(have) == id then return false, "It is in this group already." end
+    end
+    g[i].items[#g[i].items + 1] = id
+    Done()
+    return true
+end
+function MG.RemoveItem(i, k)
+    local g = List(false)
+    local items = g and g[i] and g[i].items
+    if not (type(items) == "table" and items[k]) then return end
+    table.remove(items, k)
+    Done()
+end
+
+local function Code(cat, key) return "|cff" .. ns.Hex(ns.GetColor(cat, key)) end
+
+local function ItemLabel(id)
+    local name = GetItemInfo and GetItemInfo(id)
+    if type(name) == "string" then return name .. "  " .. Code("text", "gray") .. "(" .. id .. ")|r" end
+    return "Item " .. id
+end
+
+local function GroupsTab(L)
+    local Kit = ns.CorePageKit
+    local function Again() ns.RefreshConfig() end
+    local cfgUI = ZacUIDB.config or {}
+    local function CfgUI() ZacUIDB.config = ZacUIDB.config or {} return ZacUIDB.config end
+    local list = MG.List()
+    local pick = tonumber(cfgUI.bagGroupPick)
+    if not (pick and list[pick]) then pick = list[1] and 1 or nil end
+
+    L:Card("Groups of your own")
+    L:Desc("Name a group and put items in it: in the grouped layout (Groups, or the rail's Kind view) they "
+        .. "sit together under its name, above the built-in groups, whatever kind of item they are. An item "
+        .. "in two groups goes to the first.")
+    if BagCfg().layout ~= "groups" and not BagCfg().rail then
+        L:Desc(Code("text", "orange") .. "The bag is laid out in one grid now:|r groups show with the Groups button on the window.")
+    end
+    for i, grp in ipairs(list) do
+        local mark = (i == pick) and Code("text", "gold") .. "> |r" or ""
+        Kit.Buttons(L, {
+            { mark .. tostring(grp.name or ("Group " .. i)) .. "  " .. Code("text", "gray") .. "(" .. #(grp.items or {}) .. ")|r", 200,
+              function() CfgUI().bagGroupPick = i Again() end, "Pick this group to fill it below." },
+            { "^", 30, function() MG.Move(i, -1) CfgUI().bagGroupPick = math.max(1, i - 1) Again() end, "Up" },
+            { "v", 30, function() MG.Move(i, 1) CfgUI().bagGroupPick = math.min(#list, i + 1) Again() end, "Down" },
+            { "Remove", 80, function() MG.Remove(i) CfgUI().bagGroupPick = nil Again() end,
+              "Takes the group away; its items go back to their own kind." },
+        })
+    end
+    if #list == 0 then L:Desc(Code("text", "gray") .. "No groups yet.|r") end
+    local add = Kit.Buttons(L, {
+        { "Add a group", 120, function()
+            local i = MG.Add()
+            if i then CfgUI().bagGroupPick = i end
+            Again()
+        end },
+    })
+    if #list >= MG.MAX then UI.SetEnabled(add, false, "Twelve groups is the most.") end
+    L:EndCard()
+
+    local grp = pick and list[pick]
+    if not grp then return end
+    L:Card(tostring(grp.name or ("Group " .. pick)))
+    L:Add(UI.Field(L.current, "Name", function(h)
+        return UI.EditBox(h, { width = 220, height = 20, hint = "Name", text = grp.name or "",
+            onEnter = function(v) MG.Rename(pick, v) Again() end })
+    end, { width = 220 }), 6)
+    L:Desc("Press Enter to keep a new name.")
+    local card = L.current
+    local box = UI.EditBox(card, { width = 220, hint = "Item name or id" })
+    local note = UI.Font(card, UI.F.LABEL, { text = "", cat = "text", key = "gray", width = math.max(60, L:Room()) })
+    local addB = UI.Button(card, "Add", { width = 50, onClick = function()
+        local ok, why = MG.AddItem(pick, box:GetText())
+        if ok then Again() else note:SetText(why) end
+    end })
+    L:Flow({ box, addB }, 6, 8, UI.M.CONTROL_X)
+    note:SetPoint("TOPLEFT", card, "TOPLEFT", UI.M.CONTROL_X, card._y - 2)
+    card._y = card._y - 18
+    for k, id in ipairs(grp.items or {}) do
+        Kit.Buttons(L, {
+            { ItemLabel(tonumber(id) or 0), 260, function() end },
+            { "Remove", 80, function() MG.RemoveItem(pick, k) Again() end },
+        })
+    end
+    if #(grp.items or {}) == 0 then L:Desc(Code("text", "gray") .. "Nothing in it yet.|r") end
+    L:EndCard()
+end
+MG.Tab = GroupsTab
+ns.AddPageTab("bags", "groups", "Groups", GroupsTab)

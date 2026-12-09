@@ -48,13 +48,14 @@ local DEFAULTS = {
     -- Row/group toggles + saved anchor offsets (WA group offsets, all
     -- relative to screen CENTER). hidden = { [key] = true } removes an
     -- icon; custom = { { input = "name or spellId", kind = "cd"|"buff",
-    -- stance = 0 (any)|1|2|3 } }; rows = per-row icon dims/capacity
-    -- (WA: 8/9/8 at 26/24/26, 3px spacing), overflow fills the last row.
+    -- stance = 0 (any)|1|2|3 } }; rows, rowCount, fit, growUp: the grid's
+    -- rows (HUD.GridPlan; WA sizes 26/24/26 px, 3px spacing).
     mainRow   = { enabled = true, x = 7.44, y = -219.21, scale = 1,
                   spacing = 3,
                   rows = { { limit = 8, w = 26, h = 26 },
                            { limit = 9, w = 24, h = 24 },
                            { limit = 8, w = 26, h = 26 } },
+                  rowCount = 2, fit = "shrink", growUp = false,
                   -- macroBind: icon key -> smart macro name. A bound icon
                   -- draws whatever that macro currently resolves to instead
                   -- of picking from its own item list.

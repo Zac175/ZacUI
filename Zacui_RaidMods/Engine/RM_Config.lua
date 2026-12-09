@@ -14,10 +14,8 @@ local M, F = UI.M, UI.F
 local Print = RM.Print
 
 -- the words people type that are not on the page
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("raidmods", "bar bars label labels timer timers time format position anchor corner offset dbm bigwigs "
-        .. "warning warnings callout callouts icon icons glow flash circle circles nameplate nameplates frames razuvious")
-end
+ns.AddMenuKeywords("raidmods", "bar bars label labels timer timers time format position anchor corner offset dbm bigwigs "
+    .. "warning warnings callout callouts icon icons glow flash circle circles nameplate nameplates frames razuvious")
 
 -- ============================================================
 -- NAMES

@@ -87,6 +87,7 @@ local function AddPixelBorder(frame, colorKey, alpha, look)
     local ba = alpha or bd.a or 1
     local strips = frame._zui_borderTex or {}
     frame._zui_borderTex = strips
+    strips._zRGBA = { bd.r, bd.g, bd.b, ba }   -- (what round corners colour their rings: Core_Shapes)
     -- a frame outside UIParent (a nameplate's bar, scaled by the camera):
     -- the strips go on a holder that ignores that scale (Core_Pixel), so
     -- they stay one physical pixel as the plate grows and shrinks
@@ -190,6 +191,8 @@ local function SkinBackdrop(frame, bgKey, alpha, look, finish)
         end
     end
     frame._zui_cbg:SetVertexColor(bg.r, bg.g, bg.b, alpha or bg.a or 1)
+    -- (round corners when picked: Core_Shapes)
+    if ns.Shapes then ns.Shapes.Round(frame) end
 end
 
 local function StripTextures(frame)

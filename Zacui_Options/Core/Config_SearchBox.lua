@@ -391,10 +391,20 @@ local function ArmKeys()
     window:SetScript("OnKeyDown", function(self, key)
         local ctrl = type(IsControlKeyDown) == "function" and IsControlKeyDown()
         local mine = (key == "F" and ctrl) and true or false
+        -- (2026-12-06) Ctrl+Z takes a settings change back, Ctrl+Y or
+        -- Ctrl+Shift+Z puts it back (UIF_Undo); only a step there is to
+        -- play keeps the key from the game
+        local U = ns.SettingsUndo
+        local step
+        if ctrl and U and (key == "Z" or key == "Y") then
+            local again = (key == "Y") or (type(IsShiftKeyDown) == "function" and IsShiftKeyDown())
+            if again and U.CanRedo() then step = U.Redo elseif (not again) and U.CanUndo() then step = U.Undo end
+        end
         if self.SetPropagateKeyboardInput and not InCombatLockdown() then
-            self:SetPropagateKeyboardInput(not mine)
+            self:SetPropagateKeyboardInput(not (mine or step))
         end
         if mine then Box.Focus() end
+        if step then step() end
     end)
 end
 Box.ArmKeys = ArmKeys

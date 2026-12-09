@@ -63,24 +63,6 @@ local function OwnedByGroups(name)
     return name ~= nil and D ~= nil and D.Shows ~= nil and D.Shows(name)
 end
 
--- Debuffs this strip never shows (d.auras.hideNames: names with commas,
--- any case; nil or empty = none, as always). The set is rebuilt only when
--- the text changes. (WoW Forever: a debuff the game hides in combat has no
--- name to match and still shows.)
-local hideSrc, hideSet
-local function NeverShown(d, name)
-    local src = d.auras.hideNames
-    if not src or src == "" then return false end
-    if src ~= hideSrc then
-        hideSrc, hideSet = src, {}
-        for n in tostring(src):gmatch("[^,\n]+") do
-            n = n:gsub("^%s+", ""):gsub("%s+$", ""):lower()
-            if n ~= "" then hideSet[n] = true end
-        end
-    end
-    return name ~= nil and hideSet[name:lower()] or false
-end
-
 -- The HUD's BT/WW row (HUD > Hesitation) standing over this plate right
 -- now, else nil. It stands over the name, where this strip goes: while
 -- it is there the strip goes over the row instead, never behind it.
@@ -104,6 +86,12 @@ function NP.BuildAuras(f)
     holder:SetSize(10, 10)
     f.auras = holder
     holder.icons = {}
+    -- (2026-12-07) the buffs an enemy has (NP.UpdateEnemyBuffs, below)
+    local eb = CreateFrame("Frame", nil, f)
+    eb:SetSize(10, 10)
+    eb:Hide()
+    eb.icons = {}
+    f.ebuffs = eb
 end
 
 -- the icon's 1px edge in the plates' border colour
@@ -180,6 +168,79 @@ function NP.LayoutAuras(f)
         ns.ApplyAnchor(icon.count, ca and ca.count, NP.AURA_COUNT_DEF)
         AddChrome(icon)
     end
+    -- the enemy's buffs: right of the bar (the quest mark is on its left),
+    -- the row's own size
+    local eb = f.ebuffs
+    if eb then
+        NP.Place(f, eb, "ebuffs", NP.SetDef(f, "ebuffs", "LEFT", f.health, "RIGHT", 3, 0))
+        local sz = NP.EnemyBuffSize(d)
+        eb:SetHeight(sz)
+        for _, icon in ipairs(eb.icons) do
+            icon:SetSize(sz, sz)
+            NP.ApplyNPFont(icon.count, cf, csz)
+            AddChrome(icon)
+        end
+    end
+end
+
+-- ============================================================
+-- THE BUFFS AN ENEMY HAS (2026-12-07; the EllesmereUI comparison, area 6)
+-- ============================================================
+-- d.enemyBuffs = { enabled, which = "magic" (nil) | "all", size }: nil (as
+-- shipped) = none. "magic": the ones a dispel or purge takes off (a
+-- shaman's Purge, a priest's Dispel Magic, a hunter's Tranquilizing Shot
+-- on Frenzy aside) - the buffs a raid cares to see on a mob. Enemy plates
+-- only; read with the debuffs, on the plate's own aura pass (coalesced:
+-- NP_Core's flusher), never per event.
+NP.ENEMY_BUFF_MAX = 4
+function NP.EnemyBuffSize(d)
+    local e = d.enemyBuffs
+    local s = type(e) == "table" and tonumber(e.size)
+    return s or tonumber(d.auras.height) or 16
+end
+function NP.UpdateEnemyBuffs(f)
+    local eb = f.ebuffs
+    if not eb then return end
+    local d = DB()
+    local e = d.enemyBuffs
+    if type(e) ~= "table" or not e.enabled or f.isFriend or f.nameOnly or not f.unit then
+        eb:Hide()
+        return
+    end
+    local all = (e.which == "all")
+    local sz = NP.EnemyBuffSize(d)
+    local shown, index = 0, 1
+    while index <= 40 and shown < NP.ENEMY_BUFF_MAX do
+        local icon, count, duration, expirationTime, _, _, _, dispel = GetAura(f.unit, index, "HELPFUL")
+        if icon == nil then break end
+        index = index + 1
+        if icon ~= false and (all or dispel == "Magic") then
+            shown = shown + 1
+            local btn = AcquireIcon(eb, shown)
+            btn:SetSize(sz, sz)
+            btn.tex:SetTexture(icon)
+            btn.count:SetText(count and count > 1 and count or "")
+            if duration and duration > 0 and expirationTime then
+                local start = expirationTime - duration
+                if btn._cdStart ~= start or btn._cdDur ~= duration then
+                    btn._cdStart, btn._cdDur = start, duration
+                    btn.cd:SetCooldown(start, duration)
+                end
+                btn.cd:Show()
+            else
+                btn._cdStart, btn._cdDur = nil, nil
+                btn.cd:Hide()
+            end
+            btn:ClearAllPoints()
+            -- from the bar outward
+            btn:SetPoint("LEFT", eb, "LEFT", (shown - 1) * (sz + 2), 0)
+            btn:Show()
+        end
+    end
+    for i = shown + 1, #eb.icons do eb.icons[i]:Hide() end
+    if shown == 0 then eb:Hide() return end
+    eb:SetWidth(shown * sz + (shown - 1) * 2)
+    eb:Show()
 end
 
 -- ============================================================
@@ -187,6 +248,7 @@ end
 -- ============================================================
 function NP.UpdateAuras(f)
     if not f.unit then return end
+    NP.UpdateEnemyBuffs(f)
     local d = DB()
     local holder = f.auras
 

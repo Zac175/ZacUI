@@ -598,6 +598,10 @@ SlashCmdList["ZACUI"] = function(msg)
     elseif cmd == "edit" or cmd == "editmode" then
         if ns.ToggleEditMode then ns.ToggleEditMode() end
         return
+    elseif cmd == "pick" or cmd == "click" then
+        -- (2026-12-07) click a piece on screen to open its settings (UIF_EditMode)
+        if ns.ClickEdit then ns.ClickEdit.Toggle() end
+        return
     elseif cmd == "crosshair" then
         -- /zui crosshair: toggle the centre-screen crosshair and report
         -- what the module thinks it is doing (NP_Crosshair).

@@ -461,13 +461,6 @@ function CLn.PreviewOn() return CLn.ShortOn() or CLn.NamesOn() or CLn.StampForma
 -- ============================================================
 -- THE CHAT PAGE: cards on Text
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 local function SampleRow(L, UI, lines)
     local w = math.max(160, ((UI.CardInnerWidth and UI.CardInnerWidth(L)) or 400) - 40)
@@ -504,7 +497,7 @@ local SAMPLES = {
     { "[2. Trade - City] [Healbot]: LF heals", 1, 0.75, 0.75 },
 }
 
-AddTab("chat", "text", "Text", function(L)
+ns.AddPageTab("chat", "text", "Text", function(L)
     local short, stamps, names = Allowed(SHORT_ID), Allowed(STAMP_ID), Allowed(NAMES_ID)
     if not (short or stamps or names) then return end
     local UI = ns.UI
@@ -615,7 +608,5 @@ AddTab("chat", "text", "Text", function(L)
     end
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("chat", "short channel names abbreviate abbreviation party raid guild officer trade general "
-        .. "timestamp timestamps time stamp clock class colour color names")
-end
+ns.AddMenuKeywords("chat", "short channel names abbreviate abbreviation party raid guild officer trade general "
+    .. "timestamp timestamps time stamp clock class colour color names")

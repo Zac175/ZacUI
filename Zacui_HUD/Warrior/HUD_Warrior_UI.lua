@@ -232,25 +232,29 @@ end
 -- How big each piece is (scales included) and how far its box's centre
 -- sits above its anchor: the grid grows down from its first row, the
 -- swing bars stack up from the main-hand bar.
+local sizePlan = {}   -- (HUD.GridPlan's table for PieceSizes)
 local function PieceSizes(cfg, nGrid)
     local out = {}
     local m = cfg.mainRow
     local s = m.scale or 1
-    local rows = m.rows or {}
     local sp = m.spacing or 3
-    -- the rows the grid's icons fill, the last taking whatever is left
-    -- over (as W.LayoutMainRow lays them out)
-    local wMax, span, left = 0, 0, nGrid or 0
-    for i, rc in ipairs(rows) do
-        if left <= 0 then break end
-        local n = (i == #rows) and left or math.min(left, rc.limit or 8)
-        left = left - n
-        wMax = math.max(wMax, n * (rc.w or 26) + (n - 1) * sp)
-        span = span + (rc.h or 26) + (i > 1 and sp or 0)
+    -- the rows the grid's icons fill, as W.LayoutMainRow lays them out
+    -- (HUD.GridPlan)
+    local wMax, top, bottom = 0, 0, 0
+    local n = nGrid or 0
+    if n > 0 then
+        HUD.GridPlan(sizePlan, n, m.rows, m, sp)
+        for r = 1, sizePlan.n do
+            local row = sizePlan[r]
+            local k = row.to - row.from + 1
+            wMax = math.max(wMax, k * row.w + (k - 1) * sp)
+            top = math.max(top, row.y + row.h / 2)
+            bottom = math.min(bottom, row.y - row.h / 2)
+        end
+    else
+        wMax, top, bottom = 8 * 26 + 7 * sp, 13, -13
     end
-    if wMax <= 0 then wMax, span = 8 * 26 + 7 * sp, 26 end
-    local h1 = (rows[1] and rows[1].h or 26)
-    out.Main = { w = wMax * s, h = span * s, dy = (h1 / 2 - span / 2) * s }
+    out.Main = { w = wMax * s, h = (top - bottom) * s, dy = (top + bottom) / 2 * s }
     local a = cfg.auraRow
     local as = a.scale or 1
     out.AuraRow = { w = (6 * (a.iconW or 30) + 5 * (a.spacing or 4)) * as,
@@ -508,7 +512,7 @@ local function UpdateWarriorSample(canvas, P)
     if D.ApplyIconLook then
         for _, icon in ipairs(list) do if icon.def then D.ApplyIconLook(icon, cfg, "main", now, true) end end
     end
-    W.LayoutMainRow(st.anchors.Main, list, cfg.mainRow.rows, cfg.mainRow.spacing)
+    W.LayoutMainRow(st.anchors.Main, list, cfg.mainRow)
 
     -- the active buff row: a handful up with timers (one with stacks)
     local alist, aseen = st.auraList, {}
@@ -1212,28 +1216,7 @@ local COLOR_LABELS = {
 local function TabLook(L, cfg)
     local r = cfg.resources
     L:Card("Cooldown grid")
-    L:Desc("Per-row icon sizes and capacity (icons past row 3 keep filling row 3).")
-    local rows = cfg.mainRow.rows
-    for ri = 1, 3 do
-        local rowCfg = rows and rows[ri]
-        if rowCfg then
-            SliderPair(L,
-                { "Grid row " .. ri .. " width", 16, 64, rowCfg.w or 26,
-                  function(v) rowCfg.w = v end, Px },
-                { "Grid row " .. ri .. " height", 16, 64, rowCfg.h or 26,
-                  function(v) rowCfg.h = v end, Px })
-        end
-    end
-    if rows and rows[1] and rows[2] then
-        SliderPair(L,
-            { "Row 1 max icons", 1, 20, rows[1].limit or 8,
-              function(v) rows[1].limit = v end },
-            { "Row 2 max icons", 1, 20, rows[2].limit or 9,
-              function(v) rows[2].limit = v end })
-    end
-    SliderPair(L,
-        { "Grid icon spacing", 0, 12, cfg.mainRow.spacing or 3,
-          function(v) cfg.mainRow.spacing = v end, Px })
+    HUD.GridSettings(L, cfg.mainRow, SliderPair, AfterSizing, { wh = true, px = Px })
     L:EndCard()
 
     L:Card("Active buff row")

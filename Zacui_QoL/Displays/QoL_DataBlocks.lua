@@ -377,15 +377,8 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > On screen
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "onscreen", "On screen", function(L)
+ns.AddPageTab("qol", "onscreen", "On screen", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local d = DB()
@@ -418,6 +411,4 @@ AddTab("qol", "onscreen", "On screen", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "data block blocks broker ldb clock time location coordinates experience xp rested reputation ammo arrows soul shards reagents supplies chat bar")
-end
+ns.AddMenuKeywords("qol", "data block blocks broker ldb clock time location coordinates experience xp rested reputation ammo arrows soul shards reagents supplies chat bar")

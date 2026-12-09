@@ -156,15 +156,8 @@ function DW.Apply() end
 -- ============================================================
 -- THE PAGE: a card on Quality of life > Reminders
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "reminders", "Reminders", function(L)
+ns.AddPageTab("qol", "reminders", "Reminders", function(L)
     if ns.FeatureOn and not ns.FeatureOn(OWN_ID) then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -214,6 +207,4 @@ AddTab("qol", "reminders", "Reminders", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "durability repair worn broken gear armor warning threshold reminder")
-end
+ns.AddMenuKeywords("qol", "durability repair worn broken gear armor warning threshold reminder")

@@ -108,6 +108,71 @@ do
             for i = 1, n or 0 do out[#out + 1] = mf[i] end
             return out
         end
+        -- CLICK A PIECE TO OPEN ITS SETTINGS (2026-12-07; /zui pick,
+        -- UIF_EditMode): a frame says which one it is and names its parts;
+        -- a click opens this page set up for that frame, on the tab and at
+        -- the card of the part (the same choice a click on a part in the
+        -- page's preview makes: the page's CustomPick handler).
+        local CLICK_LABEL = { player = "Player frame", target = "Target frame", targettarget = "Target of target",
+            pet = "Pet frame", party = "Party frames", raid = "Raid frames" }
+        local TEXT_CARD = { name = "Name", healthText = "Health text", castText = "Castbar spell name",
+            castTime = "Castbar time", healTotal = "Incoming heal number" }
+        local function ClickInfo(f)
+            if not ns.frames then return nil end
+            local mode
+            for key, fr in pairs(ns.frames) do
+                if fr == f then mode = key break end
+            end
+            if not mode then
+                local parent = f.GetParent and f:GetParent()
+                for _, kind in ipairs({ "party", "raid" }) do
+                    local g = ns.frames[kind]
+                    for _, h in ipairs(g and g.headers or {}) do
+                        if parent == h then mode = kind end
+                    end
+                end
+            end
+            if not mode or not CLICK_LABEL[mode] then return nil end
+            local function Open(el, words)
+                return function()
+                    local st = ZUI.ConfigState and ZUI.ConfigState()
+                    if st then
+                        st.preview = st.preview or {}
+                        st.preview.modes = st.preview.modes or {}
+                        st.preview.modes["unitframes.frames"] = mode
+                    end
+                    if ZUI.OpenConfig then ZUI.OpenConfig("unitframes") end
+                    if ZUI.CustomPick and ZUI.CustomPick.Pick then ZUI.CustomPick.Pick("unitframes.frames", el) end
+                    if words and ZUI.OpenConfigAt then ZUI.OpenConfigAt("unitframes", words) end
+                end
+            end
+            local parts = {}
+            local function Part(key, label, words)
+                local r = ns.ElementTarget and ns.ElementTarget(f, key)
+                if r and r ~= f then
+                    parts[#parts + 1] = { region = r, label = label or (ns.ANCHOR_LABELS and ns.ANCHOR_LABELS[key]) or key,
+                        open = Open(key, words) }
+                end
+            end
+            Part("health", nil, "Size of this frame")
+            for _, k in ipairs(ns.ANCHOR_TEXTS or {}) do Part(k, nil, TEXT_CARD[k] or "Fine placement of this frame's parts") end
+            for _, k in ipairs(ns.ANCHOR_PARTS or {}) do Part(k, nil, "Fine placement of this frame's parts") end
+            for _, k in ipairs(ns.TEXT_SLOTS or {}) do Part(k, nil, "Your own texts on this frame") end
+            for _, blk in ipairs({ { "buffs", "Buffs" }, { "debuffs", "Debuffs" } }) do
+                local icons = {}
+                for _, b in ipairs(f.auraIcons or {}) do
+                    if b._zBlock == blk[1] and b:IsShown() then icons[#icons + 1] = b end
+                end
+                if #icons > 0 then
+                    parts[#parts + 1] = { region = icons, label = blk[2],
+                        open = Open(blk[2], "Place and size an element on this frame") }
+                end
+            end
+            return { label = CLICK_LABEL[mode], open = Open("frame", "Size of this frame"), parts = parts }
+        end
+        ZUI.ClickEditParts = ZUI.ClickEditParts or {}
+        ZUI.ClickEditParts.unitframes = ClickInfo
+        ns.ClickInfo = ClickInfo
         ZUI.EditModeProviders[#ZUI.EditModeProviders + 1] = function()
             if not (ns.db and ns.frames and ns.ApplySettings) then return nil end
             return { {

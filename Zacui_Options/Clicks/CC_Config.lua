@@ -56,59 +56,6 @@ local function WithIcon(tex, label)
 end
 
 -- ============================================================
--- KEY CAPTURE - a button that takes the next click, wheel or key
--- ============================================================
-local MOUSE_NAMES = { LeftButton = "BUTTON1", RightButton = "BUTTON2", MiddleButton = "BUTTON3",
-    Button4 = "BUTTON4", Button5 = "BUTTON5" }
-local MODIFIER_KEYS = { LSHIFT = true, RSHIFT = true, LCTRL = true, RCTRL = true, LALT = true, RALT = true,
-    SHIFT = true, CTRL = true, ALT = true, UNKNOWN = true }
-
-local function Mods()
-    return (IsAltKeyDown() and "ALT-" or "") .. (IsControlKeyDown() and "CTRL-" or "") .. (IsShiftKeyDown() and "SHIFT-" or "")
-end
-
-local function KeyCapture(parent, current, onSet)
-    local b = UI.Button(parent, current and current ~= "" and CC.KeyLabel(current) or "Click here, then press the key",
-        { width = 240, tooltip = "Click this, then do the click, wheel or key press you want - with Shift, Ctrl or "
-            .. "Alt held if you want them. Escape cancels." })
-    b:RegisterForClicks("AnyUp")
-    local capturing = false
-    local function Stop()
-        capturing = false
-        b:EnableKeyboard(false)
-        b:EnableMouseWheel(false)
-        b:SetScript("OnKeyDown", nil)
-        b:SetScript("OnMouseWheel", nil)
-    end
-    local function Take(key)
-        Stop()
-        onSet(key)
-    end
-    b:SetScript("OnClick", function(self, button)
-        if not capturing then
-            capturing = true
-            self:SetLabel("Now press it...")
-            self:EnableKeyboard(true)
-            if self.SetPropagateKeyboardInput then self:SetPropagateKeyboardInput(false) end
-            self:EnableMouseWheel(true)
-            self:SetScript("OnKeyDown", function(_, key)
-                if key == "ESCAPE" then Stop(); Refresh() return end
-                if MODIFIER_KEYS[key] then return end
-                Take(Mods() .. key)
-            end)
-            self:SetScript("OnMouseWheel", function(_, delta)
-                Take(Mods() .. (delta > 0 and "MOUSEWHEELUP" or "MOUSEWHEELDOWN"))
-            end)
-            return
-        end
-        local mb = MOUSE_NAMES[button]
-        if mb then Take(Mods() .. mb) end
-    end)
-    b:HookScript("OnHide", Stop)
-    return b
-end
-
--- ============================================================
 -- THE PAGE
 -- ============================================================
 local function Draft()
@@ -157,10 +104,12 @@ end
 local function Editor(L, edit, index)
     local d = Draft()
     L:Card(index and "Edit binding" or "New binding")
-    local key = KeyCapture(L.current, edit.key, function(k)
+    local key = UI.KeyCapture(L.current, edit.key, function(k)
         edit.key = k
         Refresh()
-    end)
+    end, { label = CC.KeyLabel, mouse = true, width = 240, none = "Click here, then press the key",
+        tooltip = "Click this, then do the click, wheel or key press you want - with Shift, Ctrl or "
+            .. "Alt held if you want them. Escape cancels." })
     L:Row(key, M.BUTTON_H + 8)
     local typeDD = UI.Dropdown(L.current, { width = 220,
         items = function()

@@ -63,8 +63,8 @@ local SECTIONS = {
     { key = "bags",       label = "Combined bag",      keys = { "bags" } },
     { key = "tray",       label = "Button tray",       keys = { "tray" } },
     { key = "minimap",    label = "Minimap",           keys = { "minimap", "minimapButton" } },
-    { key = "chat",       label = "Chat",              keys = { "chat" },
-      desc = "The chat bar, what it shows, and where the edit box opens." },
+    { key = "chat",       label = "Chat",              keys = { "chat", "infoBars" },
+      desc = "The chat bar, what it shows, where the edit box opens, and your info bars." },
     { key = "maps",       label = "Maps",              keys = { "maps" } },
     { key = "windows",    label = "Game windows",      keys = { "windows" } },
     { key = "unitframes", label = "Unit frames",       keys = { "unitframes" },
@@ -91,7 +91,8 @@ local SECTIONS = {
     { key = "buffRem",    label = "Buff reminders",    keys = { "buffRem" },
       desc = "The group buff reminders and tracker: which buffs, when they show, their look and texts." },
     { key = "look",       label = "Look",              keys = { "look", "iconZoom", "finish", "finishKind", "finishRule", "finishEdge", "finishGrain", "finishTex",
-                                                               "buttonDepth", "mainButton", "wheelSpeed", "wheelSmooth" },
+                                                               "buttonDepth", "mainButton", "wheelSpeed", "wheelSmooth",
+                                                               "iconShape", "barShade", "barShadeDir", "cornerRadius" },
       desc = "Which art the world wears - ZacUI's flat look or the game's Classic one - overall and per part. Applied at the next reload." },
 }
 local SECTION_BY_KEY = {}
@@ -721,6 +722,115 @@ ns.Profiles = {
     UsedBy = UsedBy,
     WriteBack = WriteBack,
 }
+
+-- ============================================================
+-- A PROFILE FOR EACH SPEC (2026-12-07; the EllesmereUI comparison, area 8)
+-- ============================================================
+-- ZacUICharDB.specProfiles = { [spec] = profile name }: nil (as shipped) =
+-- none, the character wears its one profile as always. A client with
+-- specializations (Retail) keys by the spec's number; one with dual
+-- talents (Classic's dual specialization, where the game has it) by the
+-- talent group, 1 or 2. When the spec changes to one that has a profile
+-- of its own the character switches to it; switching a profile needs a
+-- reload, which is asked for (never done without asking). Out of combat
+-- only; a change in a fight waits for its end.
+do
+    local Pf = ns.Profiles
+    local function Count()
+        if GetNumSpecializations then
+            local ok, n = pcall(GetNumSpecializations)
+            if ok and type(n) == "number" and n > 1 then return n, "spec" end
+        end
+        if GetNumTalentGroups then
+            local ok, n = pcall(GetNumTalentGroups)
+            if ok and type(n) == "number" and n > 1 then return n, "group" end
+        end
+        return 0, nil
+    end
+    -- the spec now (nil: this client or character has only one)
+    function Pf.SpecNow()
+        local n, kind = Count()
+        if n < 2 then return nil end
+        if kind == "spec" and GetSpecialization then
+            local ok, i = pcall(GetSpecialization)
+            return ok and tonumber(i) or nil
+        end
+        if GetActiveTalentGroup then
+            local ok, g = pcall(GetActiveTalentGroup)
+            return ok and tonumber(g) or nil
+        end
+        return nil
+    end
+    -- every spec this character has: { { id, label } }
+    function Pf.Specs()
+        local n, kind = Count()
+        local out = {}
+        for i = 1, n do
+            local label
+            if kind == "spec" and GetSpecializationInfo then
+                local ok, _, name = pcall(GetSpecializationInfo, i)
+                if ok and type(name) == "string" then label = name end
+            end
+            label = label or ((i == 1) and "First talents" or (i == 2) and "Second talents" or ("Talents " .. i))
+            out[#out + 1] = { id = i, label = label }
+        end
+        return out
+    end
+    function Pf.SpecProfile(spec)
+        local t = ZacUICharDB and ZacUICharDB.specProfiles
+        local name = type(t) == "table" and spec and t[spec] or nil
+        if name and Store()[name] then return name end
+        return nil
+    end
+    function Pf.SetSpecProfile(spec, name)
+        ZacUICharDB = ZacUICharDB or {}
+        local t = ZacUICharDB.specProfiles
+        if not name then
+            if type(t) == "table" then t[spec] = nil if next(t) == nil then ZacUICharDB.specProfiles = nil end end
+            return
+        end
+        if type(t) ~= "table" then t = {} ZacUICharDB.specProfiles = t end
+        t[spec] = name
+    end
+    local pending
+    local function Ask(name)
+        local text = "This spec wears the profile \"" .. name .. "\". Reload now to put it on?"
+        local UIx = ns.UI
+        if UIx and UIx.Confirm then
+            UIx.Confirm({ title = "ZacUI profile for this spec", text = text, acceptText = "Reload",
+                onAccept = function()
+                    if ns.RequestReload then ns.RequestReload() elseif ReloadUI then ReloadUI() end
+                end })
+        elseif ns.Print then
+            ns.Print(text .. " Type /reload.")
+        end
+    end
+    -- the spec changed (or the world was entered): its own profile, if it has one
+    function Pf.SpecCheck()
+        if InCombatLockdown and InCombatLockdown() then pending = true return end
+        pending = nil
+        local spec = Pf.SpecNow()
+        local want = Pf.SpecProfile(spec)
+        if not want or want == Current() then return end
+        local ok = Use(want)
+        if ok then Ask(want) end
+    end
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "ACTIVE_TALENT_GROUP_CHANGED", "PLAYER_SPECIALIZATION_CHANGED", "PLAYER_REGEN_ENABLED",
+        "PLAYER_ENTERING_WORLD" }) do
+        pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", function(_, event, unit)
+        if event == "PLAYER_REGEN_ENABLED" then
+            if pending then Pf.SpecCheck() end
+            return
+        end
+        if event == "PLAYER_SPECIALIZATION_CHANGED" and unit and unit ~= "player" then return end
+        if not (ZacUICharDB and ZacUICharDB.specProfiles) then return end
+        -- (the game answers which spec only a moment after it says it changed)
+        C_Timer.After(0.5, Pf.SpecCheck)
+    end)
+end
 
 -- ============================================================
 -- ANY STRING, ANY BOX

@@ -44,15 +44,13 @@ local Apply = ns.Coalesce and ns.Coalesce(ApplyNow) or ApplyNow
 
 -- Search: the words people type that are not on the page. The sidebar
 -- row lives in the shared menu; this part adds to its keywords.
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("bars", "skin border backdrop background zoom icon size shadow edge layer strata "
-        .. "level state states per row wrap spacing gap "
-        .. "cooldown cooldowns numbers countdown timer sweep swipe range out of range usable "
-        .. "unusable mana rage colour color tint glow proc spell alert overlay highlight hover "
-        .. "pressed checked animation fade in fade out delay speed transition preview font "
-        .. "keybind keybinds bind binding hotkey hotkeys key mode quick keybind shorten short compact "
-        .. "range dot empty slot backing mouseover hidden keys")
-end
+ns.AddMenuKeywords("bars", "skin border backdrop background zoom icon size shadow edge layer strata "
+    .. "level state states per row wrap spacing gap "
+    .. "cooldown cooldowns numbers countdown timer sweep swipe range out of range usable "
+    .. "unusable mana rage colour color tint glow proc spell alert overlay highlight hover "
+    .. "pressed checked animation fade in fade out delay speed transition preview font "
+    .. "keybind keybinds bind binding hotkey hotkeys key mode quick keybind shorten short compact "
+    .. "range dot empty slot backing mouseover hidden keys")
 
 -- A row of buttons, laid left to right, wrapping onto a new line rather
 -- than running past the card's edge. Returns the buttons.
@@ -494,6 +492,26 @@ local function LookTab(L, A, p, id, kind, cfg)
         end
         L:EndCard()
 
+        -- (2026-12-07) A PANEL BEHIND THE BAR (AB_Core: AB.Panel)
+        L:Card("Panel behind the bar")
+        local function Pn() return type(cfg.panel) == "table" and cfg.panel or nil end
+        local function PnSet(k, v)
+            if type(cfg.panel) ~= "table" then cfg.panel = {} end
+            cfg.panel[k] = v
+        end
+        local pnOn = Pn() and Pn().on
+        Check(L, "A panel behind the buttons", function() return pnOn end, function(v) PnSet("on", v) end,
+            "A flat colour behind the whole bar, with an edge if you pick one. Off by default.", true)
+        local pnProxy = setmetatable({}, { __index = function(_, k) local q = Pn() return q and q[k] end,
+            __newindex = function(_, k, v) PnSet(k, v) end })
+        local w1 = Color(L, "Panel colour", pnProxy, "color", { 0, 0, 0, 0.5 })
+        local w2 = Color(L, "Panel edge", pnProxy, "border", { 0, 0, 0, 1 },
+            { desc = "Picked: a 1px edge round the panel in that colour." })
+        local w3 = Slider(L, "Room past the buttons", function() return (Pn() and tonumber(Pn().pad)) or 4 end,
+            function(v) PnSet("pad", v) end, 0, 20, 1, Px)
+        for _, w in ipairs({ w1, w2, w3 }) do UI.SetEnabled(w, pnOn and true or false, 'Needs "A panel behind the buttons" turned on.') end
+        L:EndCard()
+
         L:Card("Highlights")
         -- (under the ZacUI look the shipped colours draw its edge glow:
         -- warm for hover and press, white while active - match pass)
@@ -558,6 +576,20 @@ local function LookTab(L, A, p, id, kind, cfg)
         UI.SetEnabled(Slider(L, "Glow thickness", function() return c.glowSize or 2 end,
             function(v) c.glowSize = v end, 1, 6, 1, Px), zg)
         L:Desc("ZacUI's glow is a coloured frame round the button; how it moves is on the Animation tab.")
+        L:EndCard()
+
+        -- (2026-12-07) GLOW WHILE A BUFF IS MISSING (AB_ActionBars: AB.BuffGlowPass)
+        L:Card("Missing buffs (every bar)")
+        Check(L, "Glow a buff's button while you do not have it", function() return c.buffGlow == true end,
+            function(v) c.buffGlow = v or nil if A.BuffGlowDirty then A.BuffGlowDirty() end end,
+            "Battle Shout, blessings, auras, armors, aspects, Arcane Intellect, Fortitude, Mark of the Wild and "
+            .. "the like: the button lights up until the buff is on you. Off by default.", true)
+        local bgOn = c.buffGlow == true
+        UI.SetEnabled(Color(L, "Its colour", c, "buffGlowColor", { 1, 0.25, 0.2, 1 }), bgOn,
+            'Needs "Glow a buff\'s button" turned on.')
+        UI.SetEnabled(Slider(L, "Its thickness", function() return c.buffGlowSize or 2 end,
+            function(v) c.buffGlowSize = v if A.BuffGlowDirty then A.BuffGlowDirty() end end, 1, 6, 1, Px), bgOn,
+            'Needs "Glow a buff\'s button" turned on.')
         L:EndCard()
     end
 end

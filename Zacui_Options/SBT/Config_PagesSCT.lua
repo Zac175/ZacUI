@@ -1441,11 +1441,9 @@ local TABS = {
 }
 
 -- search words for what the page does not say in so many words
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("sbt", "animation animations fade pop popup bounce easing "
-        .. "speed outline shadow opacity preview msbt mik sct parrot layout gap spacing grow "
-        .. "most lines states crit format abbreviate short thousands sound channel throttle")
-end
+ns.AddMenuKeywords("sbt", "animation animations fade pop popup bounce easing "
+    .. "speed outline shadow opacity preview msbt mik sct parrot layout gap spacing grow "
+    .. "most lines states crit format abbreviate short thousands sound channel throttle")
 
 -- "Customize this element": a sample line picked in a preview opens how
 -- the numbers read (Text), an area's box its lines' layout (Areas)

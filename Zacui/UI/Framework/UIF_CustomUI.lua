@@ -601,7 +601,8 @@ end
 --   opts.shows  ids from ns.VIS_SHOW to offer (default all)
 local SHOW_LABEL = { always = "Always", combat = "In combat", nocombat = "Out of combat", group = "In a group",
     raid = "In a raid group", instance = "In a dungeon or raid", target = "With a target", resting = "While resting",
-    mouseover = "On mouseover", never = "Never" }
+    mouseover = "On mouseover", never = "Never",
+    party = "In a party (not a raid)", solo = "On your own", mounted = "Mounted", enemy = "With an enemy target" }
 ns.VIS_SHOW_LABELS = SHOW_LABEL
 local function Pct() return { toStore = function(v) return v / 100 end, fromStore = function(v) return math_floor(v * 100 + 0.5) end } end
 function UI.VisibilityPicker(parent, opts)
@@ -612,6 +613,14 @@ function UI.VisibilityPicker(parent, opts)
         local items = {}
         for _, id in ipairs(opts.shows or ns.VIS_SHOW) do items[#items + 1] = { text = SHOW_LABEL[id] or id, value = id } end
         f:Drop("show", "Show", items, { defaultText = "Default" })
+        -- (2026-12-06) up to two more conditions, and whether one of them is
+        -- enough or all are needed. Nothing picked = the one rule above, as before.
+        if opts.more ~= false then
+            f:Drop("show2", "Second condition", items, { defaultText = "None" })
+            f:Drop("show3", "Third condition", items, { defaultText = "None" })
+            f:Drop("match", "With more than one", { { text = "Show if any is true", value = "any" },
+                { text = "Show only if all are true", value = "all" } }, { defaultText = "Show if any is true" })
+        end
     end
     if Want(opts, "alpha") then f:Slider("alpha", "Opacity", 0, 100, 5, PCT, 1, Pct()) end
     if Want(opts, "combatAlpha") then f:Slider("combatAlpha", "Opacity in combat", 0, 100, 5, PCT, 1, Pct()) end

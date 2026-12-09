@@ -246,6 +246,7 @@ function PV.Fill(f, d)
     ns.PaintName(f, d.name, ns.NameColorFor(cfg, d.isPlayer, d.class))
     ns.PaintAuras(f, d.debuffs, d.buffs, d.friendly)
     ns.PaintIndicators(f, d.leader, d.combat, d.role, d.marker, d.rez)
+    if ns.PaintStatusMarks then ns.PaintStatusMarks(f, d.ready, d.summon) end
     ns.PaintPvP(f, d.pvp)
     ns.PaintHeals(f, d.heals, d.hp, d.maxHp)
     ns.PaintHealerDot(f, d.healerClass, d.healerSlot)
@@ -535,11 +536,18 @@ end
 -- The status icon being placed on the Position tab is always worn by the
 -- samples (still only when its toggle is on), so it can be seen while it
 -- is moved: Options sets PV.focus to the element picked there.
-local FOCUS_ICON = { Combat = "combat", Leader = "leader", Role = "role", Marker = "marker", Rez = "rez", PvP = "pvp" }
+local FOCUS_ICON = { Combat = "combat", Leader = "leader", Role = "role", Marker = "marker", Rez = "rez", PvP = "pvp",
+    Ready = "ready", Summon = "summon" }
 local function FocusFill(f, d)
     local which = PV.focus and FOCUS_ICON[PV.focus]
     if not which then return end
     if which == "pvp" then ns.PaintPvP(f, true) return end
+    if which == "ready" or which == "summon" then
+        if ns.PaintStatusMarks then
+            ns.PaintStatusMarks(f, (which == "ready") and "ready" or d.ready, (which == "summon") and "pending" or d.summon)
+        end
+        return
+    end
     ns.PaintIndicators(f,
         (which == "leader") and "leader" or d.leader,
         (which == "combat") or d.combat,

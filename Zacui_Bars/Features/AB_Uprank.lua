@@ -231,15 +231,8 @@ if ns.OnSettingsChanged then ns.OnSettingsChanged(function() pcall(UP.Apply) end
 -- ============================================================
 -- THE PAGE: Bars > General
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("bars", "general", "General", function(L)
+ns.AddPageTab("bars", "general", "General", function(L)
     if ns.FeatureOn and not ns.FeatureOn(OWN_ID) then return end
     local UI = ns.UI
     L:Card("New ranks")
@@ -267,6 +260,4 @@ AddTab("bars", "general", "General", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("bars", "rank uprank new rank learned spell levelling trainer")
-end
+ns.AddMenuKeywords("bars", "rank uprank new rank learned spell levelling trainer")

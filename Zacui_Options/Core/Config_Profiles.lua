@@ -500,6 +500,82 @@ RegisterPage("Profiles", function(L)
     L:EndCard()
 
     -- ---------------------------------------------------------
+    -- AUTOMATIC BACKUPS (2026-12-06; Core_Backups)
+    local B = ns.Backups
+    if B then
+        L:Card("Automatic backups")
+        local on = UI.Checkbox(L.current, "Keep a backup of my settings each day", B.On(), function(v)
+            B.SetOn(v)
+            if v and not B.HasToday() then B.Make() end
+            RefreshConfig()
+        end, { tooltip = "At the first login of a day ZacUI keeps a copy of every setting as the last session left it. "
+            .. "Restore one below when something went wrong. The copies are saved with your settings, so each one makes that file a little bigger." })
+        L:Row(on, 17)
+        local keep = UI.Slider(L.current, { width = 220, min = B.KEEP_MIN, max = B.KEEP_MAX, step = 1,
+            value = B.Keep(), label = "Backups to keep",
+            onChange = function(v) B.SetKeep(v) end })
+        L:Row(keep, 34)
+        local list = B.List()
+        local rowW = math.min(560, L:Room())
+        for i, e in ipairs(list) do
+            local row = UI.Holder(L.current)
+            row:SetSize(rowW, 18)
+            local del = UI.Button(row, "x", { width = 16, height = 14, size = F.SMALL, tooltip = "Deletes this backup.",
+                onClick = function() B.Delete(i) RefreshConfig() end })
+            del:SetPoint("RIGHT", row, "RIGHT", 0, 0)
+            local back = UI.Button(row, "Restore", { width = 64, height = 14, size = F.SMALL,
+                tooltip = "Puts these settings on this character. What you have now is kept as a backup of its own first.",
+                onClick = function()
+                    UI.Confirm({ title = "Restore a backup",
+                        text = "Put the settings of " .. tostring(e.day) .. " on " .. UnitName("player") .. "? What this character has now is "
+                            .. "kept as a backup first, so you can come back. A reload follows.",
+                        acceptText = "Restore",
+                        onAccept = function()
+                            LoadThenReload("Restored the backup of " .. tostring(e.day), function() return B.Restore(i) end)
+                        end })
+                end })
+            back:SetPoint("RIGHT", del, "LEFT", -4, 0)
+            local fs = UI.Font(row, F.LABEL, { text = B.Describe(e), cat = "text", key = "white" })
+            fs:SetPoint("LEFT", row, "LEFT", 0, 0)
+            fs:SetPoint("RIGHT", back, "LEFT", -8, 0)
+            fs:SetJustifyH("LEFT")
+            if fs.SetWordWrap then fs:SetWordWrap(false) end
+            L:Row(row, 21)
+        end
+        if #list == 0 then L:Desc("No backups yet.") end
+        ButtonRow(L, { { "Back up now", function() B.Make("made by hand") RefreshConfig() end, width = 120 } })
+        L:Desc("A backup holds what a profile holds: every setting, not your auction prices or gold history. "
+            .. "Undo (Ctrl+Z, the arrow at the top of this window) takes back single changes; a backup takes back a whole day.")
+        L:EndCard()
+    end
+
+    -- A PROFILE FOR EACH SPEC (2026-12-07; Core_Profiles: Profiles.SpecNow)
+    -- (only on a character with more than one spec or talent group)
+    if Profiles.Specs and #Profiles.Specs() > 1 then
+        L:Card("A profile for each spec")
+        L:Desc("Pick a profile for a spec and this character switches to it when you change to that spec "
+            .. "(a reload is asked for). Nothing picked: the profile above, whatever the spec.")
+        local items = { { text = "(the profile above)", value = "__none" } }
+        for _, n in ipairs(Profiles.List()) do items[#items + 1] = { text = n, value = n } end
+        local now = Profiles.SpecNow()
+        for _, sp in ipairs(Profiles.Specs()) do
+            local label = sp.label .. ((sp.id == now) and " (now)" or "")
+            local fld = UI.Field(L.current, label, function(h)
+                return UI.Dropdown(h, { width = 240,
+                    items = function() return items end,
+                    selectedValue = function() return Profiles.SpecProfile(sp.id) or "__none" end,
+                    selected = function() return Profiles.SpecProfile(sp.id) or "(the profile above)" end,
+                    onSelect = function(v)
+                        Profiles.SetSpecProfile(sp.id, v ~= "__none" and v or nil)
+                        RefreshConfig()
+                    end })
+            end, { width = 240 })
+            L:Add(fld, 6)
+        end
+        L:EndCard()
+    end
+
+    -- ---------------------------------------------------------
     L:Card("Export")
     local exportBox = UI.TextBox(L.current, { width = 400, height = 72, selectOnFocus = true })
     L:Row(exportBox, 80)

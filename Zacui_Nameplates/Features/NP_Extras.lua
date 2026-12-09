@@ -416,3 +416,168 @@ function NP.FillExtras(f, isTarget, tn, r, g, b, showQuest)
     end
     f.quest:SetShown((showQuest and d.extras.questIcon) and true or false)
 end
+
+-- ============================================================
+-- COMBO POINTS ON YOUR TARGET'S PLATE (2026-12-07; the EllesmereUI
+-- comparison, area 6). d.extras.comboPoints: nil (as shipped) = none.
+-- Five small marks along the foot of the target's health bar, lit for
+-- each point you have on it (rogues; druids in cat form). Asked of the
+-- game only on the few events that change it - a target change, a plate
+-- coming up, the combo points themselves - never per frame.
+-- ============================================================
+do
+    local CP = { last = nil }
+    NP.COMBO_MAX = 5
+    local function Points()
+        if GetComboPoints then return GetComboPoints("player", "target") or 0 end
+        local pt = Enum and Enum.PowerType and Enum.PowerType.ComboPoints
+        if pt and UnitPower then return UnitPower("player", pt) or 0 end
+        return 0
+    end
+    local function Pips(f)
+        local p = rawget(f, "_zCombo")
+        if p then return p end
+        p = CreateFrame("Frame", nil, f.health)
+        p:SetFrameLevel((f.health:GetFrameLevel() or 0) + 4)
+        p.marks = {}
+        for i = 1, NP.COMBO_MAX do
+            local t = p:CreateTexture(nil, "OVERLAY")
+            t._zui_own = true
+            t:SetTexture(ns.FLAT or "Interface\\Buttons\\WHITE8X8")
+            p.marks[i] = t
+        end
+        rawset(f, "_zCombo", p)
+        return p
+    end
+    local function Hide(f)
+        local p = f and rawget(f, "_zCombo")
+        if p then p:Hide() end
+    end
+    function NP.UpdateCombo()
+        local d = DB()
+        local on = type(d.extras) == "table" and d.extras.comboPoints
+        local base = on and C_NamePlate and C_NamePlate.GetNamePlateForUnit and C_NamePlate.GetNamePlateForUnit("target")
+        local f = base and rawget(base, "_zuiNP")
+        if CP.last and CP.last ~= f then Hide(CP.last) end
+        CP.last = f
+        if not f or f.isFriend or f.nameOnly or not f.health then
+            if f then Hide(f) end
+            return
+        end
+        local n = Points()
+        if n <= 0 then Hide(f) return end
+        local p = Pips(f)
+        local w = math.max(10, (f.health:GetWidth() or 60))
+        local gap = 2
+        local mw = math.max(3, math.floor((w * 0.5 - gap * (NP.COMBO_MAX - 1)) / NP.COMBO_MAX))
+        local mh = 3
+        p:ClearAllPoints()
+        p:SetPoint("BOTTOM", f.health, "BOTTOM", 0, 1)
+        p:SetSize(NP.COMBO_MAX * mw + (NP.COMBO_MAX - 1) * gap, mh)
+        local c = d.extras.comboColor or { 1, 0.82, 0, 1 }
+        for i, t in ipairs(p.marks) do
+            t:ClearAllPoints()
+            t:SetPoint("LEFT", p, "LEFT", (i - 1) * (mw + gap), 0)
+            t:SetSize(mw, mh)
+            if i <= n then t:SetVertexColor(c[1] or 1, c[2] or 0.82, c[3] or 0, c[4] or 1)
+            else t:SetVertexColor(0, 0, 0, 0.55) end
+        end
+        p:Show()
+    end
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_TARGET_CHANGED", "UNIT_POWER_UPDATE", "PLAYER_COMBO_POINTS", "NAME_PLATE_UNIT_ADDED",
+        "NAME_PLATE_UNIT_REMOVED", "UPDATE_SHAPESHIFT_FORM" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    local pending = false
+    local function Run() pending = false NP.UpdateCombo() end
+    ev:SetScript("OnEvent", function(_, event, unit, kind)
+        local ok, d = pcall(DB)
+        if not ok or type(d) ~= "table" or type(d.extras) ~= "table" then return end
+        if not d.extras.comboPoints and not CP.last then return end
+        if event == "UNIT_POWER_UPDATE" and (unit ~= "player" or kind ~= "COMBO_POINTS") then return end
+        -- (a plate coming up or going away: the target's, or the one that
+        -- carried the marks being handed to another mob - read again once)
+        -- (after the plate's own handlers have dressed it; one read a frame)
+        if pending then return end
+        pending = true
+        C_Timer.After(0, Run)
+    end)
+end
+
+-- ============================================================
+-- YOUR FOCUS'S PLATE (2026-12-07; the EllesmereUI comparison, area 6).
+-- Only where the game has a focus (not Classic Era). d.extras.focusMark:
+-- nil (as shipped) = none. A coloured edge round the focus's health bar
+-- (d.extras.focusColor, d.extras.focusSize px), on the plate the game says
+-- is the focus's, read again only when the focus or a plate changes.
+-- ============================================================
+do
+    local FC = { last = nil }
+    NP.FOCUS_COLOR = { 0.8, 0.4, 1, 1 }
+    function NP.HasFocus()
+        local fl = ns.Flavor and ns.Flavor()
+        return fl ~= nil and fl ~= "era"
+    end
+    local function Ring(f)
+        local r = rawget(f, "_zFocus")
+        if r then return r end
+        r = CreateFrame("Frame", nil, f.health)
+        r:SetFrameLevel((f.health:GetFrameLevel() or 0) + 5)
+        r.edges = {}
+        for i = 1, 4 do
+            local t = r:CreateTexture(nil, "OVERLAY", nil, 6)
+            t._zui_own = true
+            t:SetTexture(ns.FLAT or "Interface\\Buttons\\WHITE8X8")
+            r.edges[i] = t
+        end
+        rawset(f, "_zFocus", r)
+        return r
+    end
+    local function Hide(f)
+        local r = f and rawget(f, "_zFocus")
+        if r then r:Hide() end
+    end
+    function NP.UpdateFocus()
+        local d = DB()
+        local on = type(d.extras) == "table" and d.extras.focusMark and NP.HasFocus()
+        local base = on and UnitExists and UnitExists("focus") and C_NamePlate and C_NamePlate.GetNamePlateForUnit
+            and C_NamePlate.GetNamePlateForUnit("focus")
+        local f = base and rawget(base, "_zuiNP")
+        if FC.last and FC.last ~= f then Hide(FC.last) end
+        FC.last = f
+        if not f or f.nameOnly or not f.health then
+            if f then Hide(f) end
+            return
+        end
+        local r = Ring(f)
+        local n = tonumber(d.extras.focusSize) or 2
+        if n < 1 then n = 1 end
+        local c = d.extras.focusColor or NP.FOCUS_COLOR
+        local cr, cg, cb, ca = c[1] or c.r or 0.8, c[2] or c.g or 0.4, c[3] or c.b or 1, c[4] or c.a or 1
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", f.health, "TOPLEFT", -n, n)
+        r:SetPoint("BOTTOMRIGHT", f.health, "BOTTOMRIGHT", n, -n)
+        local T, B, L, R = r.edges[1], r.edges[2], r.edges[3], r.edges[4]
+        for _, t in ipairs(r.edges) do t:ClearAllPoints() t:SetVertexColor(cr, cg, cb, ca) end
+        T:SetPoint("TOPLEFT", r, "TOPLEFT") T:SetPoint("TOPRIGHT", r, "TOPRIGHT") T:SetHeight(n)
+        B:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT") B:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT") B:SetHeight(n)
+        L:SetPoint("TOPLEFT", r, "TOPLEFT") L:SetPoint("BOTTOMLEFT", r, "BOTTOMLEFT") L:SetWidth(n)
+        R:SetPoint("TOPRIGHT", r, "TOPRIGHT") R:SetPoint("BOTTOMRIGHT", r, "BOTTOMRIGHT") R:SetWidth(n)
+        r:Show()
+    end
+    local ev = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_FOCUS_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }) do
+        pcall(ev.RegisterEvent, ev, e)
+    end
+    local pending = false
+    local function Run() pending = false NP.UpdateFocus() end
+    ev:SetScript("OnEvent", function()
+        local ok, d = pcall(DB)
+        if not ok or type(d) ~= "table" or type(d.extras) ~= "table" then return end
+        if not d.extras.focusMark and not FC.last then return end
+        if pending then return end
+        pending = true
+        C_Timer.After(0, Run)
+    end)
+end

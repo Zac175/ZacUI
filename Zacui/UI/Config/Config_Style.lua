@@ -519,6 +519,83 @@ local function StylePage(L)
         L:EndCard()
     end
 
+    -- LANGUAGE (2026-12-08, Core_Locale): the game's language as shipped,
+    -- or English; a change takes a reload.
+    if ns.Locale then
+        local Lc = ns.Locale
+        L:Card("Language")
+        local items = {}
+        for _, it in ipairs(Lc.CHOICES) do
+            local text = it.label
+            if it.id == "auto" then text = text .. " (" .. (Lc.NAMES[Lc.GameCode()] or Lc.GameCode()) .. ")" end
+            items[#items + 1] = { text = text, value = it.id }
+        end
+        local f = UI.Field(L.current, "Language", function(h)
+            return UI.Dropdown(h, { width = 260,
+                items = function() return items end,
+                selectedValue = function() return Lc.Choice() end,
+                selected = function()
+                    for _, it in ipairs(items) do if it.value == Lc.Choice() then return it.text end end
+                    return items[1].text
+                end,
+                onSelect = function(v)
+                    if v == Lc.Choice() then return end
+                    Lc.SetChoice(v)
+                    if UI.AskReload then UI.AskReload("The language changes after a reload.") end
+                end })
+        end, { width = 260 })
+        L:Add(f, 6)
+        L:Desc("ZacUI's menus, page names, buttons and the settings they hold in your game's language, where "
+            .. "it has the words (" .. table.concat(Lc.Spoken(), ", ") .. "); everything else shows in English.")
+        L:EndCard()
+    end
+
+    -- ICON SHAPE AND BAR SHADING (2026-12-07, Core_Shapes): off until
+    -- picked (square icons, flat bars, as shipped). Live, no reload. Only
+    -- where Core_Shapes loaded (a client restarted since the update).
+    if ns.Shapes then
+        local Sh = ns.Shapes
+        L:Card("Icon shape, corners and bar shading")
+        local function Drop(label, width, items, get, set)
+            local function TextOf(v)
+                for _, it in ipairs(items) do if it.value == v then return it.text end end
+                return items[1] and items[1].text or tostring(v)
+            end
+            local f = UI.Field(L.current, label, function(h)
+                return UI.Dropdown(h, { width = width,
+                    items = function() return items end,
+                    selectedValue = get,
+                    selected = function() return TextOf(get()) end,
+                    onSelect = set })
+            end, { width = width })
+            L:Add(f, 6)
+            return f
+        end
+        local shapes = {}
+        for _, it in ipairs(Sh.SHAPES) do shapes[#shapes + 1] = { text = it.label, value = it.id } end
+        Drop("Icon shape", 220, shapes,
+            function() return Sh.Shape() or "square" end,
+            function(v) Sh.SetShape(v) end)
+        L:Desc("Every icon ZacUI draws - buffs, the HUD, bags, windows, frames - and its edge (ZacUI's look). Square by default.")
+        L:Add(Sh.IconSamples(L.current), 8)
+        local radii = {}
+        for _, it in ipairs(Sh.RADII) do radii[#radii + 1] = { text = it.label, value = it.id } end
+        Drop("Window corners", 220, radii, function() return Sh.Radius() end, function(v) Sh.SetRadius(v) end)
+        L:Desc("ZacUI's windows, cards, menus and tooltips, and the game windows it dresses. Square by default; "
+            .. "rounded corners show the plain colour without the surface finish's shading.")
+        local shade = UI.Slider(L.current, { width = 220, min = 0, max = math.floor(Sh.SHADE_MAX * 100), step = 5,
+            value = math.floor(Sh.Shade() * 100 + 0.5), label = "Bar shading",
+            format = function(v) return v == 0 and "Off" or (v .. "%") end,
+            onChange = function(v) Sh.SetShade(v / 100) end })
+        L:Row(shade, 40)
+        local dirs = {}
+        for _, it in ipairs(Sh.DIRS) do dirs[#dirs + 1] = { text = it.label, value = it.id } end
+        Drop("Darker", 220, dirs, function() return Sh.ShadeDir() end, function(v) Sh.SetShade(nil, v) end)
+        L:Desc("The fill of the unit frames' and nameplates' health, power and cast bars and the meter's rows darkens "
+            .. "toward one end, whatever its colour. Off by default.")
+        L:EndCard()
+    end
+
     -- THE FINISH, THE BUTTONS AND THE WHEEL (Core_Finish, UIF_Controls).
     -- (2026-11-18, Zac: a look he picked is the default, not the only one.)
     -- Every look that was mocked is a preset here and every part of it a

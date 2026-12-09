@@ -410,20 +410,13 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > On screen
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
 local view = setmetatable({}, {
     __index = function(_, k) return DB()[k] end,
     __newindex = function(_, k, v) DB()[k] = v end,
 })
 
-AddTab("qol", "onscreen", "On screen", function(L)
+ns.AddPageTab("qol", "onscreen", "On screen", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -506,6 +499,4 @@ AddTab("qol", "onscreen", "On screen", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "stats character crit hit attack power spell power mana regen mp5 armor dodge parry block speed haste secondary block")
-end
+ns.AddMenuKeywords("qol", "stats character crit hit attack power spell power mana regen mp5 armor dodge parry block speed haste secondary block")

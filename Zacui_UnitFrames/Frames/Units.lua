@@ -93,6 +93,8 @@ local function OnUnitEvent(self, event, arg1, arg2)
         ns.UpdateHealth(self)
     elseif event == "UNIT_HEAL_PREDICTION" then
         ns.UpdateHealPrediction(self)
+    elseif event == "UNIT_ABSORB_AMOUNT_CHANGED" then
+        ns.UpdateAbsorbs(self)
     elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
         ns.UpdatePower(self)
     elseif event == "UNIT_NAME_UPDATE" then

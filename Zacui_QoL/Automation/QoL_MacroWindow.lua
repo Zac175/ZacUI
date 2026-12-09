@@ -717,6 +717,4 @@ do
     end)
 end
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "macro macros delete deleter cleaner clean up bulk unused bin restore always delete on sight")
-end
+ns.AddMenuKeywords("qol", "macro macros delete deleter cleaner clean up bulk unused bin restore always delete on sight")

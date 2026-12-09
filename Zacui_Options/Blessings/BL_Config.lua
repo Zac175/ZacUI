@@ -25,12 +25,10 @@ local M, F = UI.M, UI.F
 local format = string.format
 
 -- the words people type that are not on the page
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("blessings", "casting bar button buttons size width height spacing font fonts "
-        .. "colour color colours colors texture fill missing running low animation alert preview scale "
-        .. "position anchor corner offset format shadow glow sound fade opacity mouseover "
-        .. "assignment window grid paladin names cells single players")
-end
+ns.AddMenuKeywords("blessings", "casting bar button buttons size width height spacing font fonts "
+    .. "colour color colours colors texture fill missing running low animation alert preview scale "
+    .. "position anchor corner offset format shadow glow sound fade opacity mouseover "
+    .. "assignment window grid paladin names cells single players")
 
 local function Check(L, label, value, fn, desc)
     local w = UI.Checkbox(L.current, label, value and true or false, fn)

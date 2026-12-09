@@ -368,15 +368,8 @@ end
 -- ============================================================
 -- THE CHAT PAGE: a card on General
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("chat", "general", "General", function(L)
+ns.AddPageTab("chat", "general", "General", function(L)
     local urls, tips = Allowed(URL_ID), Allowed(TIP_ID)
     if not (urls or tips) then return end
     local UI = ns.UI
@@ -432,6 +425,4 @@ AddTab("chat", "general", "General", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("chat", "url urls link links web address website http https www copy clickable hover tooltip item")
-end
+ns.AddMenuKeywords("chat", "url urls link links web address website http https www copy clickable hover tooltip item")

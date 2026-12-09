@@ -29,7 +29,7 @@
 -- shared reader ns.ReadAura where UnitBuff is gone; a hidden name or
 -- field means the answer is not known, and a cell shows nothing then.
 -- ============================================================================
-local ADDON, ns = ...
+local _, ns = ...
 
 local OWN_ID = "uf_missing_buffs"
 local ICON_FALLBACK = "Interface\\Icons\\INV_Misc_QuestionMark"
@@ -396,15 +396,7 @@ end
 
 do
     local z = Z()
-    local function AddTab(page, tab, label, build)
-        if z and z.AddPageTab then return z.AddPageTab(page, tab, label, build) end
-        if not z then return end
-        z.PageTabs = z.PageTabs or {}
-        local list = z.PageTabs[page] or {}
-        z.PageTabs[page] = list
-        list[#list + 1] = { tab = tab, label = label, build = build }
-    end
-    AddTab("unitframes", "look", "Look", function(L)
+    z.AddPageTab("unitframes", "look", "Look", function(L)
         if not FeatureOn() or not ns.db then return end
         local kind = CurrentKind()
         if not kind then return end
@@ -463,7 +455,5 @@ do
         end
         L:EndCard()
     end)
-    if z and z.AddMenuKeywords then
-        z.AddMenuKeywords("unitframes", "missing buffs buff icons raid party fortitude intellect mark shout")
-    end
+    z.AddMenuKeywords("unitframes", "missing buffs buff icons raid party fortitude intellect mark shout")
 end

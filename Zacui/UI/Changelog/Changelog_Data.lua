@@ -28,6 +28,48 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.26", date = "2026-12-08", title = "Rings, rounded windows, and much more of ZacUI yours to set",
+        sections = {
+            { type = "added", items = {
+                "Settings: undo and redo for the changes you make in the settings window (Ctrl+Z and Ctrl+Y).",
+                "Profiles: an automatic backup of your settings each day to go back to, switched on under Profiles.",
+                "Click a piece of your screen to open its settings: type /zui pick, or give it a key.",
+                "A profile for each spec, worn when you switch.",
+                "Language: menus, page names and buttons in your game's language; the rest is still in English.",
+                "Style: rounded corners for windows, menus and tooltips.",
+                "Style: square, rounded or round icons, and shading on bars.",
+                "When something shows: up to three conditions together, and new ones for a party, playing solo, mounted and an enemy target.",
+                { "Rings: up to eight spells, items or macros in a circle round your cursor, opened by a key, in fights too.", feature = "bars_rings" },
+                { "Action bars: a panel behind a bar, and a glow on a buff's button while the buff is missing.", feature = "bars" },
+                { "Unit frames: ready check marks and summon icons on the party and raid frames.", feature = "unitframes" },
+                { "Unit frames: tanks, a class or a role first in the party and raid frames, and the party in a row.", feature = "unitframes" },
+                { "Unit frames: You first, at the top of your group in the raid frames.", feature = "unitframes" },
+                { "Unit frames: buff spots, small marks in the corners of party and raid frames for the buffs you pick.", feature = "uf_buff_spots" },
+                { "Unit frames: health coloured by how much is left, raid frames sized by how big the raid is, and your group's pets.", feature = "unitframes" },
+                { "Unit frames: up to three texts of your own on a frame.", feature = "unitframes" },
+                { "Unit frames: health that fills from the right, the bottom or the top.", feature = "unitframes" },
+                { "Unit frames: absorb shields on the health bar, in fights too.", feature = "unitframes", only = { "forever", "retail" } },
+                { "Nameplates: a line at a health percent, enemy buffs beside the bar, and combo points on your target.", feature = "nameplates" },
+                { "Nameplates: a mark on your focus.", feature = "nameplates", only = { "tbc", "forever", "retail" } },
+                { "Nameplates: the colour for a mob that is attacking you while you deal damage can be changed.", feature = "nameplates" },
+                { "Effects: a starter that gives a red border to someone with aggro in the raid.", feature = "unitframes" },
+                { "Chat: info bars, up to four strips of your own made of the chat's information blocks.", feature = "chat" },
+                { "Class HUD: rows of your own icons for spells, items, buffs and debuffs, for every class.", feature = "hud" },
+                { "Class HUD: the cooldown grid's rows, sizes and what happens when the last row is full can all be set.", feature = { "hud_classes", "hud_warrior" } },
+                { "Bags: groups of your own, for the items you choose.", feature = "bags" },
+                { "Quests: ZacUI's own quest tracker.", feature = "qol", only = { "era", "tbc" } },
+            } },
+            { type = "changed", items = {
+                { "Nameplates: a mob attacking you while you deal damage is now magenta instead of orange.", feature = "nameplates" },
+                { "Class HUD: the cooldown grid keeps to two rows, and its last row's icons get smaller instead of spilling into another row.", feature = { "hud_classes", "hud_warrior" } },
+            } },
+            { type = "fixed", items = {
+                { "Class HUD: icons no longer jump between the second and a third row as cooldowns come and go.", feature = { "hud_classes", "hud_warrior" } },
+                { "Warrior HUD: Battle Squawk from several chickens shows each one.", feature = "hud_warrior" },
+            } },
+        },
+    },
+    {
         version = "3.0.25", date = "2026-12-05", title = "A setup you can see, and layouts made for your screen",
         sections = {
             { type = "added", items = {

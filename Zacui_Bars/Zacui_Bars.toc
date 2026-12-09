@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Bars|r
 ## Notes: ZacUI action bars and bar loadouts. Replaces Bartender4 and Myslot.
 ## Author: Zac
-## Version: 3.0.25
+## Version: 3.0.26
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -26,6 +26,7 @@ Features\AB_Loadouts.lua
 # Feature cluster 3 (2026-11-07): a new spell rank put on the bars when it is
 # learned, off by default. After AB_Import (it rides the bars module's start).
 Features\AB_Uprank.lua
+Features\AB_Rings.lua
 
 # This part's settings pages load on demand with ZacUI's settings window:
 # the Zacui_Options addon, Bars folder (2026-11-13).

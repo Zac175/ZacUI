@@ -457,7 +457,12 @@ end
 -- VISIBILITY
 -- ============================================================
 --   show        "always" (nil) | "combat" | "nocombat" | "group" | "raid" |
---               "instance" | "target" | "resting" | "mouseover" | "never"
+--               "instance" | "target" | "resting" | "mouseover" | "never" |
+--               "party" (a group that is not a raid) | "solo" | "mounted" |
+--               "enemy" (a target you can attack)            (2026-12-06)
+--   show2, show3   two more of the same, optional (2026-12-06): with any of
+--               them set the frame shows when ANY of the conditions is true,
+--               or, with match = "all", only when ALL of them are
 --   alpha       opacity out of combat (nil = leave the frame's own)
 --   combatAlpha opacity in combat (nil = alpha)
 --   mouseover   true = rise to hoverAlpha (1) while the mouse is over it
@@ -475,7 +480,8 @@ end
 --            in its own show logic and gets opts.onChange(frame, allowed, alpha)
 -- A frame whose spec is nil is never touched (and gets its alpha back if a
 -- spec is removed).
-ns.VIS_SHOW = { "always", "combat", "nocombat", "group", "raid", "instance", "target", "resting", "mouseover", "never" }
+ns.VIS_SHOW = { "always", "combat", "nocombat", "group", "raid", "party", "solo", "instance", "target", "enemy",
+    "resting", "mounted", "mouseover", "never" }
 local Vis = { frames = {}, combat = false, hover = setmetatable({}, { __mode = "k" }) }
 ns.Visibility = Vis
 local visEvents
@@ -497,7 +503,39 @@ local function ShowMet(cond, frame)
     if cond == "target" then return (UnitExists and UnitExists("target")) or false end
     if cond == "resting" then return (IsResting and IsResting()) or false end
     if cond == "mouseover" then return Vis.hover[frame] or false end
+    if cond == "party" then return ((IsInGroup and IsInGroup()) and not (IsInRaid and IsInRaid())) or false end
+    if cond == "solo" then return not (IsInGroup and IsInGroup()) end
+    if cond == "mounted" then return (IsMounted and IsMounted()) or false end
+    if cond == "enemy" then
+        return (UnitExists and UnitExists("target") and UnitCanAttack and UnitCanAttack("player", "target")) and true or false
+    end
     return true
+end
+
+-- THE RULE WITH UP TO THREE CONDITIONS (show, show2, show3): any of them
+-- true shows the frame, or all of them with match = "all". One condition
+-- (every rule from before 2026-12-06) is exactly ShowMet.
+local function RuleMet(s, frame)
+    local b, c = s.show2, s.show3
+    if b == nil and c == nil then return ShowMet(s.show, frame) end
+    local all = (s.match == "all")
+    local a = s.show
+    if a == nil then a = "always" end
+    local met = ShowMet(a, frame)
+    if b ~= nil then
+        local m = ShowMet(b, frame)
+        if all then met = met and m else met = met or m end
+    end
+    if c ~= nil then
+        local m = ShowMet(c, frame)
+        if all then met = met and m else met = met or m end
+    end
+    return met
+end
+ns.VisibilityRuleMet = RuleMet
+-- does the rule watch the mouse (its own tick, or a condition that is "on mouseover")
+local function WantsHover(s)
+    return (s.mouseover or s.show == "mouseover" or s.show2 == "mouseover" or s.show3 == "mouseover") and true or false
 end
 
 local function SpecOf(e)
@@ -512,7 +550,7 @@ function Vis.Allowed(frame)
     if not e then return true end
     local s = SpecOf(e)
     if not s then return true end
-    if not ShowMet(s.show, frame) then return false end
+    if not RuleMet(s, frame) then return false end
     if type(s.zones) == "table" and next(s.zones) ~= nil then
         local z = GetRealZoneText and GetRealZoneText() or ""
         if not s.zones[z] then return false end
@@ -532,7 +570,7 @@ function Vis.TargetAlpha(frame)
     if not Vis.Allowed(frame) then return 0 end
     local a = tonumber(s.alpha)
     if Vis.combat and s.combatAlpha ~= nil then a = tonumber(s.combatAlpha) end
-    if (s.mouseover or s.show == "mouseover") and Vis.hover[frame] then
+    if WantsHover(s) and Vis.hover[frame] then
         a = tonumber(s.hoverAlpha) or 1
     end
     return a
@@ -553,7 +591,7 @@ local function Evaluate(frame, e, instant)
         end
         return
     end
-    if (s.mouseover or s.show == "mouseover") and not e.hooked then
+    if WantsHover(s) and not e.hooked then
         local hf = e.opts.hoverFrame or frame
         e.hooked = true
         hf:HookScript("OnEnter", function() Vis.hover[frame] = true Evaluate(frame, e) end)
@@ -605,7 +643,8 @@ local function EnsureEvents()
     if visEvents then return end
     visEvents = CreateFrame("Frame")
     for _, ev in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "GROUP_ROSTER_UPDATE",
-        "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_UPDATE_RESTING" }) do
+        "ZONE_CHANGED_NEW_AREA", "PLAYER_ENTERING_WORLD", "PLAYER_TARGET_CHANGED", "PLAYER_UPDATE_RESTING",
+        "PLAYER_MOUNT_DISPLAY_CHANGED" }) do
         pcall(visEvents.RegisterEvent, visEvents, ev)
     end
     visEvents:SetScript("OnEvent", function(_, ev)
@@ -641,10 +680,39 @@ end
 local MACRO = { always = "show", never = "hide", combat = "[combat] show; hide",
     nocombat = "[combat] hide; show", group = "[group] show; hide", raid = "[group:raid] show; hide",
     target = "[@target,exists] show; hide" }
+-- (2026-12-06) the pieces of a rule with several conditions, as a macro
+-- condition's words; a condition with none here cannot be said in a macro
+local MACRO_WORD = { combat = "combat", nocombat = "nocombat", group = "group", raid = "group:raid",
+    party = "group:party,nogroup:raid", solo = "nogroup", target = "exists", enemy = "harm", mounted = "mounted" }
+local MACRO_TARGET = { target = true, enemy = true }
 function ns.VisibilityMacro(spec)
     local s = type(spec) == "table" and spec or EMPTY
     if type(s.zones) == "table" and next(s.zones) ~= nil then return nil end
-    return MACRO[s.show or "always"]
+    if s.show2 == nil and s.show3 == nil then return MACRO[s.show or "always"] end
+    local conds = { s.show or "always", s.show2, s.show3 }
+    local list = {}
+    for i = 1, 3 do if conds[i] ~= nil then list[#list + 1] = conds[i] end end
+    local all = (s.match == "all")
+    local words, target = {}, false
+    for _, c in ipairs(list) do
+        if c == "never" then
+            if all then return "hide" end              -- (all of them, one never true: never)
+        elseif c == "always" then
+            if not all then return "show" end          -- (any of them, one always true: always)
+        else
+            local w = MACRO_WORD[c]
+            if not w then return nil end
+            if all then
+                words[#words + 1] = w
+                target = target or MACRO_TARGET[c] or false
+            else
+                words[#words + 1] = "[" .. (MACRO_TARGET[c] and "@target," or "") .. w .. "] show"
+            end
+        end
+    end
+    if #words == 0 then return all and "show" or "hide" end
+    if all then return "[" .. (target and "@target," or "") .. table.concat(words, ",") .. "] show; hide" end
+    return table.concat(words, "; ") .. "; hide"
 end
 
 -- ============================================================

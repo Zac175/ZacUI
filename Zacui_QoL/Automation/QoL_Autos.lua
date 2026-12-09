@@ -264,15 +264,8 @@ end
 -- ============================================================
 -- THE PAGE: a card on Quality of life > Automation
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "auto", "Automation", function(L)
+ns.AddPageTab("qol", "auto", "Automation", function(L)
     if ns.FeatureOn and not ns.FeatureOn("qol_autos") then return end
     local UI = ns.UI
     local d = DB()
@@ -317,6 +310,4 @@ AddTab("qol", "auto", "Automation", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "delete confirm clam container open cinematic movie skip resurrect accept release battleground spirit")
-end
+ns.AddMenuKeywords("qol", "delete confirm clam container open cinematic movie skip resurrect accept release battleground spirit")

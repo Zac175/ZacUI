@@ -23,12 +23,10 @@ local PREVIEW = "consbars.bar"
 -- part's own CB_Menu.lua: it is there from login, this file only once the
 -- settings are opened) The words people type that are not on the page:
 do
-    if ns.AddMenuKeywords then
-        ns.AddMenuKeywords(PAGE, "sharpening weightstone wizard mana oil zanza mongoose titans rage "
-            .. "petrification camp self cast hide combat expiry timer glow tts voice speak order hidden "
-            .. "custom item id quick use shift alt ctrl modifier horde windfury mainhand offhand bag "
-            .. "font colour color anchor corner format animation fade mouseover opacity scale layer import")
-    end
+    ns.AddMenuKeywords(PAGE, "sharpening weightstone wizard mana oil zanza mongoose titans rage "
+        .. "petrification camp self cast hide combat expiry timer glow tts voice speak order hidden "
+        .. "custom item id quick use shift alt ctrl modifier horde windfury mainhand offhand bag "
+        .. "font colour color anchor corner format animation fade mouseover opacity scale layer import")
 end
 
 local function Cfg() ZacUIDB.config = ZacUIDB.config or {} return ZacUIDB.config end

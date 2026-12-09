@@ -64,6 +64,7 @@ local DEFAULTS = {
             { limit = 9, w = 25, h = 25 },
             { limit = 8, w = 25, h = 25 },
         },
+        rowCount = 2, fit = "shrink", growUp = false,   -- (HUD.GridPlan)
         spacing = 4,
         hidden = {},                 -- key -> true (off) / false (on, yours)
         potionChoice = 13,           -- his export config: Major Mana Potion
@@ -1129,17 +1130,7 @@ function Pal:Tab_Look(L, cfg)
     local function Sizes() eng:ApplySizes() end
     local r = cfg.resources
     L:Card("Cooldown grid")
-    local rows = cfg.mainRow.rows
-    SliderPair(L,
-        { "Row 1 icon size", 16, 48, rows[1].w, function(v) rows[1].w, rows[1].h = v, v Refresh() end, Px },
-        { "Row 1 icon count", 4, 14, rows[1].limit, function(v) rows[1].limit = v Refresh() end })
-    SliderPair(L,
-        { "Row 2+ icon size", 16, 48, rows[2].w, function(v)
-            rows[2].w, rows[2].h = v, v
-            rows[3].w, rows[3].h = v, v
-            Refresh()
-        end, Px },
-        { "Spacing", 0, 12, cfg.mainRow.spacing, function(v) cfg.mainRow.spacing = v Refresh() end, Px })
+    HUD.GridSettings(L, cfg.mainRow, SliderPair, Refresh, { px = Px })
     L:EndCard()
 
     L:Card("Rows and bars")

@@ -41,6 +41,8 @@ local function adopt(data)
     for k, v in pairs(data) do
         if isProfileKey(k) then ns.db[k] = deepCopy(v) end
     end
+    -- (a profile from before the ready check mark and the summon icon keeps them off)
+    if ns.KeepNewMarksOff then ns.KeepNewMarksOff(ns.db) end
     ns.DeepFill(ns.db, ns.defaults)
 end
 

@@ -3315,3 +3315,291 @@ end
 ns.EditModeStartPick = function(kind, key)
     if active and byKey[key] then StartPick(kind, byKey[key]) end
 end
+
+-- ============================================================
+-- CLICK A PIECE TO OPEN ITS SETTINGS (2026-12-07; the EllesmereUI
+-- comparison, area 4). Edit Mode opens a box's page on a double click;
+-- this is the same without Edit Mode: /zui pick (or its key, Key
+-- Bindings > ZacUI settings) puts a pick layer over the screen, the piece
+-- under the cursor - and the part of it, where the piece names its parts
+-- (a unit frame's name, cast bar, power bar, buffs) - is outlined with its
+-- name, and a click opens the settings window on its page, at its part.
+-- Right-click or Escape: never mind. A fight ends it.
+-- A piece hands over its parts through ns.ClickEditParts[key] =
+-- function(frame) -> { label, open, parts = { { region | regions, label,
+-- open } } } (the unit frames: OptionsLink.lua). A region tagged with
+-- ns.TagElement (the meter's title, the minimap's texts...) is a part too:
+-- it opens the piece's page and flashes that part's controls when the
+-- page has them.
+-- ============================================================
+do
+    local CE = { on = false, targets = {}, acc = 1 }
+    ns.ClickEditParts = ns.ClickEditParts or {}
+
+    -- the region tagged parts under a frame (a few levels, a few hundred
+    -- regions at most: asked once each time the cursor reaches a new piece)
+    function CE.Tagged(f, out, depth, seen)
+        if not f or depth > 6 or seen.n > 300 then return end
+        seen.n = seen.n + 1
+        if depth > 0 and rawget(f, "_zElement") then out[#out + 1] = { region = f, tag = f._zElement } end
+        if f.GetRegions then
+            for _, r in ipairs({ f:GetRegions() }) do
+                if rawget(r, "_zElement") then out[#out + 1] = { region = r, tag = r._zElement } end
+            end
+        end
+        if f.GetChildren then
+            for _, c in ipairs({ f:GetChildren() }) do CE.Tagged(c, out, depth + 1, seen) end
+        end
+    end
+    -- "meter.threatName" -> "Threat name"
+    function CE.TagLabel(tag)
+        local s = tostring(tag):match("([^%.]+)$") or tostring(tag)
+        s = s:gsub("(%l)(%u)", "%1 %2"):lower()
+        return (s:gsub("^%l", string.upper))
+    end
+    function CE.Rect(r)
+        if type(r) == "table" and not r.GetRect then
+            local l, rr, t, b
+            for _, x in ipairs(r) do
+                local a, c, d, e = CE.Rect(x)
+                if a then
+                    if not l or a < l then l = a end
+                    if not rr or c > rr then rr = c end
+                    if not t or d > t then t = d end
+                    if not b or e < b then b = e end
+                end
+            end
+            return l, rr, t, b
+        end
+        return RectOf(r)
+    end
+
+    -- every piece on screen now that has a page or names its parts
+    function CE.Collect()
+        wipe(CE.targets)
+        local ok, list = pcall(Movables)
+        if not ok or type(list) ~= "table" then return end
+        for _, m in ipairs(list) do
+            local partsFn = ns.ClickEditParts[m.key]
+            local page = ES.PageFor(m)
+            local off = m.state and m.state()
+            if (page or partsFn) and not off and m.content and not (m.blocked and m.blocked()) then
+                local okc, frames = pcall(m.content)
+                if okc and type(frames) == "table" then
+                    for _, item in ipairs(frames) do
+                        -- a block (party, raid): each of its frames on its own
+                        local each = (type(item) == "table" and rawget(item, "union")) or { item }
+                        for _, f in ipairs(each) do
+                            if f and f.IsVisible and f:IsVisible() then
+                                CE.targets[#CE.targets + 1] = { frame = f, m = m, page = page, partsFn = partsFn }
+                            end
+                        end
+                    end
+                end
+            end
+        end
+    end
+
+    -- what one piece says about itself (its name, its parts), asked once per piece
+    function CE.Info(t)
+        if t.info then return t.info end
+        local info
+        if t.partsFn then
+            local ok, v = pcall(t.partsFn, t.frame)
+            if ok and type(v) == "table" then info = v end
+        end
+        info = info or {}
+        info.label = info.label or SettingsWords(t.m)
+        info.parts = info.parts or {}
+        local tags = {}
+        CE.Tagged(t.frame, tags, 0, { n = 0 })
+        for _, x in ipairs(tags) do
+            local tag = x.tag
+            info.parts[#info.parts + 1] = { region = x.region, label = CE.TagLabel(tag), tag = tag }
+        end
+        t.info = info
+        return info
+    end
+
+    function CE.Paint()
+        local box = CE.box
+        if not box then
+            box = CreateFrame("Frame", nil, UIParent)
+            box:SetFrameStrata("TOOLTIP")
+            box:EnableMouse(false)
+            UI.Border(box, "ui", "accent")
+            box._zPaint = UI.PaintBox
+            box:_zPaint()
+            local tag = CreateFrame("Frame", nil, box)
+            tag:SetHeight(20)
+            UI.Fill(tag, "tooltip", "bg")
+            UI.Border(tag, "ui", "accent")
+            tag._zPaint = UI.PaintBox
+            tag:_zPaint()
+            tag.text = UI.Font(tag, F.LABEL, { text = "", cat = "text", key = "normal" })
+            tag.text:SetPoint("CENTER", 0, 0)
+            box.tag = tag
+            CE.box = box
+        end
+        return box
+    end
+
+    -- the piece (and part) under the cursor, outlined with its name
+    function CE.Tick(_, dt)
+        CE.acc = CE.acc + (dt or 0)
+        if CE.acc >= 0.5 then
+            CE.acc = 0
+            CE.Collect()
+        end
+        local us = UIParent:GetEffectiveScale()
+        local mx, my = GetCursorPosition()
+        mx, my = mx / us, my / us
+        local under, area
+        for _, t in ipairs(CE.targets) do
+            local l, r, top, b = RectOf(t.frame)
+            if l and mx >= l and mx <= r and my >= b and my <= top then
+                local a = (r - l) * (top - b)
+                if not area or a < area then under, area = t, a end
+            end
+        end
+        local part
+        if under then
+            local pa
+            for _, p in ipairs(CE.Info(under).parts) do
+                local shown = true
+                if p.region and p.region.IsVisible then shown = p.region:IsVisible() end
+                if shown then
+                    local l, r, top, b = CE.Rect(p.region)
+                    if l and mx >= l and mx <= r and my >= b and my <= top then
+                        local a = (r - l) * (top - b)
+                        if not pa or a < pa then part, pa = p, a end
+                    end
+                end
+            end
+        end
+        CE.under, CE.part = under, part
+        local box = CE.Paint()
+        if not under then box:Hide() return end
+        local l, r, top, b
+        if part then l, r, top, b = CE.Rect(part.region) else l, r, top, b = RectOf(under.frame) end
+        if not l then box:Hide() return end
+        box:ClearAllPoints()
+        box:SetPoint("BOTTOMLEFT", UIParent, "BOTTOMLEFT", l - 1, b - 1)
+        box:SetSize(r - l + 2, top - b + 2)
+        local name = tostring(CE.Info(under).label or "")
+        if part then name = name .. ": " .. tostring(part.label) end
+        box.tag.text:SetText(name)
+        box.tag:SetWidth((box.tag.text:GetStringWidth() or 100) + 16)
+        box.tag:ClearAllPoints()
+        -- above the outline, or under it at the top of the screen
+        if top + 24 < UIParent:GetHeight() then
+            box.tag:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 2)
+        else
+            box.tag:SetPoint("TOPLEFT", box, "BOTTOMLEFT", 0, -2)
+        end
+        box:Show()
+    end
+
+    function CE.Stop()
+        if not CE.on then return end
+        CE.on = false
+        if CE.layer then CE.layer:Hide() end
+        if CE.box then CE.box:Hide() end
+        if CE.banner then CE.banner:Hide() end
+        if CE.watch then CE.watch:UnregisterAllEvents() end
+        wipe(CE.targets)
+        CE.under, CE.part = nil, nil
+    end
+
+    -- the click: the settings window, on the piece's page, at its part
+    -- (an error opening is the game's error, not lost)
+    function CE.Call(fn)
+        local ok, err = pcall(fn)
+        if not ok and geterrorhandler then geterrorhandler()(err) end
+    end
+    function CE.Open(t, part)
+        local info = CE.Info(t)
+        if part and part.open then CE.Call(part.open) return end
+        if part and part.tag then
+            if t.page then ns.OpenConfigAt(t.page, SettingsWords(t.m)) end
+            local tag = part.tag
+            C_Timer.After(0.3, function()
+                if ns.CustomPick and ns.CustomPick.Pick then ns.CustomPick.Pick(nil, tag) end
+            end)
+            return
+        end
+        if info.open then CE.Call(info.open) return end
+        if t.page then
+            ns.OpenConfigAt(t.page, SettingsWords(t.m))
+        else
+            Print(tostring(info.label) .. " has no settings page.")
+        end
+    end
+
+    function CE.Start()
+        if CE.on then return end
+        if InCombatLockdown and InCombatLockdown() then
+            Print("Not in a fight: try again when it ends.")
+            return
+        end
+        if active then
+            Print("Edit Mode is open: double-click a box there for its settings.")
+            return
+        end
+        -- (the settings window would sit over the pieces: put away for the pick)
+        if ns.ConfigIsOpen and ns.ConfigIsOpen() and ns.ToggleConfig then ns.ToggleConfig() end
+        if not CE.layer then
+            local layer = CreateFrame("Frame", "ZacUIClickEdit", UIParent)
+            layer:SetAllPoints(UIParent)
+            layer:SetFrameStrata("FULLSCREEN_DIALOG")
+            layer:SetFrameLevel(60)
+            layer:EnableMouse(true)
+            layer:SetScript("OnUpdate", CE.Tick)
+            layer:SetScript("OnMouseUp", function(_, button)
+                local t, part = CE.under, CE.part
+                CE.Stop()
+                if button ~= "RightButton" and t then CE.Open(t, part) end
+            end)
+            if layer.EnableKeyboard then
+                layer:EnableKeyboard(true)
+                layer:SetScript("OnKeyDown", function(self, key)
+                    local esc = (key == "ESCAPE")
+                    if self.SetPropagateKeyboardInput then pcall(self.SetPropagateKeyboardInput, self, not esc) end
+                    if esc then CE.Stop() end
+                end)
+            end
+            local banner = CreateFrame("Frame", nil, layer)
+            banner:SetFrameStrata("TOOLTIP")
+            banner:SetHeight(28)
+            UI.Fill(banner, "tooltip", "bg")
+            UI.Border(banner, "ui", "accent")
+            banner._zPaint = UI.PaintBox
+            banner:_zPaint()
+            banner.text = UI.Font(banner, F.LABEL, { text = "", cat = "text", key = "normal" })
+            banner.text:SetPoint("CENTER", 0, 0)
+            banner.text:SetText("Click a piece to open its settings.  |cff999999Right-click or Escape: never mind.|r")
+            banner:SetWidth((banner.text:GetStringWidth() or 300) + 28)
+            banner:SetPoint("TOP", UIParent, "TOP", 0, -50)
+            CE.layer, CE.banner = layer, banner
+            local watch = CreateFrame("Frame")
+            watch:SetScript("OnEvent", function() CE.Stop() end)
+            CE.watch = watch
+        end
+        CE.on = true
+        CE.acc = 1
+        CE.under, CE.part = nil, nil
+        CE.watch:RegisterEvent("PLAYER_REGEN_DISABLED")
+        CE.layer:Show()
+        CE.banner:Show()
+    end
+
+    function CE.Toggle() if CE.on then CE.Stop() else CE.Start() end end
+
+    -- shared with later ZacUI files (and tests)
+    ns.ClickEdit = CE
+    ns.EditModeSettingsWords = SettingsWords
+    -- the key binding (Bindings.xml)
+    BINDING_HEADER_ZACUISETTINGS = "ZacUI settings"
+    BINDING_NAME_ZACUI_CLICKEDIT = "Click a piece on screen to open its settings"
+    function ZacUI_ClickEdit() CE.Toggle() end
+end

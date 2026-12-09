@@ -285,6 +285,7 @@ end
 -- the name changes (a profile switch, import or reset puts a new one
 -- there) or a different defaults table is passed for the name.
 local merged = {}   -- name -> { tbl = the merged store, defaults = the defaults it got }
+
 function HUD.Store(name, defaults)
     local root = Root()
     if not root then return nil end
@@ -732,13 +733,90 @@ local function Same(memo, list, a, b, c)
     return same
 end
 
--- rows: array of { limit, w, h }; overflow repeats the last row.
-function HUD.LayoutGrid(memo, list, anchor, rowsCfg, space)
+-- THE COOLDOWN GRID (every class HUD through HUD.LayoutGrid, the Warrior
+-- HUD through W.LayoutMainRow; 2026-12-07/08, Zac: no third row jumping on
+-- and off, "it cant overlap other parts of my ui", "all of this should be
+-- customizable"). Its settings, on the HUD's mainRow:
+--   rows      { { limit, w, h }, ... }: each row's icon size, and how many
+--             icons it holds; the last row's limit is its width in icons
+--   rowCount  how many rows (1 to HUD.GRID_ROWS_MAX)
+--   fit       the last row with more icons than its width: "shrink" (they
+--             get smaller to share that width), "wider" (the row grows) or
+--             "wrap" (another row like the last one, as many as it takes)
+--   growUp    true: the rows after the first go above it
+HUD.GRID_ROWS_MAX = 3
+HUD.GRID_FIT = {
+    { text = "Icons get smaller to fit", value = "shrink" },
+    { text = "The row gets wider", value = "wider" },
+    { text = "Start another row", value = "wrap" },
+}
+local GRID_ROW = { limit = 8, w = 25, h = 25 }
+
+-- how many rows the grid is set to have
+function HUD.GridRowCount(m)
+    return math.min(HUD.GRID_ROWS_MAX, math.max(1, (m and m.rowCount) or 2))
+end
+
+-- (w, h) of `count` icons sharing the width of `wide` icons of that size
+-- (the same shape, smaller); as they are while they fit
+local function FitSize(count, w, h, wide, space)
+    if count <= wide then return w, h end
+    local k = (wide * w + (wide - 1) * space - (count - 1) * space) / (count * w)
+    return w * k, h * k
+end
+
+-- How `n` icons sit in the grid: plan[r] = { from, to, w, h, y, ch } for
+-- each row r used (y: the row's centre from row 1's centre, up positive;
+-- ch: the row's set height, h before it got smaller), plan.n the rows
+-- used. plan is the caller's table, filled again in place.
+function HUD.GridPlan(plan, n, rowsCfg, m, space)
+    local count = HUD.GridRowCount(m)
+    local fit = (m and m.fit) or "shrink"
+    local up = m and m.growUp
+    local idx, r, edge = 1, 0, 0
+    while idx <= n do
+        r = r + 1
+        local cfg = rowsCfg[math.min(r, count)] or rowsCfg[#rowsCfg] or GRID_ROW
+        local limit = math.max(1, cfg.limit or GRID_ROW.limit)
+        local w, h = cfg.w or GRID_ROW.w, cfg.h or GRID_ROW.h
+        local ch = h
+        local last = r >= count and fit ~= "wrap"
+        local take = last and (n - idx + 1) or math.min(limit, n - idx + 1)
+        if last and fit == "shrink" then w, h = FitSize(take, w, h, limit, space) end
+        local row = plan[r]
+        if not row then row = {} plan[r] = row end
+        row.from, row.to, row.w, row.h, row.ch = idx, idx + take - 1, w, h, ch
+        if r == 1 then
+            row.y, edge = 0, h / 2
+        else
+            row.y = up and (edge + space + h / 2) or -(edge + space + h / 2)
+            edge = edge + space + h
+        end
+        idx = idx + take
+    end
+    plan.n = r
+    return r
+end
+
+local function PlaceGridRow(list, anchor, row, yTop, space)
+    local w, h = row.w, row.h
+    local rowW = (row.to - row.from + 1) * w + (row.to - row.from) * space
+    for i = row.from, row.to do
+        local icon = list[i]
+        icon:SetSize(w, h)
+        PlaceIcon(icon, anchor, -rowW / 2 + w / 2 + (i - row.from) * (w + space), yTop + row.y)
+    end
+end
+
+-- m: the HUD's mainRow (rowCount, fit, growUp); rowsCfg its rows (or the
+-- defaults'). Row 1's top edge sits on the anchor, as it always has.
+function HUD.LayoutGrid(memo, list, anchor, rowsCfg, space, m)
     -- the row sizes are edited in place by the settings page, so they
     -- are compared value by value
     local rs = memo.rows
     if not rs then rs = {} memo.rows = rs end
-    local nr, rowsSame = #rowsCfg, rs.n == #rowsCfg
+    local nr = #rowsCfg
+    local rowsSame = rs.n == nr and rs.count == (m and m.rowCount) and rs.fit == (m and m.fit) and rs.up == (m and m.growUp)
     for i = 1, nr do
         local r, j = rowsCfg[i], (i - 1) * 3
         local l, w, h = r.limit or 0, r.w or 25, r.h or 25
@@ -747,29 +825,56 @@ function HUD.LayoutGrid(memo, list, anchor, rowsCfg, space)
             rs[j + 1], rs[j + 2], rs[j + 3] = l, w, h
         end
     end
-    rs.n = nr
+    rs.n, rs.count, rs.fit, rs.up = nr, m and m.rowCount, m and m.fit, m and m.growUp
     if Same(memo, list, anchor, 0, space) and rowsSame then return end
     local n = #list
     if n == 0 then return end
-    local idx, yTop = 1, 0
-    local function placeRow(rowCfg)
-        local count = math.min(rowCfg.limit, n - idx + 1)
-        local w, h = rowCfg.w or 25, rowCfg.h or 25
-        local rowW = count * w + (count - 1) * space
-        for col = 0, count - 1 do
-            local icon = list[idx]
-            icon:SetSize(w, h)
-            PlaceIcon(icon, anchor, -rowW / 2 + w / 2 + col * (w + space), yTop - h / 2)
-            idx = idx + 1
+    local plan = memo.plan
+    if not plan then plan = {} memo.plan = plan end
+    HUD.GridPlan(plan, n, rowsCfg, m, space)
+    local yTop = -plan[1].h / 2
+    for r = 1, plan.n do PlaceGridRow(list, anchor, plan[r], yTop, space) end
+end
+
+-- The grid's settings card (every class HUD's Look tab). pair: the page's
+-- two-slider row (spec { label, min, max, cur, onChange[, format] });
+-- after(): lays the grid out again; opts.wh: each row's width and height
+-- apart (the Warrior HUD), else one square size; opts.px: the size format.
+function HUD.GridSettings(L, m, pair, after, opts)
+    opts = opts or {}
+    local rows, px = m.rows, opts.px
+    local count = HUD.GridRowCount(m)
+    local function redo() after() HUD.RefreshPage() end
+    HUD.Label(L, "Rows")
+    local counts = {}
+    for i = 1, HUD.GRID_ROWS_MAX do counts[i] = { text = tostring(i), value = i } end
+    HUD.Dropdown(L, 120, counts, function() return tostring(count) end,
+        function(v) m.rowCount = v redo() end)
+    for r = 1, count do
+        local row = rows[r]
+        local lastRow = r == count
+        local countLabel = (lastRow and m.fit ~= "wrap") and ("Row " .. r .. " width (icons)") or ("Row " .. r .. " icons")
+        if opts.wh then
+            pair(L, { "Row " .. r .. " width", 16, 64, row.w, function(v) row.w = v after() end, px },
+                { "Row " .. r .. " height", 16, 64, row.h, function(v) row.h = v after() end, px })
+            pair(L, { countLabel, 1, 20, row.limit, function(v) row.limit = v after() end })
+        else
+            pair(L, { "Row " .. r .. " icon size", 16, 48, row.w, function(v) row.w, row.h = v, v after() end, px },
+                { countLabel, 1, 20, row.limit, function(v) row.limit = v after() end })
         end
-        yTop = yTop - h - space
     end
-    for _, rowCfg in ipairs(rowsCfg) do
-        if idx > n then break end
-        placeRow(rowCfg)
+    pair(L, { "Spacing", 0, 12, m.spacing, function(v) m.spacing = v after() end, px })
+    HUD.Label(L, "When the last row is full")
+    local function FitText()
+        for _, it in ipairs(HUD.GRID_FIT) do if it.value == (m.fit or "shrink") then return it.text end end
+        return HUD.GRID_FIT[1].text
     end
-    local last = rowsCfg[#rowsCfg] or { limit = 8, w = 25, h = 25 }
-    while idx <= n do placeRow(last) end
+    HUD.Dropdown(L, 220, HUD.GRID_FIT, FitText, function(v) m.fit = v redo() end,
+        "Smaller icons keep the grid inside its width, so it stays clear of the rest of your UI. A wider row or "
+        .. "another row gives every icon its full size.")
+    if count > 1 or m.fit == "wrap" then
+        HUD.Check(L, "Rows after the first go above it", m.growUp, function(v) m.growUp = v after() end)
+    end
 end
 
 -- one centred row

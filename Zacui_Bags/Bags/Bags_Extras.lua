@@ -380,9 +380,7 @@ function BX.Card(L)
     end
     L:EndCard()
 end
-if Allowed() and ns.AddPageTab then ns.AddPageTab("bags", "general", "General", function(L) BX.Card(L) end) end
+if Allowed() then ns.AddPageTab("bags", "general", "General", function(L) BX.Card(L) end) end
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("bags", "item level ilvl gear boe bind on equip bound text slot "
-        .. "unusable cannot use red tint class armor level requirement recipe known learn")
-end
+ns.AddMenuKeywords("bags", "item level ilvl gear boe bind on equip bound text slot "
+    .. "unusable cannot use red tint class armor level requirement recipe known learn")

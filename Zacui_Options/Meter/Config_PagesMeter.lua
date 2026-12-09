@@ -42,17 +42,15 @@ local M, F = UI.M, UI.F
 local format = string.format
 
 -- the words people type that are not on the page
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("meter", "skada recount look style colour color colours colors "
-        .. "class colors font fonts texture textures row height spacing gap border background "
-        .. "title bar toolbar icon icons spec number format abbreviation percent rank "
-        .. "animation animations fade preview test mode example size width position move lock "
-        .. "death deaths recap killing blow overkill interrupt dispel "
-        .. "header clock window windows new close add breakdown abilities spells targets pin pinned "
-        .. "snap snapping scale grow enemy enemies segment fight fights sync "
-        .. "flat gloss shine outline dim dimmer edge highlight crisp polish "
-        .. "blizzard game meter built-in builtin stock edit mode classic columns hits crit")
-end
+ns.AddMenuKeywords("meter", "skada recount look style colour color colours colors "
+    .. "class colors font fonts texture textures row height spacing gap border background "
+    .. "title bar toolbar icon icons spec number format abbreviation percent rank "
+    .. "animation animations fade preview test mode example size width position move lock "
+    .. "death deaths recap killing blow overkill interrupt dispel "
+    .. "header clock window windows new close add breakdown abilities spells targets pin pinned "
+    .. "snap snapping scale grow enemy enemies segment fight fights sync "
+    .. "flat gloss shine outline dim dimmer edge highlight crisp polish "
+    .. "blizzard game meter built-in builtin stock edit mode classic columns hits crit")
 
 -- the state the Look tab's state editor was on, across rebuilds
 local STATE_PICK = {}

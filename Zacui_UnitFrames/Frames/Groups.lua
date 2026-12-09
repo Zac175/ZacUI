@@ -82,6 +82,8 @@ local function styleChild(button)
             ns.UpdateHealth(self)
         elseif event == "UNIT_HEAL_PREDICTION" then
             ns.UpdateHealPrediction(self)
+        elseif event == "UNIT_ABSORB_AMOUNT_CHANGED" then
+            ns.UpdateAbsorbs(self)
         elseif event == "UNIT_POWER_UPDATE" or event == "UNIT_MAXPOWER" or event == "UNIT_DISPLAYPOWER" then
             ns.UpdatePower(self)
         elseif event == "UNIT_NAME_UPDATE" then
@@ -129,6 +131,8 @@ local function ensureMover(host, kind, cfg, spanW)
     -- under a game look, Kit.lua's ns.GroupBox)
     local bw = cfg.width
     if ns.GroupBox then bw = ns.GroupBox(kind, cfg) end
+    -- (a party in a row: over the whole row)
+    if not spanW and ns.PartyRowSpan then spanW = ns.PartyRowSpan(kind, cfg) end
     m:SetSize(math.max(spanW or bw, 90), 22)
     m:SetPoint("BOTTOMLEFT", host, "TOPLEFT", 0, 2)
     m:SetFrameStrata("HIGH")
@@ -190,6 +194,8 @@ local function visibilityCond(kind, cfg)
         return "[group:raid] hide; [group:party] show; hide"  -- party only, never in a raid
     end
 end
+
+ns.GroupVisibility = visibilityCond     -- (the pets' header shows with its group: Pets.lua)
 
 -- ----------------------------------------------------------------------------
 -- One secure group header (a single subgroup in grouped mode, or the whole
@@ -262,6 +268,163 @@ function ns.ChildConfigSnippet(cfg, w, h)
     ]]):format(w or cfg.width, h or cfg.height)
 end
 
+-- A PARTY IN A ROW (2026-12-06): cfg.growth "RIGHT" lays the party out
+-- across, first member on the left, instead of a column. Raid frames keep
+-- their own two settings (units down / up, columns right / left).
+function ns.PartyInRow(kind, cfg)
+    return kind == "party" and cfg and cfg.growth == "RIGHT" or false
+end
+-- how wide the whole row is, in the frames' own units (nil when it is a column)
+function ns.PartyRowSpan(kind, cfg)
+    if not ns.PartyInRow(kind, cfg) then return nil end
+    local bw = cfg.width
+    if ns.GroupBox then bw = ns.GroupBox(kind, cfg) end
+    local n = cfg.showPlayer and 5 or 4
+    return (n * bw + (n - 1) * (cfg.spacing or 0)) * (ns.ScreenK and ns.ScreenK() or 1)
+end
+
+-- WHO COMES FIRST (2026-12-06): cfg.sortFirst puts a kind of member ahead
+-- of the rest, and "Sort by" (group order / name) then orders each kind
+-- and everyone else. In a raid split by group this works inside each
+-- group's column; with "Group by subgroup" off, across the whole raid.
+--   "TANKS"  main tanks, then main assists (the raid's own marks)
+--   "CLASS"  by class, in ns.CLASS_ORDER (or cfg.classOrder, the same list
+--            written out by hand: class names, commas)
+--   "ROLE"   tank, healer, damage - where the game has those roles
+-- Returns the group header's groupBy and groupingOrder, or nil, nil.
+ns.CLASS_ORDER = "WARRIOR,DEATHKNIGHT,PALADIN,DRUID,MONK,DEMONHUNTER,ROGUE,HUNTER,SHAMAN,EVOKER,PRIEST,MAGE,WARLOCK"
+ns.SORT_FIRST = { "none", "TANKS", "CLASS", "ROLE" }
+function ns.HasGroupRoles()
+    local Z = _G.ZacUI
+    local fl = Z and Z.DetectFlavor and Z.DetectFlavor()
+    return (fl == "forever" or fl == "retail") and true or false
+end
+function ns.ClassOrder(cfg)
+    local typed = cfg and type(cfg.classOrder) == "string" and cfg.classOrder:upper():gsub("[^%u,]", "") or ""
+    local out, seen = {}, {}
+    local function add(list)
+        for tok in list:gmatch("[^,]+") do
+            if not seen[tok] and ("," .. ns.CLASS_ORDER .. ","):find("," .. tok .. ",", 1, true) then
+                seen[tok] = true
+                out[#out + 1] = tok
+            end
+        end
+    end
+    add(typed) add(ns.CLASS_ORDER)      -- (a class left out of a typed list still has a place: after the typed ones)
+    return table.concat(out, ",")
+end
+function ns.SortFirst(cfg)
+    local first = cfg and cfg.sortFirst
+    if first == "TANKS" then return "ROLE", "MAINTANK,MAINASSIST"
+    elseif first == "CLASS" then return "CLASS", ns.ClassOrder(cfg)
+    elseif first == "ROLE" and ns.HasGroupRoles() then return "ASSIGNEDROLE", "TANK,HEALER,DAMAGER,NONE" end
+    return nil, nil
+end
+
+-- YOU FIRST (2026-12-08; cfg.meFirst, raid): you at the top of your group's
+-- column (with "Group by subgroup" off, of the whole raid), everyone else
+-- in the order "First" and "Sort by" give. The game's raid header sorts
+-- only by index or name - or by a list of names, which is what it gets:
+-- written out of combat from the roster, and again whenever the raid
+-- changes (in a fight: once it ends; until then a newcomer waits outside
+-- the list). The list orders everyone exactly as the header would: First's
+-- kind, then group order or name (Order reverses that), you ahead of all.
+local FIRST_RANK = {
+    TANKS = function(i, unit, role) return (role == "MAINTANK" and 1) or (role == "MAINASSIST" and 2) or 3 end,
+    ROLE = function(i, unit) local r = UnitGroupRolesAssigned and UnitGroupRolesAssigned(unit)
+        return ({ TANK = 1, HEALER = 2, DAMAGER = 3 })[r] or 4 end,
+}
+local roster = {}
+-- the names (comma list) in groups `groupFilter` ("1" or "1,2,...") in order
+function ns.MeFirstList(cfg, groupFilter)
+    local want = {}
+    for g in tostring(groupFilter or ""):gmatch("%d+") do want[tonumber(g)] = true end
+    local by = ns.SortFirst(cfg)
+    local classRank
+    if by == "CLASS" then
+        classRank = {}
+        local n = 0
+        for tok in ns.ClassOrder(cfg):gmatch("[^,]+") do n = n + 1 classRank[tok] = n end
+    end
+    local first = (by == "ROLE" and FIRST_RANK.TANKS) or (by == "ASSIGNEDROLE" and FIRST_RANK.ROLE) or nil
+    local byName = cfg.sortMethod == "Name"
+    local desc = cfg.sortDir == "Descending"
+    local n = 0
+    for i = 1, (GetNumGroupMembers() or 0) do
+        local name, _, group, _, _, class, _, _, _, role = GetRaidRosterInfo(i)
+        if name and want[group] then
+            n = n + 1
+            local e = roster[n]
+            if not e then e = {} roster[n] = e end
+            local unit = "raid" .. i
+            e.name, e.i = name, i
+            e.me = UnitIsUnit(unit, "player") and 0 or 1
+            e.kind = (classRank and (classRank[class] or 99)) or (first and first(i, unit, role)) or 0
+        end
+    end
+    for i = n + 1, #roster do roster[i] = nil end
+    table.sort(roster, function(a, b)
+        if a.me ~= b.me then return a.me < b.me end
+        if a.kind ~= b.kind then return a.kind < b.kind end
+        local ka, kb
+        if byName then ka, kb = a.name, b.name else ka, kb = a.i, b.i end
+        if desc then return ka > kb end
+        return ka < kb
+    end)
+    local names = {}
+    for i = 1, n do names[i] = roster[i].name end
+    return table.concat(names, ",")
+end
+
+-- THE RAID FRAMES' SIZE BY HOW BIG THE RAID IS (2026-12-06; cfg.bySize, a list
+-- of up to three { upTo = players, scale = size }; nothing until one is added).
+-- In a raid of up to that many players the whole block is drawn at that size
+-- (text and all), from the corner it hangs on; a bigger raid, and no raid at
+-- all, use the size the frames are set to. The block's own place and the
+-- saved width and height are never touched: only the group headers' scale
+-- is. A fight puts the change off until it ends (the headers are the game's
+-- own secure frames). Not used with "Line up with chat", which sizes the
+-- frames to the chat box.
+ns.RAID_SIZE_MAX = 3
+function ns.RaidSizeTiers(cfg)
+    local out = {}
+    for _, t in ipairs(type(cfg) == "table" and type(cfg.bySize) == "table" and cfg.bySize or {}) do
+        local n, s = tonumber(t.upTo), tonumber(t.scale)
+        if n and s and n >= 2 and n <= 39 and s >= 0.5 and s <= 2 and #out < ns.RAID_SIZE_MAX then
+            out[#out + 1] = { upTo = math.floor(n), scale = s }
+        end
+    end
+    table.sort(out, function(a, b) return a.upTo < b.upTo end)
+    return out
+end
+-- the size for a raid of `count` players (1 = as the frames are set)
+function ns.RaidSizeFor(count, cfg)
+    count = tonumber(count) or 0
+    if count < 1 or (cfg and cfg.fitChat) then return 1 end
+    for _, t in ipairs(ns.RaidSizeTiers(cfg)) do
+        if count <= t.upTo then return t.scale end
+    end
+    return 1
+end
+local raidSize, raidSizePending = 1, false
+function ns.RaidSizeScale() return raidSize end
+function ns.ApplyRaidSize(force)
+    local c = ns.frames and ns.frames.raid
+    local cfg = ns.db and ns.db.raid
+    if not (c and cfg and c.headers) then return false end
+    local count = (IsInRaid and IsInRaid()) and (GetNumGroupMembers and GetNumGroupMembers() or 0) or 0
+    local want = ns.RaidSizeFor(count, cfg)
+    if want == raidSize and not force then return false end
+    if InCombatLockdown() then raidSizePending = true return false end
+    raidSizePending = false
+    raidSize = want
+    for _, h in ipairs(c.headers) do
+        if h.SetScale and math.abs((h:GetScale() or 1) - want) >= 0.0005 then h:SetScale(want) end
+    end
+    if c.ApplySize then c._sizeW = nil pcall(c.ApplySize, c) end     -- (the handle over the block follows)
+    return true
+end
+
 -- Cheap, re-appliable layout attributes: row growth, sort, and (flat raid only)
 -- the header's own column chunking. Structural attrs (template / filter / child
 -- size) are set once in buildHeader. Safe out of combat; callers guard.
@@ -272,6 +435,8 @@ local function applyHeaderLayout(h, kind, cfg, grouped)
     -- the units diagonally. Each per-group header auto-sizes to one column and
     -- centers its frames on that width, so TOP/BOTTOM lands them in the right column.
     local point, xOff, yOff = growUp and "BOTTOM" or "TOP", 0, growUp and (cfg.spacing or 6) or -(cfg.spacing or 6)
+    -- (a party in a row: each member to the right of the one before)
+    if ns.PartyInRow(kind, cfg) then point, xOff, yOff = "LEFT", cfg.spacing or 6, 0 end
     -- in ZacUI's raid chat the party sits in one row across the chat box
     -- (FitPartyToChat), not a column of bars the box's whole width
     if kind == "party" and ns.partyChatRow then
@@ -292,18 +457,55 @@ local function applyHeaderLayout(h, kind, cfg, grouped)
         h:SetAttribute("xOffset", xOff)
         h:SetAttribute("yOffset", yOff)
     end
-    h:SetAttribute("sortMethod", (cfg.sortMethod == "Name") and "NAME" or "INDEX")
-    h:SetAttribute("sortDir", (cfg.sortDir == "Descending") and "DESC" or "ASC")
+    -- (you first: the header gets the order as a list of names, ns.MeFirstList)
+    local meFirst = kind == "raid" and cfg.meFirst
+    if meFirst then
+        h:SetAttribute("sortDir", "ASC")
+        h:SetAttribute("sortMethod", "NAMELIST")
+    else
+        h:SetAttribute("sortMethod", (cfg.sortMethod == "Name") and "NAME" or "INDEX")
+        h:SetAttribute("sortDir", (cfg.sortDir == "Descending") and "DESC" or "ASC")
+        if h:GetAttribute("nameList") ~= nil then h:SetAttribute("nameList", nil) end
+    end
     if (not grouped) and kind == "raid" then
         -- one header owns every group -> chunk by unit count into columns
         h:SetAttribute("unitsPerColumn", cfg.unitsPerColumn)
         h:SetAttribute("maxColumns", cfg.maxColumns)
         h:SetAttribute("columnSpacing", cfg.columnSpacing)
         h:SetAttribute("columnAnchorPoint", (cfg.columnGrowth == "LEFT") and "RIGHT" or "LEFT")
-        h:SetAttribute("groupBy", nil)
-        h:SetAttribute("groupingOrder", nil)
+    end
+    -- who comes first (ns.SortFirst). The order goes in before the kind and
+    -- comes out after it: the header reads the order whenever a kind is set.
+    local by, order = ns.SortFirst(cfg)
+    if meFirst then by = nil end   -- (the list has the order already)
+    if by then
+        if h:GetAttribute("groupingOrder") ~= order then h:SetAttribute("groupingOrder", order) end
+        if h:GetAttribute("groupBy") ~= by then h:SetAttribute("groupBy", by) end
+    else
+        if h:GetAttribute("groupBy") ~= nil then h:SetAttribute("groupBy", nil) end
+        if h:GetAttribute("groupingOrder") ~= nil then h:SetAttribute("groupingOrder", nil) end
+    end
+    if meFirst then
+        local list = ns.MeFirstList(cfg, h:GetAttribute("groupFilter"))
+        if h:GetAttribute("nameList") ~= list then h:SetAttribute("nameList", list) end
     end
 end
+
+-- the lists again when the raid changes (ns.MeFirstList; in a fight, once it ends)
+local meFirstWatch = CreateFrame("Frame")
+local function MeFirstAgain()
+    local c, cfg = ns.frames and ns.frames.raid, ns.db and ns.db.raid
+    if not (c and cfg and cfg.meFirst and c.headers) then return end
+    if InCombatLockdown() then meFirstWatch:RegisterEvent("PLAYER_REGEN_ENABLED") return end
+    meFirstWatch:UnregisterEvent("PLAYER_REGEN_ENABLED")
+    for _, h in ipairs(c.headers) do
+        local list = ns.MeFirstList(cfg, h:GetAttribute("groupFilter"))
+        if h:GetAttribute("nameList") ~= list then h:SetAttribute("nameList", list) end
+    end
+end
+meFirstWatch:RegisterEvent("GROUP_ROSTER_UPDATE")
+meFirstWatch:SetScript("OnEvent", MeFirstAgain)
+ns.MeFirstAgain = MeFirstAgain
 
 -- ----------------------------------------------------------------------------
 -- Spawn a party or raid group. In grouped raid mode each subgroup gets its OWN
@@ -451,7 +653,10 @@ function ns.SpawnHeader(kind)
                 local cols = math.max(1, math.min(8, cfg.maxColumns or 8))
                 span = cols * cfg.width + (cols - 1) * (cfg.columnSpacing or 0)
             end
-            self.mover:SetWidth(math.max(span * (ns.ScreenK and ns.ScreenK() or 1), 90))
+            local rowSpan = ns.PartyRowSpan(kind, cfg)
+            -- (the raid drawn at another size for a small raid: ns.RaidSizeScale)
+            if kind == "raid" then span = span * ns.RaidSizeScale() end
+            self.mover:SetWidth(math.max(rowSpan or (span * (ns.ScreenK and ns.ScreenK() or 1)), 90))
         end
         return true
     end
@@ -477,6 +682,7 @@ function ns.SpawnHeader(kind)
             end
         end
         if not InCombatLockdown() then positionHeaders() end   -- live column/row spacing + growth
+        if kind == "raid" then ns.ApplyRaidSize(true) end       -- (its size by raid size, when set)
         if self.mover then
             self.mover:SetShown(not ns.db.locked)
         end
@@ -552,6 +758,13 @@ local function rangeGate()
     end
 end
 Z.Roster.On("ZacUF.rangeFade", rangeGate)
+-- the raid grew or shrank: its size by raid size (ns.ApplyRaidSize), now or when the fight ends
+Z.Roster.On("ZacUF.raidSize", function() ns.ApplyRaidSize() end)
+do
+    local w = CreateFrame("Frame")
+    w:RegisterEvent("PLAYER_REGEN_ENABLED")
+    w:SetScript("OnEvent", function() if raidSizePending then ns.ApplyRaidSize(true) end end)
+end
 rangeGate()
 
 -- ----------------------------------------------------------------------------

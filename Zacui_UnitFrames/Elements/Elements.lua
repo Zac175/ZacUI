@@ -19,6 +19,18 @@ local ADDON, ns = ...
 local Z = _G.ZacUI
 
 local WHITE = "Interface\\Buttons\\WHITE8X8"
+
+-- WHICH WAY THE HEALTH FILLS (2026-12-08, Zac: "finish it all" - vertical
+-- bars): cfg.fillFrom, the side the fill starts from - nil (the left, as
+-- always), "right", "bottom" or "top". GROW: the way the fill's moving end
+-- goes as health rises (what the heal chips and the absorb shield hang off).
+local GROW = { right = "left", bottom = "up", top = "down" }
+ns.FILL_FROM = {
+    { text = "Left", value = "left" }, { text = "Right", value = "right" },
+    { text = "Bottom", value = "bottom" }, { text = "Top", value = "top" },
+}
+local function Grow(cfg) return GROW[cfg and cfg.fillFrom] or "right" end
+local function Across(dir) return dir == "right" or dir == "left" end
 local function u(t) return t[1], t[2], t[3], t[4] or 1 end
 -- a colour setting that may be missing on an old save: its default instead
 local function uc(t, r, g, b, a)
@@ -209,6 +221,12 @@ local AURA_ANCHOR = {
 -- outside (a badge sitting on the corner). TOP / BOTTOM / CENTER sit inside the
 -- frame; LEFT / RIGHT / ABOVE / BELOW hang fully outside it. The lead/assist/tank
 -- cluster defaults to TOPLEFT, sitting right on the top-left corner.
+-- the status icons a frame can wear, each with its own toggle (<key>Icon), size
+-- and place: the five it always had, and the ready check mark and the summon
+-- icon (2026-12-06; both off until switched on, on for a brand-new save)
+local IND_KEYS = { "combat", "leader", "role", "raid", "rez", "ready", "summon" }
+ns.IND_KEYS = IND_KEYS
+
 local IND_ANCHOR = {
     TOPLEFT     = { p = "CENTER", rp = "TOPLEFT"     },  -- on the corner (straddles top + left)
     TOP         = { p = "TOP",    rp = "TOP"         },
@@ -232,16 +250,26 @@ local IND_ANCHOR = {
 -- point, exactly. Element keys (also what `to` can name):
 -- ----------------------------------------------------------------------------
 ns.ANCHOR_TEXTS = { "name", "healthText", "healTotal", "castText", "castTime", "pvpText" }
-ns.ANCHOR_PARTS = { "castbar", "castIcon", "power", "nameStrip", "combat", "leader", "role", "raid", "rez" }
+ns.ANCHOR_PARTS = { "castbar", "castIcon", "power", "nameStrip", "combat", "leader", "role", "raid", "rez",
+    "ready", "summon" }
 ns.ANCHOR_LABELS = {
     frame = "The frame", health = "Health bar", power = "Power bar", castbar = "Castbar",
     name = "Name", healthText = "Health text", healTotal = "Incoming heal number",
     castText = "Castbar spell name", castTime = "Castbar time", pvpText = "PvP text",
     castIcon = "Castbar icon", nameStrip = "Name strip", combat = "Combat icon",
     leader = "Leader icon", role = "Role icon", raid = "Raid marker", rez = "Resurrection icon",
+    ready = "Ready check mark", summon = "Summon icon",
 }
+-- (2026-12-07) YOUR OWN TEXTS: up to three more texts on a frame, each a
+-- format of its own (cfg.formats.text1..3, any piece the health text and
+-- the name take - health, power, the unit's facts, your own pieces), a
+-- font size and a spot (cfg.anchors.textN). A slot is there only while its
+-- format has something written in it: nothing saved = no slot, as before.
+ns.TEXT_SLOTS = { "text1", "text2", "text3" }
+ns.TEXT_SLOT_LABELS = { text1 = "Your text 1", text2 = "Your text 2", text3 = "Your text 3" }
+for k, v in pairs(ns.TEXT_SLOT_LABELS) do ns.ANCHOR_LABELS[k] = v end
 ns.ANCHOR_TARGETS = { "frame", "health", "power", "castbar", "name", "healthText", "healTotal",
-    "castText", "castTime", "castIcon", "pvpText", "combat", "leader", "role", "raid", "rez" }
+    "castText", "castTime", "castIcon", "pvpText", "combat", "leader", "role", "raid", "rez", "ready", "summon" }
 
 -- the region an element key names on one frame (the `to` resolver)
 function ns.ElementTarget(frame, key)
@@ -260,7 +288,11 @@ function ns.ElementTarget(frame, key)
     elseif key == "castTime" then return cb and cb.timer
     elseif key == "castIcon" then return cb and cb.icon
     elseif key == "pvpText" then return ind and ind.pvpText
-    elseif ind and ind[key] then return ind[key] end
+    elseif ind and ind[key] then return ind[key]
+    elseif type(key) == "string" and key:find("^text%d$") then
+        local slots = rawget(frame, "TextSlots")
+        return slots and slots[key] or nil
+    end
     return nil
 end
 
@@ -346,12 +378,16 @@ local function fillAnchorDefaults(frame, cfg, D)
         setDef(D, "castTime", "RIGHT", cb, "RIGHT", -4, 0)
     end
     -- status icons + PvP text
-    for _, k in ipairs({ "combat", "leader", "role", "raid", "rez" }) do
+    for _, k in ipairs(IND_KEYS) do
         local A = IND_ANCHOR[cfg[k .. "Anchor"]] or IND_ANCHOR.CENTER
         setDef(D, k, A.p, ov, A.rp, cfg[k .. "X"] or 0, cfg[k .. "Y"] or 0)
     end
     local pa = IND_ANCHOR[cfg.pvpAnchor] or IND_ANCHOR.BOTTOM
     setDef(D, "pvpText", pa.p, ov, pa.rp, cfg.pvpX or 0, cfg.pvpY or 0)
+    -- your own texts: the bar's left, its middle, over its top right
+    setDef(D, "text1", "LEFT", hb, "LEFT", 3, 0, "LEFT")
+    setDef(D, "text2", "CENTER", hb, "CENTER", 0, 0, "CENTER")
+    setDef(D, "text3", "BOTTOMRIGHT", hb, "TOPRIGHT", -2, 2, "RIGHT")
     return D
 end
 
@@ -506,6 +542,28 @@ local function buildHealPrediction(frame)
     healPredFrames[frame] = true
 end
 
+-- ABSORB SHIELDS (2026-12-08): what UnitGetTotalAbsorbs says, as a bar
+-- that starts where the health fill ends and runs the way it grows, cut
+-- off at the end of the health bar. On WoW Forever the game hands the
+-- numbers over hidden in combat ("secret"): they go straight into the bar
+-- (StatusBar min/max and value take them) and nothing here reads them, so
+-- the shield shows in every fight. Only on a client with the absorb API.
+ns.HasAbsorbs = UnitGetTotalAbsorbs ~= nil
+local function buildAbsorb(frame)
+    if not ns.HasAbsorbs then return end
+    local hb = frame.Health
+    local clip = CreateFrame("Frame", nil, hb)
+    clip:SetAllPoints(hb)
+    clip:SetClipsChildren(true)
+    local ab = CreateFrame("StatusBar", nil, clip)
+    ab:SetMinMaxValues(0, 1)
+    ab:SetValue(0)
+    frame.Absorb = ab
+    -- (the bar is as long as the health bar: the frame's own size, never
+    -- the health bar's, which a hidden value makes unreadable)
+    frame:HookScript("OnSizeChanged", function(self) ns.SizeAbsorb(self) end)
+end
+
 local function buildPower(frame)
     local pb = CreateFrame("StatusBar", nil, frame)
     pb:SetFrameLevel(frame:GetFrameLevel() + 2)
@@ -593,7 +651,7 @@ end
 local function buildIndicators(frame)
     local o = frame.IconOverlay
     local ind = {}
-    for _, k in ipairs({ "combat", "leader", "role", "raid", "rez" }) do
+    for _, k in ipairs(IND_KEYS) do
         local t = o:CreateTexture(nil, "OVERLAY")
         t:SetDrawLayer("OVERLAY", 7)
         t:Hide()
@@ -653,6 +711,7 @@ function ns.BuildElements(frame, isMock)
     buildHealth(frame)
     buildHealPrediction(frame)
     if isMock then healPredFrames[frame] = nil end
+    buildAbsorb(frame)
     buildPower(frame)
     buildName(frame)
     frame.auraIcons = {}
@@ -748,6 +807,10 @@ function ns.RegisterFrameEvents(frame)
     -- UNIT_HEAL_PREDICTION is the native totals; only the native backend
     -- reads them. A per-healer library repaints through ns.Heal.onChanged
     -- (LibHealPredict listens to this event itself).
+    -- (absorb shields: buildAbsorb, on a client that has them)
+    if frame.Absorb and ns.db.absorbs.show then frame:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", unit)
+    elseif frame.Absorb then frame:UnregisterEvent("UNIT_ABSORB_AMOUNT_CHANGED") end
+
     if cfg.healPrediction and not (ns.Heal:Ready() and ns.Heal.perCaster) then
         frame:RegisterUnitEvent("UNIT_HEAL_PREDICTION", unit)
     else
@@ -818,8 +881,16 @@ function ns.StyleElements(frame)
     hb:SetPoint("TOPLEFT", px, -px)
     hb:SetPoint("TOPRIGHT", -px, -px)
     hb:SetPoint("BOTTOM", frame, "BOTTOM", 0, powerH + px)
+    frame._hbInset = { px, powerH }
     hb:SetStatusBarTexture(barT)
+    -- the side the fill starts from (cfg.fillFrom, GROW above)
+    local dir = Grow(cfg)
+    hb:SetOrientation(Across(dir) and "HORIZONTAL" or "VERTICAL")
+    hb:SetReverseFill(dir == "left" or dir == "down")
+    rawset(hb, "_zGrow", dir)
     hb.bg:SetTexture(barT)
+    -- (2026-12-07) the bar shading, when picked (Style page; Core_Shapes)
+    if Z and Z.Shapes then Z.Shapes.ShadeBar(hb, "unitframes") end
     hb.bg:SetVertexColor(u(db.colors.healthBg))
     if ns._matchApplied then
         -- match pass (ZacUI's look): the fill at 90% (db.health.fillAlpha)
@@ -829,13 +900,26 @@ function ns.StyleElements(frame)
         if type(fill) == "table" and fill.SetAlpha then
             fill:SetAlpha(tonumber(db.health and db.health.fillAlpha) or 0.9)
             hb.bg:ClearAllPoints()
-            hb.bg:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
-            hb.bg:SetPoint("BOTTOMRIGHT", hb, "BOTTOMRIGHT", 0, 0)
+            if dir == "left" then
+                hb.bg:SetPoint("TOPRIGHT", fill, "TOPLEFT", 0, 0)
+                hb.bg:SetPoint("BOTTOMLEFT", hb, "BOTTOMLEFT", 0, 0)
+            elseif dir == "up" then
+                hb.bg:SetPoint("BOTTOMLEFT", fill, "TOPLEFT", 0, 0)
+                hb.bg:SetPoint("TOPRIGHT", hb, "TOPRIGHT", 0, 0)
+            elseif dir == "down" then
+                hb.bg:SetPoint("TOPLEFT", fill, "BOTTOMLEFT", 0, 0)
+                hb.bg:SetPoint("BOTTOMRIGHT", hb, "BOTTOMRIGHT", 0, 0)
+            else
+                hb.bg:SetPoint("TOPLEFT", fill, "TOPRIGHT", 0, 0)
+                hb.bg:SetPoint("BOTTOMRIGHT", hb, "BOTTOMRIGHT", 0, 0)
+            end
         end
     end
+    ns.StyleAbsorb(frame, barT)
     ns.ApplyFont(hb.text, "health")
     hb.text:SetTextColor(uc(db.colors.healthText, 0.85, 0.85, 0.85, 1))
     place(frame, hb.text, "healthText", D.healthText)
+    ns.LayoutTextSlots(frame, D)
 
     -- Per-healer heal chips are created lazily by UpdateHealPrediction and get
     -- their texture from the heal config ("flat" or "glossy"), not the bar
@@ -876,7 +960,11 @@ function ns.StyleElements(frame)
     if not place(frame, pb, "power", D.power) then pb:SetWidth(math.max(1, (cfg.width or 100) - 2)) end
     pb:SetHeight(math.max(1, powerH))
     pb:SetStatusBarTexture(barT)
+    -- (the power strip runs across the frame: it follows a fill from the
+    -- right, an upright health fill leaves it as it is)
+    pb:SetReverseFill(dir == "left")
     pb.bg:SetColorTexture(uc(db.colors.powerBg, 0, 0, 0, 0.6))
+    do local ZS = _G.ZacUI and _G.ZacUI.Shapes if ZS then ZS.ShadeBar(pb, "unitframes") end end
     pb:SetShown(powerOn)
     -- (the layout above is the one with the strip: "no power" starts over)
     frame._pwrEmpty = nil
@@ -933,6 +1021,7 @@ function ns.StyleElements(frame)
     cb:SetSize(matchIcon and math.max(1, cbW - cbH) or cbW, cbH)
     cb:SetStatusBarTexture(cbc.texture and ns.Media:Statusbar(cbc.texture) or barT)
     cb.bg:SetColorTexture(uc(cbc.bgColor, 0, 0, 0, 0.7))
+    do local ZS = _G.ZacUI and _G.ZacUI.Shapes if ZS then ZS.ShadeBar(cb, "unitframes") end end
     if cb.border then
         local br, bgc, bb, ba = uc(cbc.borderColor, 0, 0, 0, 1)
         for _, t in pairs(cb.border) do t:SetColorTexture(br, bgc, bb, ba) end
@@ -972,7 +1061,7 @@ function ns.StyleElements(frame)
         -- Each icon type has its own size (cfg.combatSize / leaderSize / roleSize /
         -- raidSize); fall back to a legacy shared size then a sane constant.
         local fallbackSz = cfg.iconSize or (db.indicators and db.indicators.size) or 14
-        for _, k in ipairs({ "combat", "leader", "role", "raid", "rez" }) do
+        for _, k in ipairs(IND_KEYS) do
             local t = ind[k]
             local ksz = cfg[k .. "Size"] or fallbackSz
             t:SetSize(ksz, ksz)
@@ -1128,6 +1217,7 @@ function ns.UpdateHealth(frame)
     if not online then status = "Offline"
     elseif UnitIsFeignDeath and UnitIsFeignDeath(unit) then status = "FD"
     elseif UnitIsDead(unit) or UnitIsGhost(unit) then status = "Dead" end
+    if frame.Absorb then ns.UpdateAbsorbs(frame) end
     if hidden then
         -- (no incoming-heal chips while the health is hidden: they are
         -- placed by maths on it)
@@ -1136,6 +1226,52 @@ function ns.UpdateHealth(frame)
     end
     ns.PaintHealth(frame, cur, max, UnitGUID(unit), online, status, r, g, b)
     if frame.cfg and frame.cfg.healPrediction then ns.UpdateHealPrediction(frame) end
+end
+
+-- The absorb shield (buildAbsorb): its look and place for the frame's fill
+-- direction, its length, and the unit's shields now.
+function ns.StyleAbsorb(frame, barT)
+    local ab = frame.Absorb
+    if not ab then return end
+    local hb = frame.Health
+    local dir = rawget(hb, "_zGrow") or "right"
+    local fill = hb:GetStatusBarTexture()
+    ab:SetStatusBarTexture(barT)
+    ab:SetStatusBarColor(u(ns.db.colors.absorb))
+    ab:SetOrientation(Across(dir) and "HORIZONTAL" or "VERTICAL")
+    ab:SetReverseFill(dir == "left" or dir == "down")
+    ab:ClearAllPoints()
+    if dir == "left" then
+        ab:SetPoint("TOPRIGHT", fill, "TOPLEFT") ab:SetPoint("BOTTOMRIGHT", fill, "BOTTOMLEFT")
+    elseif dir == "up" then
+        ab:SetPoint("BOTTOMLEFT", fill, "TOPLEFT") ab:SetPoint("BOTTOMRIGHT", fill, "TOPRIGHT")
+    elseif dir == "down" then
+        ab:SetPoint("TOPLEFT", fill, "BOTTOMLEFT") ab:SetPoint("TOPRIGHT", fill, "BOTTOMRIGHT")
+    else
+        ab:SetPoint("TOPLEFT", fill, "TOPRIGHT") ab:SetPoint("BOTTOMLEFT", fill, "BOTTOMRIGHT")
+    end
+    ab:SetShown(ns.db.absorbs.show and true or false)
+    ns.SizeAbsorb(frame)
+end
+
+-- as long as the health bar (the frame less its edge and the power strip,
+-- as StyleElements lays the bar out)
+function ns.SizeAbsorb(frame)
+    local ab, inset = frame.Absorb, frame._hbInset
+    if not (ab and inset) then return end
+    if Across(rawget(frame.Health, "_zGrow") or "right") then
+        ab:SetWidth(math.max(1, frame:GetWidth() - 2 * inset[1]))
+    else
+        ab:SetHeight(math.max(1, frame:GetHeight() - inset[2] - 2 * inset[1]))
+    end
+end
+
+function ns.UpdateAbsorbs(frame)
+    local ab, unit = frame.Absorb, frame.unit
+    if not (ab and unit and ns.db.absorbs.show) then return end
+    -- (hidden numbers go straight in: the bar takes them as they are)
+    ab:SetMinMaxValues(0, UnitHealthMax(unit))
+    ab:SetValue(UnitGetTotalAbsorbs(unit))
 end
 
 -- The health bar from plain values - the live update above and the
@@ -1303,8 +1439,108 @@ function ns.VisibilityApply(frame, allowed, a)
     end
 end
 
+-- THE HEALTH BAR COLOURED BY HOW MUCH IS LEFT (2026-12-06; cfg.healthByPercent,
+-- off unless ticked): full, half and empty each have a colour (cfg.pctFull /
+-- pctHalf / pctEmpty, or green, yellow, red) and the bar runs between them.
+-- Worked out in steps of two percent, so a bar does not take a new colour on
+-- every hit. Returns r, g, b for a share 0..1.
+local PCT_FULL, PCT_HALF, PCT_EMPTY = { 0.20, 0.80, 0.25 }, { 0.95, 0.85, 0.20 }, { 0.90, 0.20, 0.20 }
+ns.PCT_COLOURS = { full = PCT_FULL, half = PCT_HALF, empty = PCT_EMPTY }
+function ns.PercentColor(share, cfg)
+    local s = tonumber(share) or 0
+    if s < 0 then s = 0 elseif s > 1 then s = 1 end
+    s = math.floor(s * 50 + 0.5) / 50
+    local hi = (cfg and type(cfg.pctFull) == "table" and cfg.pctFull) or PCT_FULL
+    local mid = (cfg and type(cfg.pctHalf) == "table" and cfg.pctHalf) or PCT_HALF
+    local lo = (cfg and type(cfg.pctEmpty) == "table" and cfg.pctEmpty) or PCT_EMPTY
+    local a, b, t
+    if s >= 0.5 then a, b, t = mid, hi, (s - 0.5) * 2 else a, b, t = lo, mid, s * 2 end
+    if t >= 1 then return b[1], b[2], b[3] elseif t <= 0 then return a[1], a[2], a[3] end
+    return a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t, a[3] + (b[3] - a[3]) * t
+end
+
+-- YOUR OWN TEXTS (ns.TEXT_SLOTS, above): made on the frame's Overlay the
+-- first time a slot has a format, placed and sized with the health text
+-- (the frame's layout pass), filled with the health text (every health
+-- paint, and the power's when a slot names a power piece). A frame with
+-- no slot does no work here past one table look.
+local function SlotFormat(frame, key)
+    local fm = frame.cfg and frame.cfg.formats
+    local f = type(fm) == "table" and fm[key] or nil
+    if type(f) == "table" and type(f.template) == "string" and f.template:find("%S") then return f end
+    return nil
+end
+function ns.HasTextSlots(frame)
+    local fm = frame.cfg and frame.cfg.formats
+    if type(fm) ~= "table" then return false end
+    for _, k in ipairs(ns.TEXT_SLOTS) do
+        if SlotFormat(frame, k) then return true end
+    end
+    return false
+end
+function ns.LayoutTextSlots(frame, D)
+    local slots = rawget(frame, "TextSlots")
+    local db = ns.db
+    for _, k in ipairs(ns.TEXT_SLOTS) do
+        local fmt = SlotFormat(frame, k)
+        local fs = slots and slots[k]
+        if fmt then
+            if not slots then slots = {} rawset(frame, "TextSlots", slots) end
+            if not fs then
+                fs = ns.UI:FS(frame.Overlay, 11)
+                slots[k] = fs
+            end
+            local size = tonumber(frame.cfg.textSizes and frame.cfg.textSizes[k])
+            ns.ApplyFont(fs, "health", size)
+            fs:SetTextColor(uc(db.colors.healthText, 0.85, 0.85, 0.85, 1))
+            if D and D[k] then place(frame, fs, k, D[k]) end
+            fs:Show()
+        elseif fs then
+            fs:SetText("")
+            fs:Hide()
+        end
+    end
+end
+local SLOT_KINDS = setmetatable({ name = "name" }, { __index = function(_, k) return ns.HP_FORMAT_KINDS[k] end })
+ns.TEXT_SLOT_KINDS = SLOT_KINDS
+local SLOT_EMPTY = { template = "" }
+function ns.PaintTextSlots(frame, cur, max)
+    local slots = rawget(frame, "TextSlots")
+    if not slots then return end
+    local Z = _G.ZacUI
+    if not (Z and Z.FormatText) then return end
+    local v = frame._slotVals
+    if not v then v = {} frame._slotVals = v end
+    for _, k in ipairs(ns.TEXT_SLOTS) do
+        local fs = slots[k]
+        local fmt = fs and SlotFormat(frame, k)
+        if fmt then
+            v.cur, v.max = cur, max
+            v.deficit = (cur and max) and (max - cur) or nil
+            v.pct = (cur and max and max > 0) and (cur / max * 100) or 0
+            local _, facts = AddFacts(frame, fmt, v)
+            local t = facts or ns.UnitFacts(frame)
+            v.name = t and t.name or ""
+            v.power, v.powermax, v.powerpct = nil, nil, nil
+            if ns.FormatWantsPower(fmt) then
+                local pc, pm
+                if frame.unit then pc, pm = Shown(UnitPower(frame.unit)), Shown(UnitPowerMax(frame.unit))
+                elseif frame._sampleFacts then pc, pm = frame._sampleFacts.power, frame._sampleFacts.powermax end
+                if type(pc) == "number" and type(pm) == "number" then
+                    v.power, v.powermax, v.powerpct = pc, pm, pm > 0 and (pc / pm * 100) or 0
+                end
+            end
+            local _, _, tags = WantsFacts(fmt)
+            if tags then ns.Tags.Fill(v, tags, frame) end
+            fs:SetText(Z.FormatText(fmt, SLOT_EMPTY, v, SLOT_KINDS))
+            if tags then ns.Tags.Unfill(v, tags) end
+        end
+    end
+end
+
 function ns.PaintHealth(frame, cur, max, guid, online, status, r, g, b)
     local hb = frame.Health
+    if rawget(frame, "TextSlots") then ns.PaintTextSlots(frame, cur, max) end
 
     -- max only changes on UNIT_MAXHEALTH, so skip the SetMinMaxValues churn otherwise
     if max ~= frame._maxhp then
@@ -1316,7 +1552,11 @@ function ns.PaintHealth(frame, cur, max, guid, online, status, r, g, b)
 
     -- (an effect's bar colour for this frame comes over it: Effects.lua)
     local fxBar = frame._fxBar
-    if fxBar then r, g, b = fxBar[1], fxBar[2], fxBar[3] end
+    if fxBar then r, g, b = fxBar[1], fxBar[2], fxBar[3]
+    elseif online and max and max > 0 and frame.cfg and frame.cfg.healthByPercent then
+        -- (by how much is left: ns.PercentColor)
+        r, g, b = ns.PercentColor(cur / max, frame.cfg)
+    end
     -- Bar colour: grey when offline, else class/reaction. Only push to the texture
     -- when it actually changed - the class colour is constant for a raid member, so
     -- this skips a SetStatusBarColor on every single damage tick.
@@ -1768,12 +2008,49 @@ healCombatWatcher:SetScript("OnEvent", function() ns.RefreshHealerDots() end)
 -- Returns false only when the bar has no room left. File-level, not a
 -- closure per render: this runs for every frame on every health tick.
 local chip = {}
+-- The chips hang off the fill's moving end and walk the way it grows
+-- (dir: GROW above): the spark / separator on the edge that touches the
+-- fill, the dark outline along the two long sides.
+local CHIP_SIDES = {
+    --        divider's edge,            outline 1,                 outline 2
+    right = { "TOPLEFT", "BOTTOMLEFT",   "TOPLEFT", "TOPRIGHT",     "BOTTOMLEFT", "BOTTOMRIGHT" },
+    left  = { "TOPRIGHT", "BOTTOMRIGHT", "TOPLEFT", "TOPRIGHT",     "BOTTOMLEFT", "BOTTOMRIGHT" },
+    up    = { "BOTTOMLEFT", "BOTTOMRIGHT", "TOPLEFT", "BOTTOMLEFT", "TOPRIGHT", "BOTTOMRIGHT" },
+    down  = { "TOPLEFT", "TOPRIGHT",     "TOPLEFT", "BOTTOMLEFT",   "TOPRIGHT", "BOTTOMRIGHT" },
+}
+local function chipSide(s, dir)
+    if s._zGrow == dir then return end
+    s._zGrow = dir
+    local sd, across = CHIP_SIDES[dir], Across(dir)
+    local div, e1, e2 = s.divider, s.edgeTop, s.edgeBottom
+    div:ClearAllPoints() div:SetPoint(sd[1]) div:SetPoint(sd[2])
+    e1:ClearAllPoints() e1:SetPoint(sd[3]) e1:SetPoint(sd[4])
+    e2:ClearAllPoints() e2:SetPoint(sd[5]) e2:SetPoint(sd[6])
+    if across then e1:SetHeight(1) e2:SetHeight(1) else e1:SetWidth(1) e2:SetWidth(1) end
+end
+-- the divider's thickness along the way the chips walk
+local function chipDivider(s, dir, px)
+    if Across(dir) then s.divider:SetWidth(px) else s.divider:SetHeight(px) end
+end
+local function chipPlace(s, fillTex, offset, dir)
+    s:ClearAllPoints()
+    if dir == "left" then
+        s:SetPoint("TOPRIGHT", fillTex, "TOPLEFT", -offset, 0)
+    elseif dir == "up" then
+        s:SetPoint("BOTTOMLEFT", fillTex, "TOPLEFT", 0, offset)
+    elseif dir == "down" then
+        s:SetPoint("TOPLEFT", fillTex, "BOTTOMLEFT", 0, -offset)
+    else
+        s:SetPoint("TOPLEFT", fillTex, "TOPRIGHT", offset, 0)
+    end
+    chipSide(s, dir)
+end
 local function drawChip(amount, r, g, b, a, labelText, dotR, dotG, dotB)
     local st = chip
     if st.room <= 0 then return false end
     if amount > st.room then amount = st.room end
     st.room = st.room - amount
-    local w = st.barW * (amount / st.max)
+    local w = st.len * (amount / st.max)   -- (its length, the way the chips walk)
     if w < 1 then return true end   -- too thin to see, but keep walking the list
 
     st.shown = st.shown + 1
@@ -1783,22 +2060,21 @@ local function drawChip(amount, r, g, b, a, labelText, dotR, dotG, dotB)
         s.__tex = st.texPath
     end
     s.fill:SetVertexColor(r, g, b, a or 1)
-    s:ClearAllPoints()
-    s:SetPoint("TOPLEFT", st.fillTex, "TOPRIGHT", st.offset, 0)
-    s:SetSize(w, st.barH)
+    chipPlace(s, st.fillTex, st.offset, st.dir)
+    if Across(st.dir) then s:SetSize(w, st.thick) else s:SetSize(st.thick, w) end
     s:SetFrameLevel(st.level)
 
     if st.shown == 1 then
         if st.seg.spark then
             s.divider:SetColorTexture(1, 1, 1, 0.95)
-            s.divider:SetWidth(2)
+            chipDivider(s, st.dir, 2)
             s.divider:Show()
         else
             s.divider:Hide()
         end
     else
         s.divider:SetColorTexture(0, 0, 0, 0.45)   -- quiet separator between healers
-        s.divider:SetWidth(1)
+        chipDivider(s, st.dir, 1)
         s.divider:Show()
     end
 
@@ -1806,7 +2082,7 @@ local function drawChip(amount, r, g, b, a, labelText, dotR, dotG, dotB)
     else s.edgeTop:Hide(); s.edgeBottom:Hide() end
 
     if dotR then
-        local ds = st.barH - 2
+        local ds = st.thick - 2
         if ds > 12 then ds = 12 elseif ds < 4 then ds = 4 end
         if w >= ds + 2 then
             s.dot:SetSize(ds, ds); s.dotBG:SetSize(ds + 2, ds + 2)
@@ -1817,7 +2093,7 @@ local function drawChip(amount, r, g, b, a, labelText, dotR, dotG, dotB)
         end
         s.count:Hide()
     elseif labelText and labelText ~= "" then
-        if fitLabel(s.count, labelText, w) then s.count:Show() else s.count:Hide() end
+        if fitLabel(s.count, labelText, Across(st.dir) and w or st.thick) then s.count:Show() else s.count:Hide() end
         s.dotBG:Hide(); s.dot:Hide()
     else
         s.count:Hide(); s.dotBG:Hide(); s.dot:Hide()
@@ -1875,6 +2151,7 @@ function renderHeals(frame, list, n, cur, max)
     showHealTotal(frame, incoming, cur, max)
 
     local hb = frame.Health
+    local dir = rawget(hb, "_zGrow") or "right"
     local barW, barH = hb:GetWidth(), hb:GetHeight()
     local fillTex = hb:GetStatusBarTexture()
 
@@ -1900,7 +2177,9 @@ function renderHeals(frame, list, n, cur, max)
     local marker = seg.marker or "none"
 
     local st = chip
-    st.frame, st.room, st.barW, st.barH, st.max = frame, room, barW, barH, max
+    st.frame, st.room, st.max = frame, room, max
+    st.dir = dir
+    if Across(dir) then st.len, st.thick = barW, barH else st.len, st.thick = barH, barW end
     st.texPath, st.fillTex, st.level, st.seg = texPath, fillTex, level, seg
     st.offset, st.shown = 0, 0
 
@@ -1970,9 +2249,13 @@ function ns.MockHealChips(frame, hp)
     end
 
     local hb = frame.Health
+    local dir = rawget(hb, "_zGrow") or "right"
+    local across = Across(dir)
     local barW, barH = hb:GetWidth(), hb:GetHeight()
+    local len, thick = barW, barH
+    if not across then len, thick = barH, barW end
     local fillTex = hb:GetStatusBarTexture()
-    if barW <= 0 then hideHealSegs(frame); hideHealTotal(frame); return end
+    if len <= 0 then hideHealSegs(frame); hideHealTotal(frame); return end
 
     -- Sample number for the preview. Mocks carry no unit, so the two sample chips
     -- are scaled against the player's own max health - a real number on the right
@@ -1984,7 +2267,7 @@ function ns.MockHealChips(frame, hp)
     local seg = db.segment
     local texPath = (seg.texture == "glossy") and "Interface\\RaidFrame\\Raid-Bar-Hp-Fill" or WHITE
     local level = (seg.layer == "front") and (frame:GetFrameLevel() + 7) or (frame:GetFrameLevel() + 3)
-    local room = (1 - hp) * barW
+    local room = (1 - hp) * len
 
     -- Sample: your own direct heal, then someone else's HoT.
     local samples = {
@@ -2007,14 +2290,13 @@ function ns.MockHealChips(frame, hp)
             end
             local a = (seg.alpha or 0.85) * (s.hot and 0.6 or 1)
             chip.fill:SetVertexColor(r, g, b, a)
-            chip:ClearAllPoints()
-            chip:SetPoint("TOPLEFT", fillTex, "TOPRIGHT", offset, 0)
-            chip:SetSize(w, barH)
+            chipPlace(chip, fillTex, offset, dir)
+            if across then chip:SetSize(w, thick) else chip:SetSize(thick, w) end
             chip:SetFrameLevel(level)
             if shown == 1 and seg.spark then
-                chip.divider:SetColorTexture(1, 1, 1, 0.95); chip.divider:SetWidth(2); chip.divider:Show()
+                chip.divider:SetColorTexture(1, 1, 1, 0.95); chipDivider(chip, dir, 2); chip.divider:Show()
             elseif shown > 1 then
-                chip.divider:SetColorTexture(0, 0, 0, 0.45); chip.divider:SetWidth(1); chip.divider:Show()
+                chip.divider:SetColorTexture(0, 0, 0, 0.45); chipDivider(chip, dir, 1); chip.divider:Show()
             else
                 chip.divider:Hide()
             end
@@ -2176,7 +2458,15 @@ function ns.UpdatePower(frame)
     do
         local fm = frame.cfg and frame.cfg.formats
         local hf = type(fm) == "table" and fm.healthText
-        if hf and frame.unit and frame.Health and ns.FormatWantsPower(hf) then ns.UpdateHealth(frame) end
+        local again = hf and ns.FormatWantsPower(hf)
+        -- (and one of your own texts that shows a power piece)
+        if not again and rawget(frame, "TextSlots") and type(fm) == "table" then
+            for _, k in ipairs(ns.TEXT_SLOTS) do
+                local sf = fm[k]
+                if type(sf) == "table" and ns.FormatWantsPower(sf) then again = true break end
+            end
+        end
+        if again and frame.unit and frame.Health then ns.UpdateHealth(frame) end
     end
     if not frame.Power or (frame.cfg and not frame.cfg.power and not frame._zKitKind) then return end
     local unit = frame.unit
@@ -3285,6 +3575,7 @@ function ns.UpdateIndicators(frame)
     local cfg, unit = frame.cfg, frame.unit
     if not cfg or not unit or not UnitExists(unit) then
         ind.leader:Hide(); ind.combat:Hide(); ind.role:Hide(); ind.raid:Hide(); ind.rez:Hide()
+        ind.ready:Hide(); ind.summon:Hide()
         ind.pvpText:Hide()
         return
     end
@@ -3307,7 +3598,107 @@ function ns.UpdateIndicators(frame)
         role,
         marker,
         cfg.rezIcon and UnitHasIncomingResurrection and UnitHasIncomingResurrection(unit))
+    ns.UpdateStatusMarks(frame)
     ns.UpdatePvP(frame)
+end
+
+-- ----------------------------------------------------------------------------
+-- Ready check mark and summon icon (2026-12-06). Each obeys its per-frame
+-- toggle (cfg.readyIcon / cfg.summonIcon). No frame listens for these
+-- itself: ONE watcher at the bottom of this file sweeps the frames that
+-- wear one, and a frame that was hidden catches up in UpdateIndicators.
+--   ready   "ready" | "notready" | "waiting" | nil. When the check ends the
+--           game stops answering; the last mark stays READY_STAY seconds
+--           (someone who never answered counts as not ready), as the
+--           game's own raid frames do.
+--   summon  "pending" | "accepted" | "declined" | nil (C_IncomingSummon,
+--           where the game has it).
+-- ----------------------------------------------------------------------------
+local READY_STAY = 10
+local readyUntil            -- GetTime() the marks of a finished check go at
+local READY_TEX = {
+    ready    = "Interface\\RaidFrame\\ReadyCheck-Ready",
+    notready = "Interface\\RaidFrame\\ReadyCheck-NotReady",
+    waiting  = "Interface\\RaidFrame\\ReadyCheck-Waiting",
+}
+local SUMMON_ATLAS = {
+    pending  = "Raid-Icon-SummonPending",
+    accepted = "Raid-Icon-SummonAccepted",
+    declined = "Raid-Icon-SummonDeclined",
+}
+local function atlasOK(name)
+    local CT = C_Texture
+    return (CT and CT.GetAtlasInfo and CT.GetAtlasInfo(name)) and true or false
+end
+
+local function readyOf(frame, unit)
+    local s = GetReadyCheckStatus and GetReadyCheckStatus(unit)
+    if issecretvalue ~= nil and issecretvalue(s) then s = nil end   -- (WoW Forever)
+    if s == "ready" or s == "notready" or s == "waiting" then
+        frame._rcLast = s
+        return s
+    end
+    if readyUntil and GetTime() < readyUntil then
+        local l = frame._rcLast
+        if l == "waiting" then l = "notready" end
+        return l
+    end
+    frame._rcLast = nil
+    return nil
+end
+
+local function summonOf(unit)
+    local C = C_IncomingSummon
+    if not (C and C.HasIncomingSummon and C.IncomingSummonStatus) then return nil end
+    local has = C.HasIncomingSummon(unit)
+    if issecretvalue ~= nil and issecretvalue(has) then return nil end
+    if not has then return nil end
+    local st, E = C.IncomingSummonStatus(unit), Enum and Enum.SummonStatus
+    if not E or (issecretvalue ~= nil and issecretvalue(st)) then return nil end
+    if st == E.Pending then return "pending"
+    elseif st == E.Accepted then return "accepted"
+    elseif st == E.Declined then return "declined" end
+    return nil
+end
+
+-- The two marks from plain values (live update and preview samples).
+function ns.PaintStatusMarks(frame, ready, summon)
+    local ind = frame.Indicators
+    if not ind then return end
+    local cfg = frame.cfg or {}
+    local rc = ind.ready
+    local tex = cfg.readyIcon and READY_TEX[ready or ""]
+    if tex then
+        if rc._tex ~= tex then rc._tex = tex rc:SetTexture(tex) end
+        rc:Show()
+    else
+        rc:Hide()
+    end
+    local si = ind.summon
+    local at = cfg.summonIcon and SUMMON_ATLAS[summon or ""]
+    if at then
+        if si._at ~= at then
+            si._at = at
+            if si.SetAtlas and atlasOK(at) then si:SetAtlas(at)
+            else si:SetTexture("Interface\\RaidFrame\\" .. at) end
+        end
+        si:Show()
+    else
+        si:Hide()
+    end
+end
+
+function ns.UpdateStatusMarks(frame)
+    local ind = frame.Indicators
+    if not ind then return end
+    local cfg, unit = frame.cfg, frame.unit
+    if not cfg or not unit or not UnitExists(unit) then
+        ind.ready:Hide(); ind.summon:Hide()
+        return
+    end
+    ns.PaintStatusMarks(frame,
+        cfg.readyIcon and readyOf(frame, unit) or nil,
+        cfg.summonIcon and summonOf(unit) or nil)
 end
 
 -- The status icons from plain values (live update and preview samples):
@@ -3391,6 +3782,43 @@ local function sweepGroupIcons()
     end
 end
 Z.Roster.On("ZacUF.groupIcons", sweepGroupIcons)
+
+-- Ready checks and summons: one watcher for every frame (see
+-- UpdateStatusMarks). Answers come in a burst, so a sweep is armed once
+-- and run a moment later; the end of a check keeps the marks READY_STAY
+-- seconds and then one more sweep takes them away.
+do
+    local watch = CreateFrame("Frame")
+    local armed = false
+    local function sweep()
+        armed = false
+        for f in pairs(ns.unitButtons) do
+            local cfg = f.cfg
+            if f.unit and cfg and (cfg.readyIcon or cfg.summonIcon) and f:IsVisible() then
+                ns.UpdateStatusMarks(f)
+            end
+        end
+    end
+    ns.SweepStatusMarks = sweep
+    local function arm()
+        if armed then return end
+        armed = true
+        C_Timer.After(0.1, sweep)
+    end
+    for _, ev in ipairs({ "READY_CHECK", "READY_CHECK_CONFIRM", "READY_CHECK_FINISHED", "INCOMING_SUMMON_CHANGED" }) do
+        pcall(watch.RegisterEvent, watch, ev)     -- (a game without the summon event refuses it)
+    end
+    watch:SetScript("OnEvent", function(_, event)
+        if event == "READY_CHECK" then
+            readyUntil = nil
+            for f in pairs(ns.unitButtons) do f._rcLast = nil end
+        elseif event == "READY_CHECK_FINISHED" then
+            readyUntil = GetTime() + READY_STAY
+            C_Timer.After(READY_STAY + 0.2, sweep)
+        end
+        arm()
+    end)
+end
 do
     local leaderWatch = CreateFrame("Frame")
     local leaderArmed = false

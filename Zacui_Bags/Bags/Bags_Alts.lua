@@ -786,8 +786,8 @@ end
 
 -- the card joins the Bags page's General tab (ns.AddPageTab: the page
 -- itself is not touched)
-if ns.AddPageTab then ns.AddPageTab("bags", "general", "General", function(L) Alts.Card(L) end) end
-if ns.AddMenuKeywords then ns.AddMenuKeywords("bags", "alts characters gold ledger bank tooltip counts") end
+ns.AddPageTab("bags", "general", "General", function(L) Alts.Card(L) end)
+ns.AddMenuKeywords("bags", "alts characters gold ledger bank tooltip counts")
 
 -- the module may already have built the windows (ApplyAll runs before a
 -- part's later files only on a reload); otherwise the first bag batch or

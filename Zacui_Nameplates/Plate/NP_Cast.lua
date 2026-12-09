@@ -183,6 +183,8 @@ function NP.LayoutCast(f)
     if cb._zMotion and ns.Motion then ns.Motion.Stop(cb) end
     cb:SetStatusBarTexture(NP.BarTexture("castTexture"))
     NP.BarChrome(cb.bg, cb)
+    -- (2026-12-07) the bar shading, when picked (Style page; Core_Shapes)
+    if ns.Shapes then ns.Shapes.ShadeBar(cb, "nameplates") end
     NP.BarChrome(cb.iconFrame.bg, cb.iconFrame)
     cb.spark:SetShown(d.castbar.spark ~= false)
     -- the match pass (ZacUI's look, NP_Core): the reference's cast bar -

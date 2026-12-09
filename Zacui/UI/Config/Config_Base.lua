@@ -1122,27 +1122,10 @@ end
 
 -- ============================================================
 -- TABS ADDED FROM OUTSIDE THE PAGE (2026-11-07, feature cluster 1)
--- ============================================================
--- A feature that lives in a file of its own puts its cards on another
--- page without that page knowing it: ns.AddPageTab(pageId, tabId, label,
--- build). An existing tab of that id gets the cards built after its own;
--- a new id becomes a tab of its own, seated in the standard order
--- (General, Look, Text, Animation, Sound, Position, Advanced; anything
--- else at the end). The builder gets the page's Layout and runs on every
--- rebuild and once, unseen, for the search index, like any tab builder.
--- A file that loads before this one makes the list itself (ns.PageTabs).
-local PAGE_TABS = ns.PageTabs or {}
-ns.PageTabs = PAGE_TABS
+-- Tabs and cards other files put on a page (ns.AddPageTab, Core_Boot):
+-- seated among the page's own tabs when the page is built.
+local PAGE_TABS = ns.PageTabs
 local TAB_ORDER = { general = 1, look = 2, text = 3, anim = 4, sound = 5, pos = 6, adv = 7 }
-local function AddPageTab(pageId, tabId, label, build)
-    if type(pageId) ~= "string" or type(tabId) ~= "string" or type(build) ~= "function" then return false end
-    local list = PAGE_TABS[pageId]
-    if not list then list = {} PAGE_TABS[pageId] = list end
-    list[#list + 1] = { tab = tabId, label = label or tabId, build = build }
-    -- a page already read for the search is read again, with the new tab
-    if ns.ConfigSearch and ns.ConfigSearch.Invalidate then ns.ConfigSearch.Invalidate(pageId) end
-    return true
-end
 local function ExtendTabs(pageId, tabs)
     local extras = pageId and PAGE_TABS[pageId]
     if not (extras and #extras > 0) then return tabs end
@@ -1169,7 +1152,6 @@ local function ExtendTabs(pageId, tabs)
     end
     return out
 end
-ns.AddPageTab = AddPageTab
 
 function Layout:Tabs(tabs)
     local s = State()
@@ -1817,6 +1799,9 @@ function ns.ConfigExactScale(s)
 end
 
 -- shared with later ZacUI files
+-- (the words named before the menu existed, then every later call direct)
+for _, w in ipairs(ns.MenuWordsWaiting) do AddMenuKeywords(w.id, w.words) end
+ns.MenuWordsWaiting = nil
 ns.AddMenuKeywords = AddMenuKeywords
 ns.AuditModules = AuditModules
 ns.CardWidth = CardWidth

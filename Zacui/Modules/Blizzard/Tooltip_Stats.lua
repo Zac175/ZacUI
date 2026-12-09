@@ -231,13 +231,6 @@ TS.SAMPLE = {
     "+10 Fire Resistance",
 }
 
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 -- the sample: two columns of lines, the left as the game writes them,
 -- the right as this file rewrites them (through TS.Rewrite itself)
@@ -283,7 +276,7 @@ function TS.BuildSample(parent, width)
     return host
 end
 
-AddTab("tooltips", "general", "General", function(L)
+ns.AddPageTab("tooltips", "general", "General", function(L)
     if ns.FeatureOn and not ns.FeatureOn(OWN_ID) then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -338,6 +331,4 @@ AddTab("tooltips", "general", "General", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("tooltips", "stat stats short lines equip attack power crit hit spell power healing defense mp5 resistance colour color")
-end
+ns.AddMenuKeywords("tooltips", "stat stats short lines equip attack power crit hit spell power healing defense mp5 resistance colour color")

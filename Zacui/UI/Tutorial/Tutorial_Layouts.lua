@@ -680,9 +680,16 @@ local function GroupSize(t, cell)
     local k = ((ns.ScreenK and ns.ScreenK()) or 1) * (c.scale or 1)
     local rows = 5
     local gh = (rows * ch + (rows - 1) * (c.spacing or 0)) * k
-    if t.key == "uf:party" then return cw * k, gh end
+    if t.key == "uf:party" then
+        -- (a party in a row is five wide and one high)
+        if c.growth == "RIGHT" then return (rows * cw + (rows - 1) * (c.spacing or 0)) * k, ch * k end
+        return cw * k, gh
+    end
     local cols = math.max(1, math.min(8, c.maxColumns or 8))
-    return (cols * cw + (cols - 1) * (c.columnSpacing or 0)) * k, gh
+    -- (ZacUI's own raid drawn at another size for a small raid: Groups.lua's ns.RaidSizeScale)
+    local UFZ = _G.ZacUF
+    local rs = (t.key == "uf:raid" and UFZ and UFZ.RaidSizeScale and UFZ.RaidSizeScale()) or 1
+    return (cols * cw + (cols - 1) * (c.columnSpacing or 0)) * k * rs, gh * rs
 end
 
 -- THE RAID FRAMES SIZED TO THE SCREEN (2026-12-05, Zac, a picture after

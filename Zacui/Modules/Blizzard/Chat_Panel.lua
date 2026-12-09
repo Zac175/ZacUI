@@ -1177,13 +1177,6 @@ end
 -- ============================================================
 -- THE CHAT PAGE: Look and Position
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 local function Changed()
     if Chat.Refresh then pcall(Chat.Refresh) end
@@ -1203,7 +1196,7 @@ local function ColorRow(L, UI, label, key, fallback, alpha)
         reset = function() d[key] = nil Changed() end })
 end
 
-AddTab("chat", "look", "Look", function(L)
+ns.AddPageTab("chat", "look", "Look", function(L)
     local UI = ns.UI
     local d = DB()
     if Allowed(PANEL_ID) then
@@ -1287,7 +1280,7 @@ AddTab("chat", "look", "Look", function(L)
     end
 end)
 
-AddTab("chat", "general", "General", function(L)
+ns.AddPageTab("chat", "general", "General", function(L)
     CP.RailCard(L)
     if not (CP.Available("zcog") or CP.Available("zmenu")) then return end
     local UI = ns.UI
@@ -1359,7 +1352,7 @@ function CP.RailCard(L)
     L:EndCard()
 end
 
-AddTab("chat", "pos", "Position", function(L)
+ns.AddPageTab("chat", "pos", "Position", function(L)
     if not Allowed(LOCK_ID) then return end
     local UI = ns.UI
     local d = DB()
@@ -1373,8 +1366,6 @@ AddTab("chat", "pos", "Position", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("chat", "texture border thickness inner line class accent tab name colour color padding "
-        .. "lock size resize grip cog settings button chat menu emote language icon rail sidebar friends online "
-        .. "copy chat scroll bottom newest guild durability channels")
-end
+ns.AddMenuKeywords("chat", "texture border thickness inner line class accent tab name colour color padding "
+    .. "lock size resize grip cog settings button chat menu emote language icon rail sidebar friends online "
+    .. "copy chat scroll bottom newest guild durability channels")

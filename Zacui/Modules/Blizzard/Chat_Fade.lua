@@ -300,15 +300,8 @@ end)
 -- ============================================================
 -- THE CHAT PAGE: a card on General
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("chat", "general", "General", function(L)
+ns.AddPageTab("chat", "general", "General", function(L)
     local idle, vis = Allowed(IDLE_ID), Allowed(VIS_ID)
     if not (idle or vis) then return end
     local UI = ns.UI
@@ -358,6 +351,4 @@ AddTab("chat", "general", "General", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("chat", "idle fade dim hide inactive opacity transparent visibility combat show when never")
-end
+ns.AddMenuKeywords("chat", "idle fade dim hide inactive opacity transparent visibility combat show when never")

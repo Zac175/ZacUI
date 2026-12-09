@@ -49,6 +49,7 @@ local DEFAULTS = {
             { limit = 9, w = 25, h = 25 },
             { limit = 8, w = 25, h = 25 },
         },
+        rowCount = 2, fit = "shrink", growUp = false,   -- (HUD.GridPlan)
         spacing = 4,
         hidden = {},
         potionChoice = 1,
@@ -555,30 +556,23 @@ local function PieceEntry(label, lo, hi, step, def, get, key, sizesOnly)
 end
 local PIECE_SIZES = {
     Main = function()
-        local function Rows(c) return c.mainRow.rows end
-        return {
-            { label = "Row 1 icons", unit = "px", min = 16, max = 48, step = 1, fine = 1, def = 30,
-              get = function() local c = PR.Store() return (c and Rows(c)[1].w) or 30 end,
-              set = function(v)
-                  local c = PR.Store()
-                  if not c then return end
-                  local r = Rows(c)[1]
-                  r.w, r.h = v, v
-                  if PR.Display and PR.Display.Refresh then PR.Display:Refresh() end
-              end },
-            { label = "Row 2+ icons", unit = "px", min = 16, max = 48, step = 1, fine = 1, def = 25,
-              get = function() local c = PR.Store() return (c and Rows(c)[2] and Rows(c)[2].w) or 25 end,
-              set = function(v)
-                  local c = PR.Store()
-                  if not c then return end
-                  for ri = 2, 3 do
-                      local r = Rows(c)[ri]
-                      if r then r.w, r.h = v, v end
-                  end
-                  if PR.Display and PR.Display.Refresh then PR.Display:Refresh() end
-              end },
-            PieceEntry("Spacing", 0, 12, 1, 4, function(c) return c.mainRow end, "spacing"),
-        }
+        -- (a size for each row the grid has)
+        local list = {}
+        local cfg = PR.Store()
+        for ri = 1, HUD.GridRowCount(cfg and cfg.mainRow) do
+            local def = (ri == 1) and 30 or 25
+            list[#list + 1] = { label = "Row " .. ri .. " icons", unit = "px", min = 16, max = 48, step = 1, fine = 1, def = def,
+                get = function() local c = PR.Store() return (c and c.mainRow.rows[ri].w) or def end,
+                set = function(v)
+                    local c = PR.Store()
+                    if not c then return end
+                    local r = c.mainRow.rows[ri]
+                    r.w, r.h = v, v
+                    if PR.Display and PR.Display.Refresh then PR.Display:Refresh() end
+                end }
+        end
+        list[#list + 1] = PieceEntry("Spacing", 0, 12, 1, 4, function(c) return c.mainRow end, "spacing")
+        return list
     end,
     Debuffs = function() return {
         PieceEntry("Icon size", 16, 48, 1, 26, function(c) return c.debuffRow end, "iconSize"),
@@ -1405,7 +1399,7 @@ local function RefreshMainRow(V, cfg)
     if V == LIVE then PR.wantTrinkets = trinkets end
     PR.RowLooks(V, cfg, "main", V.mainActive)
     HUD.LayoutGrid(V.memo.main, V.mainActive, V.Main, m.rows or DEFAULTS.mainRow.rows,
-        m.spacing or 4)
+        m.spacing or 4, m)
 end
 
 local function RefreshDebuffRow(V, cfg)
@@ -2293,17 +2287,7 @@ local COLOR_LABELS = {
 local function Tab_Look(L, cfg)
     local r = cfg.resources
     L:Card("Cooldown grid")
-    local rows = cfg.mainRow.rows
-    SliderPair(L,
-        { "Row 1 icon size", 16, 48, rows[1].w, function(v) rows[1].w, rows[1].h = v, v Refresh() end, Px },
-        { "Row 1 icon count", 4, 14, rows[1].limit, function(v) rows[1].limit = v Refresh() end })
-    SliderPair(L,
-        { "Row 2+ icon size", 16, 48, rows[2].w, function(v)
-            rows[2].w, rows[2].h = v, v
-            rows[3].w, rows[3].h = v, v
-            Refresh()
-        end, Px },
-        { "Spacing", 0, 12, cfg.mainRow.spacing, function(v) cfg.mainRow.spacing = v Refresh() end, Px })
+    HUD.GridSettings(L, cfg.mainRow, SliderPair, Refresh, { px = Px })
     L:EndCard()
 
     L:Card("Rows and bars")

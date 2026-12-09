@@ -167,54 +167,50 @@ local function ModeText(v)
     return GF.MODES[1].text
 end
 
-if ns.AddPageTab then
-    ns.AddPageTab("maps", "look", "Look", function(L)
-        local UI = ns.UI
-        local hasCVar = GF.HasCVar()
-        if not (hasCVar or DimTexture() ~= nil) then return end
-        L:Card("The game's own map")
-        if hasCVar then
-            if GF.WorldMapOwns() then
-                L:Desc("The game's fade while you move: the world map part holds it off while its own fade runs "
-                    .. "(World map > its fade setting).")
-            else
-                local dd = UI.Field(L.current, "The game's fade while you move", function(h)
-                    return UI.Dropdown(h, { width = 200,
-                        items = function() return GF.MODES end,
-                        selectedValue = function() return GF.Mode() or "keep" end,
-                        selected = function() return ModeText(GF.Mode() or "keep") end,
-                        onSelect = function(v)
-                            ZacUIDB.maps.gameFade = (v ~= "keep") and v or nil
-                            GF.ApplyFade()
-                        end })
-                end, { width = 200 })
-                L:Row(dd, 46)
-                L:Desc("A separate fade from ZacUI's above: the game's own, which its options do not show. "
-                    .. "\"As the game has it\" leaves it alone; the other two hold it, and your own setting comes "
-                    .. "back when this is set back (or the Maps module is off).")
-            end
+ns.AddPageTab("maps", "look", "Look", function(L)
+    local UI = ns.UI
+    local hasCVar = GF.HasCVar()
+    if not (hasCVar or DimTexture() ~= nil) then return end
+    L:Card("The game's own map")
+    if hasCVar then
+        if GF.WorldMapOwns() then
+            L:Desc("The game's fade while you move: the world map part holds it off while its own fade runs "
+                .. "(World map > its fade setting).")
+        else
+            local dd = UI.Field(L.current, "The game's fade while you move", function(h)
+                return UI.Dropdown(h, { width = 200,
+                    items = function() return GF.MODES end,
+                    selectedValue = function() return GF.Mode() or "keep" end,
+                    selected = function() return ModeText(GF.Mode() or "keep") end,
+                    onSelect = function(v)
+                        ZacUIDB.maps.gameFade = (v ~= "keep") and v or nil
+                        GF.ApplyFade()
+                    end })
+            end, { width = 200 })
+            L:Row(dd, 46)
+            L:Desc("A separate fade from ZacUI's above: the game's own, which its options do not show. "
+                .. "\"As the game has it\" leaves it alone; the other two hold it, and your own setting comes "
+                .. "back when this is set back (or the Maps module is off).")
         end
-        if DimTexture() ~= nil then
-            local on = UI.Checkbox(L.current, "Dim the world behind the maximized map", GF.DimOn(), function(v)
-                ZacUIDB.maps.dimBehind = v or nil
+    end
+    if DimTexture() ~= nil then
+        local on = UI.Checkbox(L.current, "Dim the world behind the maximized map", GF.DimOn(), function(v)
+            ZacUIDB.maps.dimBehind = v or nil
+            GF.ApplyDim()
+            if ns.RefreshConfig then ns.RefreshConfig() end
+        end, { tooltip = "ZacUI's map takes away the game's black backing, so the world shows in full behind "
+            .. "the big map. Tick this to have some of it back." })
+        L:Row(on, 17)
+        local s = UI.Slider(L.current, { width = 220, min = 0, max = 100, step = 5,
+            value = math.floor(GF.DimAlpha() * 100 + 0.5), label = "How dark",
+            format = function(v) return v .. "%" end,
+            onChange = function(v)
+                local a = v / 100
+                ZacUIDB.maps.dimAlpha = (math.abs(a - GF.DIM_DEFAULT) > 0.001) and a or nil
                 GF.ApplyDim()
-                if ns.RefreshConfig then ns.RefreshConfig() end
-            end, { tooltip = "ZacUI's map takes away the game's black backing, so the world shows in full behind "
-                .. "the big map. Tick this to have some of it back." })
-            L:Row(on, 17)
-            local s = UI.Slider(L.current, { width = 220, min = 0, max = 100, step = 5,
-                value = math.floor(GF.DimAlpha() * 100 + 0.5), label = "How dark",
-                format = function(v) return v .. "%" end,
-                onChange = function(v)
-                    local a = v / 100
-                    ZacUIDB.maps.dimAlpha = (math.abs(a - GF.DIM_DEFAULT) > 0.001) and a or nil
-                    GF.ApplyDim()
-                end })
-            L:Dependent({ s }, GF.DimOn(), 1, nil, "Dim the world behind the maximized map")
-        end
-        L:EndCard()
-    end)
-end
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("maps", "mapfade game fade moving blackout dim behind maximized big map")
-end
+            end })
+        L:Dependent({ s }, GF.DimOn(), 1, nil, "Dim the world behind the maximized map")
+    end
+    L:EndCard()
+end)
+ns.AddMenuKeywords("maps", "mapfade game fade moving blackout dim behind maximized big map")

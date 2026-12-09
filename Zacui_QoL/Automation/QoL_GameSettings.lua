@@ -503,13 +503,6 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Automation
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
 GS.QUEUE_DEFAULT = 400
 function GS.Queue()
@@ -517,7 +510,7 @@ function GS.Queue()
     return v
 end
 
-AddTab("qol", "auto", "Automation", function(L)
+ns.AddPageTab("qol", "auto", "Automation", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     L:Card("Game settings")
@@ -542,6 +535,4 @@ AddTab("qol", "auto", "Automation", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "cvar cvars console variables game settings browser pin spell queue window SpellQueueWindow advanced")
-end
+ns.AddMenuKeywords("qol", "cvar cvars console variables game settings browser pin spell queue window SpellQueueWindow advanced")

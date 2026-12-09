@@ -50,7 +50,7 @@ local ADDON_NAME, ns = ...
 local ZUI = CreateFrame("Frame", "ZacUIFrame")
 ZUI.skinned = {}
 ZUI.panels  = {}
-ZUI.VERSION = "3.0.25"
+ZUI.VERSION = "3.0.26"
 
 local MEDIA      = "Interface\\AddOns\\ZacUI\\Media\\"
 local TEX_NORM   = MEDIA .. "normTex"
@@ -142,3 +142,33 @@ ns.ZUI = ZUI
 -- every file in this TOC. Published here, first thing, so nothing can
 -- load before it exists.
 _G.ZacUI = ns
+
+-- ============================================================
+-- CARDS ON ANOTHER PAGE: ns.AddPageTab(pageId, tabId, label, build).
+-- A feature in a file of its own puts its cards on a settings page
+-- without that page knowing it. Defined here, first thing, so a file
+-- anywhere in the TOC (or in an add-on that depends on ZacUI) can call it
+-- at load; the settings pages read ns.PageTabs when they are built
+-- (Config_Base: an existing tab of that id gets the cards after its own,
+-- a new id becomes a tab of its own). The builder gets the page's Layout
+-- and runs on every rebuild and once, unseen, for the search index.
+-- ============================================================
+ns.PageTabs = {}
+function ns.AddPageTab(pageId, tabId, label, build)
+    local list = ns.PageTabs[pageId]
+    if not list then list = {} ns.PageTabs[pageId] = list end
+    list[#list + 1] = { tab = tabId, label = label or tabId, build = build }
+    -- (a page the search has already read is read again, with the new tab;
+    -- the search exists only once the settings add-on has loaded)
+    if ns.ConfigSearch then ns.ConfigSearch.Invalidate(pageId) end
+end
+
+-- Words people type that are not on a page, for its menu entry:
+-- ns.AddMenuKeywords(id, words). Kept here until the settings menu exists
+-- (Config_Base), which takes them in and puts its own function in this
+-- one's place.
+ns.MenuWordsWaiting = {}
+function ns.AddMenuKeywords(id, words)
+    local q = ns.MenuWordsWaiting
+    q[#q + 1] = { id = id, words = words }
+end

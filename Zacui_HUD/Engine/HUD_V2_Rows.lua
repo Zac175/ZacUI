@@ -319,12 +319,12 @@ function Engine:V2Ordered(row, memo, list)
     return c.out
 end
 
-function Engine:LayoutGrid(row, memo, list, anchor, rowsCfg, space)
+function Engine:LayoutGrid(row, memo, list, anchor, rowsCfg, space, m)
     list = self:V2Ordered(row, memo, list)
     local spec = self:V2LayoutSpec(row)
     if not spec then
         if memo.v2spec then memo.v2spec = nil HUD.ForgetLayout(memo) end
-        return HUD.LayoutGrid(memo, list, anchor, rowsCfg, space)
+        return HUD.LayoutGrid(memo, list, anchor, rowsCfg, space, m)
     end
     V2Layout(memo, list, anchor, spec, V2.LayoutDefaults(row, rowsCfg, space))
 end

@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Class HUDs|r
 ## Notes: ZacUI class HUDs for every class, and the Drink Ticker. Native ports of the class-pack WeakAuras.
 ## Author: Zac
-## Version: 3.0.25
+## Version: 3.0.26
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -50,6 +50,8 @@ Classes\HUD_Mage.lua
 Classes\HUD_Warlock.lua
 Classes\HUD_Druid.lua
 Extras\HUD_DrinkTicker.lua
+# Rows of icons you fill yourself, every class (their own page and Edit Mode boxes).
+Extras\HUD_IconRows.lua
 Warrior\HUD_Hesitation.lua
 # Drag to customise in the class HUD previews (ZacUI's UIF_PreviewDrag):
 # the rows' icon order.

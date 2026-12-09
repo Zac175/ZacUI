@@ -467,15 +467,8 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Loot
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "loot", "Loot", function(L)
+ns.AddPageTab("qol", "loot", "Loot", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -553,6 +546,4 @@ AddTab("qol", "loot", "Loot", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "junk grey gray trash delete destroy cheapest bag space full vendor price items window")
-end
+ns.AddMenuKeywords("qol", "junk grey gray trash delete destroy cheapest bag space full vendor price items window")

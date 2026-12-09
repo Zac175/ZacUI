@@ -1020,6 +1020,8 @@ local function CreateRow(win, index)
     local tex = row.bar:CreateTexture(nil, "ARTWORK")
     row.bar:SetStatusBarTexture(tex)
     row.tex = tex
+    -- (2026-12-07) the bar shading, when picked (Style page; Core_Shapes)
+    if ns.Shapes then ns.Shapes.ShadeBar(row.bar, "meter") end
 
     -- the border as four quads, outside the row edges (a black hairline
     -- by default)

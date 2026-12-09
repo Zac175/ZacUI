@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Unit frames|r
 ## Notes: ZacUI's unit frames: player, target, pet, party and raid frames with incoming heals. The addon that used to be ZacUF.
 ## Author: Zac
-## Version: 3.0.25
+## Version: 3.0.26
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Unit Frames
 ## Dependencies: Zacui
@@ -78,6 +78,8 @@ Frames\Boss.lua
 # Feature cluster 2, group C: the tank frames beside the raid and the
 # party members' targets beside the party (every game; off by default)
 Frames\Tanks.lua
+# The pets of the party and the raid (2026-12-06), off until switched on
+Frames\Pets.lua
 Frames\PartyTargets.lua
 
 # --- The settings preview's sample frames (built by the code above) ---
@@ -85,6 +87,9 @@ UI\Preview.lua
 # Feature cluster 3 (2026-11-07): your missing buffs on the party / raid
 # cells, off by default. After Preview (it dresses the samples too).
 Elements\MissingBuffs.lua
+# Buff spots (2026-12-06): one buff or debuff, one place on each party /
+# raid frame, off until switched on. After Preview (it dresses the samples too).
+Elements\Spots.lua
 
 # --- The ways into the settings page (/zuf, "All settings") ---
 # The page itself (Options.lua) and its drag-to-customise pieces

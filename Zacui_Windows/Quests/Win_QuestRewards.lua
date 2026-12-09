@@ -218,15 +218,8 @@ end
 -- ============================================================
 -- THE PAGE: a card on Game windows > General
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("gamewindows", "general", "General", function(L)
+ns.AddPageTab("gamewindows", "general", "General", function(L)
     if ns.FeatureOn and not ns.FeatureOn(OWN_ID) then return end
     local UI = ns.UI
     local PK = ns.CorePageKit
@@ -274,6 +267,4 @@ AddTab("gamewindows", "general", "General", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("gamewindows", "quest reward rewards coin vendor sell price value best mark")
-end
+ns.AddMenuKeywords("gamewindows", "quest reward rewards coin vendor sell price value best mark")

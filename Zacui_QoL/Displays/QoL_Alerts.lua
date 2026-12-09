@@ -463,13 +463,6 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Reminders
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 local view = setmetatable({}, {
     __index = function(_, k) return DB()[k] end,
@@ -483,7 +476,7 @@ local function ColorPick(L, label, which)
         set = function(r, g, b) DB()[which .. "Color"] = { r = r, g = g, b = b, a = 1 } end })
 end
 
-AddTab("qol", "reminders", "Reminders", function(L)
+ns.AddPageTab("qol", "reminders", "Reminders", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -572,6 +565,4 @@ AddTab("qol", "reminders", "Reminders", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "alert alerts combat entering leaving death died dead group party raid announce instance reset screenshot screen captured")
-end
+ns.AddMenuKeywords("qol", "alert alerts combat entering leaving death died dead group party raid announce instance reset screenshot screen captured")

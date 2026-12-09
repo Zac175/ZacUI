@@ -274,7 +274,7 @@ local MATCH = {
     { "reaction", "hostile", { 0.62, 0.12, 0.11 } }, { "reaction", "neutral", { 0.81, 0.72, 0.19 } },
     { "reaction", "friendly", { 0.314, 0.800, 0.408 } }, { "tapped", { 0.5, 0.5, 0.5 } },
     { "threat", "tankAggro", { 0.800, 0.137, 0.137 } }, { "threat", "tankNoAggro", { 1.00, 0.22, 0.17 } },
-    { "threat", "tankOther", { 0.188, 0.761, 0.812 } }, { "threat", "dpsAggro", { 1.00, 0.50, 0.00 } },
+    { "threat", "tankOther", { 0.188, 0.761, 0.812 } }, { "threat", "dpsAggro", { 1.00, 0.235, 0.784 } },
     { "threat", "dpsNoAggro", { 0.800, 0.137, 0.137 } }, { "threat", "pulling", { 0.81, 0.72, 0.19 } },
     { "threat", "solo", { 0.800, 0.137, 0.137 } },
     { "target", "scale", 1 }, { "target", "nonTargetFade", false }, { "target", "glow", true },
@@ -422,7 +422,7 @@ end
 -- a different one (a profile switch, the reset button), whenever its
 -- revision is not the current one (a wiped table), and whenever
 -- RefreshAll runs (any settings change).
-local DB_REV = 11        -- keep equal to the last REV migration below; if
+local DB_REV = 12        -- keep equal to the last REV migration below; if
                         -- it falls behind, every read takes the full pass
 local seeded            -- the settings table the last full pass prepared
 
@@ -559,6 +559,17 @@ local function DB()
     if d._rev == 10 then
         if d.target then d.target.highlight = false end
         d._rev = 11
+    end
+    -- REV 12: "Damage: you pulled it" shipped orange under ZacUI's look; it
+    -- is magenta now (Zac, 2026-12-07: a mob on him in Berserker Stance
+    -- read "orangeish", he picked pink / magenta). Only the exact shipped
+    -- orange moves - a colour the user picked stays.
+    if d._rev == 11 then
+        local c = d.threat and d.threat.dpsAggro
+        if c and math.abs(c[1] - 1) < 0.01 and math.abs(c[2] - 0.5) < 0.01 and math.abs(c[3]) < 0.01 then
+            c[1], c[2], c[3] = 1.00, 0.235, 0.784
+        end
+        d._rev = 12
     end
     -- the match pass, once, under ZacUI's look (a table that turns to it
     -- later is moved then)
@@ -1698,7 +1709,10 @@ driver:SetScript("OnEvent", function(_, event, arg1)
             elseif handler == "UpdateAuras" then
                 -- nothing reads a plate's auras unless the aura row is
                 -- on or a user script is (scripts re-check on auras)
-                if DB().auras.enabled or (NP.Scripts and NP.Scripts.AnyEnabled()) then
+                -- (2026-12-07: or the enemy buffs row, NP_Auras)
+                local eb = DB().enemyBuffs
+                if DB().auras.enabled or (type(eb) == "table" and eb.enabled)
+                    or (NP.Scripts and NP.Scripts.AnyEnabled()) then
                     dirtyAura[f] = true
                     Arm()
                 end

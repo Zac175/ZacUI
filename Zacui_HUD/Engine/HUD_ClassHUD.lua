@@ -137,6 +137,7 @@ local function DefaultsFor(def)
                 { limit = 9, w = 25, h = 25 },
                 { limit = 8, w = 25, h = 25 },
             },
+            rowCount = 2, fit = "shrink", growUp = false,   -- (HUD.GridPlan)
             spacing = 4,
             hidden = {},
             potionChoice = def.potionChoice or 1,
@@ -311,7 +312,20 @@ end
 local scanPass = 0
 local function PutAura(out, lname, pass, name, icon, count, duration, expirationTime, hidden)
     local e = out[lname]
-    if e and e.pass == pass then return end
+    if e and e.pass == pass then
+        -- the same aura up more than once (Battle Squawk from several
+        -- chickens: each squawk is a buff of its own, not a stack; 2026-12-07,
+        -- Zac: "only shows 1 and not multiple procs"): one icon, how many on
+        -- it, the timer of the one that falls off first. (WoW Forever's
+        -- hidden numbers cannot be added: the first one stands.)
+        if hidden or e.hidden then return end
+        e.count = math.max(e.count or 0, 1) + math.max(count or 0, 1)
+        local exp = expirationTime or 0
+        if exp > 0 and ((e.expirationTime or 0) == 0 or exp < e.expirationTime) then
+            e.icon, e.duration, e.expirationTime = icon, duration, expirationTime
+        end
+        return
+    end
     if not e then
         e = {}
         out[lname] = e
@@ -693,19 +707,16 @@ function Engine:PieceSizes(e)
     local k = e.key
     if k == "Main" then
         return function()
-            return {
-                Entry("Row 1 icons", 16, 48, 1, 1, function(c) return c.mainRow.rows[1].w end,
-                    function(c, v) local r = c.mainRow.rows[1] r.w, r.h = v, v Refresh() end, 30),
-                Entry("Row 2+ icons", 16, 48, 1, 1, function(c) return c.mainRow.rows[2].w end,
-                    function(c, v)
-                        local rows = c.mainRow.rows
-                        rows[2].w, rows[2].h = v, v
-                        rows[3].w, rows[3].h = v, v
-                        Refresh()
-                    end, 25),
-                Entry("Spacing", 0, 12, 1, 1, function(c) return c.mainRow.spacing end,
-                    function(c, v) c.mainRow.spacing = v Refresh() end, 4),
-            }
+            -- (a size for each row the grid has)
+            local list = {}
+            local c = C()
+            for ri = 1, HUD.GridRowCount(c and c.mainRow) do
+                list[#list + 1] = Entry("Row " .. ri .. " icons", 16, 48, 1, 1, function(cc) return cc.mainRow.rows[ri].w end,
+                    function(cc, v) local r = cc.mainRow.rows[ri] r.w, r.h = v, v Refresh() end, ri == 1 and 30 or 25)
+            end
+            list[#list + 1] = Entry("Spacing", 0, 12, 1, 1, function(cc) return cc.mainRow.spacing end,
+                function(cc, v) cc.mainRow.spacing = v Refresh() end, 4)
+            return list
         end
     elseif k == "AuraRow" then
         return function() return Icons(function(c) return c.auraRow end, 14, 48, Sizes, 25, 12, 4) end
@@ -1047,8 +1058,8 @@ end
 -- again only when the shown icons or the sizes change. Every row goes
 -- through these two so Class HUD v2 can lay a row out by a saved layout
 -- (HUD_V2_Rows); with nothing saved they are exactly the shared layouts.
-function Engine:LayoutGrid(row, memo, list, anchor, rowsCfg, space)
-    HUD.LayoutGrid(memo, list, anchor, rowsCfg, space)
+function Engine:LayoutGrid(row, memo, list, anchor, rowsCfg, space, m)
+    HUD.LayoutGrid(memo, list, anchor, rowsCfg, space, m)
 end
 
 function Engine:LayoutRow(row, memo, list, anchor, w, h, space)
@@ -1138,7 +1149,7 @@ function Engine:RefreshMainRow(cfg)
         W.SetShownAnimated(icon, shown)
         if shown then self.mainActive[#self.mainActive + 1] = icon end
     end
-    self:LayoutGrid("main", self.memo.main, self.mainActive, self.anchors.Main, m.rows or self.defaults.mainRow.rows, m.spacing or 4)
+    self:LayoutGrid("main", self.memo.main, self.mainActive, self.anchors.Main, m.rows or self.defaults.mainRow.rows, m.spacing or 4, m)
 end
 
 -- buff row and debuff row share one shape: own aura by resolved name
@@ -1999,17 +2010,7 @@ function Engine:Tab_Look(L, cfg)
     local r = cfg.resources
 
     L:Card("Cooldown grid")
-    local rows = cfg.mainRow.rows
-    SliderPair(L,
-        { "Row 1 icon size", 16, 48, rows[1].w, function(v) rows[1].w, rows[1].h = v, v eng:Refresh() end, Px },
-        { "Row 1 icon count", 4, 14, rows[1].limit, function(v) rows[1].limit = v eng:Refresh() end })
-    SliderPair(L,
-        { "Row 2+ icon size", 16, 48, rows[2].w, function(v)
-            rows[2].w, rows[2].h = v, v
-            rows[3].w, rows[3].h = v, v
-            eng:Refresh()
-        end, Px },
-        { "Spacing", 0, 12, cfg.mainRow.spacing, function(v) cfg.mainRow.spacing = v eng:Refresh() end, Px })
+    HUD.GridSettings(L, cfg.mainRow, SliderPair, function() eng:Refresh() end, { px = Px })
     L:EndCard()
 
     L:Card("Rows")

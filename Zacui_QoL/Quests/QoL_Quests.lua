@@ -401,15 +401,8 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Quests
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "quests", "Quests", function(L)
+ns.AddPageTab("qol", "quests", "Quests", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local d = DB()
@@ -483,6 +476,4 @@ AddTab("qol", "quests", "Quests", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "quest quests accept turn in hand in auto accept auto turn in objective complete sound party announce progress levelling leveling")
-end
+ns.AddMenuKeywords("qol", "quest quests accept turn in hand in auto accept auto turn in objective complete sound party announce progress levelling leveling")

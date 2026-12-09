@@ -217,7 +217,7 @@ local function RegisterMovers()
             local list = {}
             local c = WH.Store()
             local rows = c and c.mainRow and c.mainRow.rows
-            for ri = 1, 3 do
+            for ri = 1, HUD.GridRowCount(c and c.mainRow) do
                 if rows and rows[ri] then
                     list[#list + 1] = Entry("Row " .. ri .. " width", 16, 64, 1, 26, function(cc) return cc.mainRow.rows[ri] end, "w")
                     list[#list + 1] = Entry("Row " .. ri .. " height", 16, 64, 1, 26, function(cc) return cc.mainRow.rows[ri] end, "h")
@@ -938,7 +938,7 @@ local function RefreshMainRow(cfg)
     if D.ApplyRowLooks then D.ApplyRowLooks(cfg, "main", mainActive) end
     if ListMoved(list, mainLast) then
         RememberList(list, mainLast)
-        W.LayoutMainRow(mainAnchor, list, cfg.mainRow.rows, cfg.mainRow.spacing)
+        W.LayoutMainRow(mainAnchor, list, cfg.mainRow)
     end
 end
 
@@ -1512,7 +1512,7 @@ local AURA_DEFS = {
     -- Blood Fury's healing debuff afterwards is not "running")
     (WH.RACIAL and WH.RACIAL.buff) and { key = WH.RACIAL.key .. "Buff", kind = "buff", buff = WH.RACIAL.key,
       add = true, late = true, label = WH.RACIAL.label } or false,
-    { key = "crusader",   kind = "buff", buff = "crusader", splitApps = true },
+    { key = "crusader",   kind = "buff", buff = "crusader", procGlow = true },
     { key = "mightyRage", kind = "buff", buff = "mightyRage" },
     { key = "stoneshield", kind = "buff", buff = "stoneshield" },
     { key = "fap",        kind = "buff", buff = "fap" },
@@ -1644,7 +1644,7 @@ local function MakeAuraIcon(parent, def)
             icon:AddText("p", "BELOW", 14, { 1, 1, 1, 1 }, 0, 0)
             icon:AddText("s", "INNER_TOPRIGHT", 14, { 1, 1, 1, 1 }, 0, 0)
             -- Crusader: a steady white glow on every proc, so one stands out
-            if def.splitApps then icon:AddGlow("proc", "Pixel", { color = { 1, 1, 1, 1 }, static = true }) end
+            if def.procGlow then icon:AddGlow("proc", "Pixel", { color = { 1, 1, 1, 1 }, static = true }) end
         end
         return icon
     end
@@ -1763,34 +1763,40 @@ local function ShowTrinketBuff(f, b)
     f.trinketCd = nil
 end
 
--- A buff that can be up more than once (Crusader on both weapons): one
--- icon per application, each with its own timer, every one of them in a
--- steady white glow (2026-10-22, Zac: "even 1 proc to have the white glow
--- ... so a proc is more visible"). Clone frames are pooled like the
--- trinket clones (icon 1 is the regular one).
+-- A buff that is up more than once at the same time - Crusader on both
+-- weapons, Battle Squawk from several chickens (each squawk is a buff of its
+-- own, not a stack; 2026-12-07, Zac: "only shows 1 and not multiple procs"):
+-- one icon per application, each with its own timer. Every buff of the row
+-- does this. Crusader's (def.procGlow) wear a steady white glow (2026-10-22,
+-- Zac: "even 1 proc to have the white glow ... so a proc is more visible");
+-- the others wear the buff's own look (lookKey). Clone frames are pooled
+-- like the trinket clones (icon 1 is the regular one), kept on the def.
 local function GetAppClone(def, i)
-    local key = def.key .. "App" .. i
-    local icon = auraIcons[key]
+    local clones = def._appClones
+    if not clones then clones = {} def._appClones = clones end
+    local icon = clones[i]
     if not icon then
+        local key = def.key .. "App" .. i
         icon = W.CreateIcon(auraAnchor, { width = 30, height = 30,
             zoom = W.ICON_ZOOM, keepAspect = true, inverse = true })
         icon:SetFrameStrata(HUD_STRATA)
         icon:Hide()
         icon:AddText("p", "BELOW", 14, { 1, 1, 1, 1 }, 0, 0)
         icon:AddText("s", "INNER_TOPRIGHT", 14, { 1, 1, 1, 1 }, 0, 0)
-        icon.def = { key = key, kind = "appClone" }
-        icon:AddGlow("proc", "Pixel", { color = { 1, 1, 1, 1 }, static = true })
+        icon.def = { key = key, kind = "appClone", lookKey = def.key }
+        if def.procGlow then icon:AddGlow("proc", "Pixel", { color = { 1, 1, 1, 1 }, static = true }) end
         auraIcons[key] = icon
+        clones[i] = icon
         D:ApplyAppearance()
     end
     return icon
 end
 
 local function HideAppClones(def, fromIndex)
-    local i = fromIndex
-    while auraIcons[def.key .. "App" .. i] do
-        auraIcons[def.key .. "App" .. i]:Hide()
-        i = i + 1
+    local clones = def._appClones
+    if not clones then return end
+    for i = fromIndex, #clones do
+        if clones[i]:IsShown() then clones[i]:Hide() end
     end
 end
 
@@ -2058,10 +2064,8 @@ local function AuraHandle(def, cfg)
         D._styleSerial = nil      -- the shared look with the rest on the next pass
     end
     if D.preview then
-        if def.splitApps then
-            HideAppClones(def, 1)
-            SetIconBorderColor(icon, false)
-        end
+        HideAppClones(def, 1)
+        if def.procGlow then SetIconBorderColor(icon, false) end
         if off then
             icon:Hide()
             if def.kind == "trinket" then HideTrinketClones(1, def.slot or 13) end
@@ -2105,29 +2109,32 @@ local function AuraHandle(def, cfg)
     local visible = (not off)
         and not (def.stance and S.stance ~= def.stance)
         and UpdateAuraIcon(icon, def)
-    if def.splitApps then
-        local b = visible and icon.buffRef
-        local n = b and (b.matches or 1) or 0
-        if n >= 2 and b.apps then
-            wipe(appOrder)
-            for i = 1, n do
-                if b.apps[i] then appOrder[#appOrder + 1] = b.apps[i] end
-            end
-            table.sort(appOrder, ByExpiry)   -- soonest to fall off first
-            for i, a in ipairs(appOrder) do
-                local f = (i == 1) and icon or GetAppClone(def, i - 1)
-                ShowTrinketBuff(f, a)
+    -- the same buff up more than once: an icon for each (see GetAppClone)
+    local b = visible and icon.buffRef
+    local n = b and (b.matches or 1) or 0
+    if n >= 2 and b.apps then
+        wipe(appOrder)
+        for i = 1, n do
+            if b.apps[i] then appOrder[#appOrder + 1] = b.apps[i] end
+        end
+        table.sort(appOrder, ByExpiry)   -- soonest to fall off first
+        for i, a in ipairs(appOrder) do
+            local f = (i == 1) and icon or GetAppClone(def, i - 1)
+            ShowTrinketBuff(f, a)
+            if def.procGlow then
                 SetIconBorderColor(f, false)
                 f:SetGlow("proc", true)
-                placeIcon(f, def.key .. i)
             end
-            HideAppClones(def, #appOrder)
-            return
+            placeIcon(f, def.key .. i)
         end
+        HideAppClones(def, #appOrder)
+        return
+    end
+    if def.procGlow then
         SetIconBorderColor(icon, false)
         icon:SetGlow("proc", visible and true or false)
-        HideAppClones(def, 1)
     end
+    HideAppClones(def, 1)
     if visible then
         placeIcon(icon, def.key)
     else

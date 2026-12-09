@@ -491,13 +491,6 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Loot feed
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 LF.QUALITIES = {
     { value = 0, text = "Everything (grey and up)" },
@@ -508,7 +501,7 @@ LF.QUALITIES = {
     { value = 5, text = "Orange only" },
 }
 
-AddTab("qol", "lootfeed", "Loot feed", function(L)
+ns.AddPageTab("qol", "lootfeed", "Loot feed", function(L)
     if ns.FeatureOn and not ns.FeatureOn(OWN_ID) then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -569,6 +562,4 @@ AddTab("qol", "lootfeed", "Loot feed", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "loot feed looted items money gold reputation skill fading rows toast")
-end
+ns.AddMenuKeywords("qol", "loot feed looted items money gold reputation skill fading rows toast")

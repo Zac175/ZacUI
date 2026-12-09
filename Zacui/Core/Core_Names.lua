@@ -167,15 +167,8 @@ end
 -- THE SETTING: Tooltips > General (Forever only)
 -- ============================================================
 -- (Config_Base loads after the core: the tab goes on the list it reads)
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("tooltips", "general", "General", function(L)
+ns.AddPageTab("tooltips", "general", "General", function(L)
     if not N.Active() then return end
     local UI = ns.UI
     L:Card("Names on WoW Forever")
@@ -204,6 +197,4 @@ AddTab("tooltips", "general", "General", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("tooltips", "surname surnames names forever first last")
-end
+ns.AddMenuKeywords("tooltips", "surname surnames names forever first last")

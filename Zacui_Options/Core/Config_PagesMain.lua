@@ -174,7 +174,7 @@ end
 
 -- Words people type that are not on the page, added to a menu entry.
 function Kit.Keywords(id, words)
-    if ns.AddMenuKeywords then ns.AddMenuKeywords(id, words) end
+    ns.AddMenuKeywords(id, words)
 end
 
 ns.CorePageKit = Kit
@@ -2605,7 +2605,7 @@ local function ReplayChatPreview(canvas, P)
     end)
 end
 
-if ns.AddMenuKeywords then ns.AddMenuKeywords("chat", "position anchor corner offset tab names fine placement") end
+ns.AddMenuKeywords("chat", "position anchor corner offset tab names fine placement")
 RegisterPage("Chat", function(L)
     local C = ns.Chat
     L:Header("Chat",

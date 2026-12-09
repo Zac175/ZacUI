@@ -94,15 +94,8 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Automation
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "auto", "Automation", function(L)
+ns.AddPageTab("qol", "auto", "Automation", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local d = DB()
@@ -121,6 +114,4 @@ AddTab("qol", "auto", "Automation", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "cursor lock clip mouse window second monitor combat pointer leaves the game")
-end
+ns.AddMenuKeywords("qol", "cursor lock clip mouse window second monitor combat pointer leaves the game")

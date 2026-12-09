@@ -129,6 +129,8 @@ local function InitDB()
     -- (a brand-new save under ZacUI's look: the fresh design's text
     -- sizes, Config.lua - an existing save keeps what it draws)
     if freshSave and ns.MatchFreshSave then ns.MatchFreshSave(ns.db) end
+    -- (the ready check mark and the summon icon are on for a new save only)
+    if not freshSave and ns.KeepNewMarksOff then ns.KeepNewMarksOff(ns.db) end
     ns.DeepFill(ns.db, ns.defaults)
     -- ZacUI's Edit Mode unlocks the frames only while it is open; a save
     -- written in the middle of it (a /reload, an error on the way out)

@@ -923,6 +923,9 @@ local function ApplyCrop(tex, e)
     tex:SetTexCoord(Look.IconCoords(c, w, h))
     local zacui = (lk or Look.For(e.part)).id == "zacui"
     if e.border then FrameIcon(tex, zacui) end
+    -- (2026-12-07) the icon shape (Core_Shapes; only on a client restarted
+    -- since the update that brought it)
+    if ns.Shapes and ns.Shapes.Icon then ns.Shapes.Icon(tex, zacui) end
 end
 
 function Look.CropIcon(tex, w, h, opts)

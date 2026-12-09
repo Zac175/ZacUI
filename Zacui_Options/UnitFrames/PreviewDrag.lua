@@ -24,7 +24,8 @@ local function Apply() if ns.ApplySettings then ns.ApplySettings() end end
 local KIT_OWNS = { name = true, power = true, nameStrip = true }
 
 -- the parts with a size of their own (the status icons) and its range
-local ICON_SIZE = { combat = "combatSize", leader = "leaderSize", role = "roleSize", raid = "raidSize", rez = "rezSize" }
+local ICON_SIZE = { combat = "combatSize", leader = "leaderSize", role = "roleSize", raid = "raidSize", rez = "rezSize",
+    ready = "readySize", summon = "summonSize" }
 
 local function IsGroup(mode) return mode == "party" or mode == "raid" end
 local function CfgOf(mode)

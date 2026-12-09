@@ -584,6 +584,10 @@ E.STARTERS = {
         fx = { glow = "solid", glowColor = { 1, 1, 1 } } },
     { name = "Has aggro: red name", triggerKind = "threat", triggers = "aggro",
         fx = { name = { 1, 0.3, 0.3 } } },
+    -- (2026-12-07) the threat border on the raid's frames, one click away
+    { name = "Has aggro in the raid: red border", triggerKind = "threat", triggers = "aggro",
+        also = { { triggerKind = "frame", triggers = "party, raid" } },
+        fx = { glow = "solid", glowColor = { 1, 0.15, 0.15 } } },
     { name = "Cursed: purple bar", triggerKind = "debufftype", triggers = "curse",
         fx = { bar = { 0.6, 0.2, 0.9 } } },
     { name = "Out of mana healer classes: a word", triggerKind = "power", triggers = "15",

@@ -139,7 +139,10 @@ function ns.GroupLayout(kind, cfg, chatRow, honourPlayer)
     elseif kind == "party" then
         local skip = (honourPlayer and not cfg.showPlayer) and 1 or 0
         count = 5 - skip
+        -- (a party in a row, Groups.lua's ns.PartyInRow)
+        local row = cfg.growth == "RIGHT"
         place = function(idx)
+            if row then return (idx - 1) * (boxW + spacing), 0, PARTY_NAMES[idx + skip] or ("Party " .. idx) end
             local y = (idx - 1) * (boxH + spacing)
             return 0, growUp and y or -y, PARTY_NAMES[idx + skip] or ("Party " .. idx)
         end

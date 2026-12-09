@@ -2039,6 +2039,5 @@ ns.PreviewDrag = PD
 -- own labels say nothing about it): PD.Keywords(id, ...)
 PD.WORDS = "drag dragging move reorder resize layout snap undo redo"
 function PD.Keywords(...)
-    if not ns.AddMenuKeywords then return end
     for i = 1, select("#", ...) do ns.AddMenuKeywords((select(i, ...)), PD.WORDS) end
 end

@@ -1069,13 +1069,6 @@ end
 -- ============================================================
 -- THE PAGE: Quality of life > Boss loot
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 BL.QUALITIES = {
     { value = 2, text = "Green and up" },
@@ -1164,7 +1157,7 @@ local function PreviewSpec()
 end
 BL.PreviewSpec = PreviewSpec
 
-AddTab("qol", "bossloot", "Boss loot", function(L)
+ns.AddPageTab("qol", "bossloot", "Boss loot", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local Kit = ns.CorePageKit
@@ -1348,6 +1341,4 @@ AddTab("qol", "bossloot", "Boss loot", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "boss loot drops dropped items who got won winner master looter roll card")
-end
+ns.AddMenuKeywords("qol", "boss loot drops dropped items who got won winner master looter roll card")

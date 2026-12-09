@@ -513,6 +513,63 @@ function AB.LayoutButtons(header, buttons, cfg, size, count)
         bk:SetPoint(anchor, header, anchor, ox, oy)
         bk:SetSize(math.max(1, (size + padX) * perRow - padX), math.max(1, (size + padY) * rows - padY))
     end
+    AB.Panel(header, cfg, bk)
+end
+
+-- A PANEL BEHIND THE BAR (2026-12-07; the EllesmereUI comparison, area 7):
+-- cfg.panel = { on, color, border, pad } - a flat colour behind the bar's
+-- buttons, a 1px edge round it, `pad` px of room past the buttons on every
+-- side. nil (as shipped) = none. The bar's own regions (below every
+-- button), sized on the buttons' box - so it follows rows, size and space.
+AB.PANEL_COLOR = { r = 0, g = 0, b = 0, a = 0.5 }
+function AB.Panel(header, cfg, bk)
+    local pn = type(cfg) == "table" and cfg.panel
+    local t = rawget(header, "_zPanel")
+    if not (type(pn) == "table" and pn.on and bk) then
+        if t then
+            t.fill:Hide()
+            for _, e in ipairs(t.edge) do e:Hide() end
+        end
+        return
+    end
+    if not t then
+        t = { fill = header:CreateTexture(nil, "BACKGROUND", nil, -8), edge = {} }
+        t.fill._zui_own = true
+        for i = 1, 4 do
+            local e = header:CreateTexture(nil, "BACKGROUND", nil, -7)
+            e._zui_own = true
+            t.edge[i] = e
+        end
+        rawset(header, "_zPanel", t)
+    end
+    local pad = tonumber(pn.pad) or 4
+    local c = type(pn.color) == "table" and pn.color or AB.PANEL_COLOR
+    local fill = t.fill
+    fill:ClearAllPoints()
+    fill:SetPoint("TOPLEFT", bk, "TOPLEFT", -pad, pad)
+    fill:SetPoint("BOTTOMRIGHT", bk, "BOTTOMRIGHT", pad, -pad)
+    fill:SetColorTexture(c.r or c[1] or 0, c.g or c[2] or 0, c.b or c[3] or 0, c.a or c[4] or 0.5)
+    fill:Show()
+    local b = type(pn.border) == "table" and pn.border or nil
+    local px = (ns.Pixel and ns.Pixel.One and ns.Pixel.One(header)) or 1
+    for i, e in ipairs(t.edge) do
+        if b then
+            e:ClearAllPoints()
+            if i == 1 then
+                e:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0) e:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0) e:SetHeight(px)
+            elseif i == 2 then
+                e:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", 0, 0) e:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0) e:SetHeight(px)
+            elseif i == 3 then
+                e:SetPoint("TOPLEFT", fill, "TOPLEFT", 0, 0) e:SetPoint("BOTTOMLEFT", fill, "BOTTOMLEFT", 0, 0) e:SetWidth(px)
+            else
+                e:SetPoint("TOPRIGHT", fill, "TOPRIGHT", 0, 0) e:SetPoint("BOTTOMRIGHT", fill, "BOTTOMRIGHT", 0, 0) e:SetWidth(px)
+            end
+            e:SetColorTexture(b.r or b[1] or 0, b.g or b[2] or 0, b.b or b[3] or 0, b.a or b[4] or 1)
+            e:Show()
+        else
+            e:Hide()
+        end
+    end
 end
 
 -- The buttons' own box for a bar whose buttons are not all one size (the

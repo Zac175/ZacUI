@@ -24,11 +24,11 @@ local NINE_OPT = { "ABOVE", "TOPLEFT", "TOP", "TOPRIGHT", "LEFT", "CENTER", "RIG
 -- Every positionable element + its per-frame anchor / X / Y keys, for the
 -- "pick an element, then set its anchor + offset" picker (mirrors the
 -- Position dialog so the same fine-tuning lives on the page too).
-local POS_ELEMS = { "Name", "Health", "Buffs", "Debuffs", "Castbar", "Combat", "Leader", "Role", "Marker", "PvP", "Rez" }
+local POS_ELEMS = { "Name", "Health", "Buffs", "Debuffs", "Castbar", "Combat", "Leader", "Role", "Marker", "PvP", "Rez", "Ready", "Summon" }
 local POS_LABEL = {
     Name = "Name", Health = "Health text", Buffs = "Buffs", Debuffs = "Debuffs", Castbar = "Castbar",
     Combat = "Combat icon", Leader = "Leader icon", Role = "Role icon", Marker = "Raid marker",
-    PvP = "PvP text", Rez = "Resurrection icon",
+    PvP = "PvP text", Rez = "Resurrection icon", Ready = "Ready check mark", Summon = "Summon icon",
 }
 local POS_KEY = {
     Name    = { a = "nameAnchor",   x = "nameX",   y = "nameY"   },
@@ -42,6 +42,8 @@ local POS_KEY = {
     Marker  = { a = "raidAnchor",   x = "raidX",   y = "raidY",   s = "raidSize"   },
     PvP     = { a = "pvpAnchor",    x = "pvpX",    y = "pvpY",    s = "pvpSize"    },
     Rez     = { a = "rezAnchor",    x = "rezX",    y = "rezY",    s = "rezSize"    },
+    Ready   = { a = "readyAnchor",  x = "readyX",  y = "readyY",  s = "readySize"  },
+    Summon  = { a = "summonAnchor", x = "summonX", y = "summonY", s = "summonSize" },
 }
 
 local FRAME_KEYS   = { "player", "target", "targettarget", "pet", "party", "raid" }
@@ -54,10 +56,12 @@ local UF_SECTIONS = {
         "nameClassColor", "nameColor", "bgColor", "borderColor" } },
     { label = "Text", hint = "health text, name and health places", keys = { "healthText", "name", "nameAnchor",
         "nameX", "nameY", "hpAnchor", "hpX", "hpY" } },
-    { label = "Icons", hint = "combat, leader, role, marker, PvP, rez", keys = { "combatIcon", "leaderIcon",
+    { label = "Icons", hint = "combat, leader, role, marker, PvP, rez, ready check, summon", keys = { "combatIcon", "leaderIcon",
         "roleIcon", "raidIcon", "pvpIcon", "rezIcon", "combatSize", "leaderSize", "roleSize", "raidSize", "pvpSize",
         "rezSize", "combatAnchor", "combatX", "combatY", "leaderAnchor", "leaderX", "leaderY", "roleAnchor", "roleX",
-        "roleY", "raidAnchor", "raidX", "raidY", "pvpAnchor", "pvpX", "pvpY", "rezAnchor", "rezX", "rezY" } },
+        "roleY", "raidAnchor", "raidX", "raidY", "pvpAnchor", "pvpX", "pvpY", "rezAnchor", "rezX", "rezY",
+        "readyIcon", "readySize", "readyAnchor", "readyX", "readyY",
+        "summonIcon", "summonSize", "summonAnchor", "summonX", "summonY" } },
     { label = "Auras", hint = "buffs and debuffs, where they sit", keys = { "showBuffs", "showDebuffs", "buffAnchor",
         "buffX", "buffY", "debuffAnchor", "debuffX", "debuffY" } },
 }
@@ -67,10 +71,23 @@ if ns.WithExtraKeys then FRAME_KEYS = ns.WithExtraKeys(FRAME_KEYS, FRAME_LABELS)
 local PREVIEW_FRAMES = "unitframes.frames"
 
 -- the element picked in each frame's element picker, kept across rebuilds
-local pick = { elem = {}, part = {} }
+local pick = { elem = {}, part = {}, slot = {} }
 -- the parts with a size of their own (the status icons)
-local POS_SIZE = { combat = "combatSize", leader = "leaderSize", role = "roleSize", raid = "raidSize", rez = "rezSize" }
+local POS_SIZE = { combat = "combatSize", leader = "leaderSize", role = "roleSize", raid = "raidSize", rez = "rezSize",
+    ready = "readySize", summon = "summonSize" }
 
+-- who comes first in a group (Groups.lua's ns.SortFirst); roles only where the game has them
+local function SortFirstItems()
+    local items = { { text = "Nobody", value = "none" }, { text = "Main tanks and assists", value = "TANKS" },
+        { text = "By class", value = "CLASS" } }
+    if ns.HasGroupRoles and ns.HasGroupRoles() then
+        items[#items + 1] = { text = "Tank, healer, damage", value = "ROLE" }
+    end
+    return items
+end
+
+-- the class order line under "First: By class" (typed class names, commas; Enter saves)
+local ClassOrderLine, PetsCard
 -- Reposition a secure group header live (out of combat only).
 local function setHeaderPos(kind, axis, v)
     local cfg = ns.db[kind]
@@ -465,6 +482,66 @@ local function FramePicker(L)
     return key, CfgOf(key)
 end
 
+-- the pets of a group (Pets.lua): off until ticked
+PetsCard = function(L, kind, cfg)
+    local PT = ns.GroupPets
+    if not PT then return end
+    L:Card((kind == "raid") and "The raid's pets" or "The party's pets")
+    local s = type(cfg.pets) == "table" and cfg.pets or {}
+    local function Wr()
+        if type(cfg.pets) ~= "table" then cfg.pets = {} end
+        return cfg.pets
+    end
+    Checks(L, { { "Show a small frame for each pet", function() return s.enabled == true end,
+        function(v) Wr().enabled = v or nil Refresh() end,
+        "Hunters' and warlocks' pets as small frames by the " .. kind .. " frames. They follow the frames wherever they go. Made or changed out of a fight." } }, 1)
+    if s.enabled then
+        Drops(L, { label = "Where", items = PT.SIDES, get = function() return PT.Side(s) end,
+            set = function(v) Wr().side = (v == "RIGHT") and "RIGHT" or nil end })
+        Sliders(L,
+            { label = "Height (0 = two thirds of a member's)", min = 0, max = 60, format = PX,
+              get = function() return tonumber(s.height) or 0 end, set = function(v) Wr().height = (v > 0) and v or nil end },
+            { label = "Gap to the frames", min = 0, max = 60, format = PX,
+              get = function() return PT.Gap(s) end, set = function(v) Wr().gap = v end })
+    end
+    L:EndCard()
+end
+
+ClassOrderLine = function(L, cfg)
+    if (cfg.sortFirst or "none") ~= "CLASS" then return end
+    if not (UI and UI.EditBox) then return end
+    local function Pretty()
+        local out = {}
+        for tok in ns.ClassOrder(cfg):gmatch("[^,]+") do
+            local nm = (LOCALIZED_CLASS_NAMES_MALE and LOCALIZED_CLASS_NAMES_MALE[tok]) or (tok:sub(1, 1) .. tok:sub(2):lower())
+            if RAID_CLASS_COLORS == nil or RAID_CLASS_COLORS[tok] then out[#out + 1] = nm end
+        end
+        return table.concat(out, ", ")
+    end
+    local box = UI.EditBox(L.current, { width = math.min(420, InnerWidth(L)), text = Pretty(),
+        onEnter = function(t)
+            -- names as the game writes them, or the plain English ones, back to the game's class tokens
+            local toks = {}
+            for word in tostring(t or ""):gmatch("[^,]+") do
+                local w = word:gsub("^%s+", ""):gsub("%s+$", ""):lower()
+                local hit
+                for tok, nm in pairs(LOCALIZED_CLASS_NAMES_MALE or {}) do
+                    if nm:lower() == w then hit = tok end
+                end
+                if not hit then
+                    local plain = w:gsub("%s+", ""):upper()
+                    if plain ~= "" and ("," .. ns.CLASS_ORDER .. ","):find("," .. plain .. ",", 1, true) then hit = plain end
+                end
+                if hit then toks[#toks + 1] = hit end
+            end
+            cfg.classOrder = (#toks > 0) and table.concat(toks, ",") or nil
+            Apply()
+            Refresh()
+        end })
+    L:Row(box, (UI.M and UI.M.EDIT_H or 20) + 6)
+    L:Desc("The class order: names separated by commas, Enter saves. A class left out comes after the ones named. An empty line puts the usual order back.")
+end
+
 -- the element picker for one frame cfg (pickKey remembers the element)
 local function PosPicker(L, cfg, pickKey)
     local sel = pick.elem[pickKey] or "Name"
@@ -798,8 +875,15 @@ local function TabGeneral(L)
               .. "Ticked: for such a unit the strip is hidden and the health bar takes its room. Needs \"Power bar\" ticked." },
         }, 1)
     end
-    Drops(L, { label = "Health text", items = HEALTH_TEXT,
+    -- the side the health fills from (Elements: cfg.fillFrom)
+    Drops(L, { label = "Health fills from", items = ns.FILL_FROM,
+        get = function() return cfg.fillFrom or "left" end,
+        set = function(v) cfg.fillFrom = (v ~= "left") and v or nil end },
+        { label = "Health text", items = HEALTH_TEXT,
         get = function() return cfg.healthText end, set = function(v) cfg.healthText = v end })
+    L:Desc("Right mirrors a frame (a target facing your own; the power bar follows). Bottom or Top stand the health "
+        .. "bar up, for tall raid cells; the power bar stays across the bottom. Incoming heals and absorb shields "
+        .. "always run on from the health's moving edge.")
     L:Desc("Switching a frame on or off, and the party and raid layout, take a reload; everything else changes at once.")
     Button(L, "Reload UI", 100, function() if not InCombatLockdown() then ReloadUI() end end)
     L:EndCard()
@@ -821,8 +905,12 @@ local function TabGeneral(L)
         { "Raid marker", function() return cfg.raidIcon end,   function(v) cfg.raidIcon = v end },
         { "PvP",         function() return cfg.pvpIcon end,    function(v) cfg.pvpIcon = v end },
         { "Resurrection", function() return cfg.rezIcon end,   function(v) cfg.rezIcon = v end },
+        { "Ready check", function() return cfg.readyIcon end,  function(v) cfg.readyIcon = v end },
+        { "Summon",      function() return cfg.summonIcon end, function(v) cfg.summonIcon = v end },
     }, 4)
-    L:Desc("Place and size each one on the Position tab. PvP shows while the mouse is over the frame.")
+    L:Desc("Place and size each one on the Position tab. PvP shows while the mouse is over the frame. "
+        .. "Ready check shows who is ready, not ready or has not answered, and stays a few seconds after the check. "
+        .. "Summon shows a summon that is waiting, taken or turned down.")
     L:EndCard()
 
     local ac = db.auras
@@ -956,6 +1044,16 @@ local function TabLook(L)
         { "Background", bg, bset, true }, { "Border", brg, brs, false },
     })
     L:Desc("Class colour gives players their class colour and creatures their reaction colour; with it off, the flat colours are used.")
+    Checks(L, { { "Colour health by how much is left", function() return cfg.healthByPercent end,
+        function(v) cfg.healthByPercent = v or nil Refresh() end,
+        "The health bar runs from the full colour through the half colour to the empty one as health drops. It takes the place of the class colour and the flat colour on this frame." } }, 1)
+    if cfg.healthByPercent then
+        local P = ns.PCT_COLOURS
+        local fg, fs = Arr(cfg, "pctFull", P.full[1], P.full[2], P.full[3], 1)
+        local mg, ms = Arr(cfg, "pctHalf", P.half[1], P.half[2], P.half[3], 1)
+        local eg, es = Arr(cfg, "pctEmpty", P.empty[1], P.empty[2], P.empty[3], 1)
+        Colours(L, { { "Full", fg, fs, false }, { "Half", mg, ms, false }, { "Empty", eg, es, false } })
+    end
     if group then
         Sliders(L, { label = "Out of range opacity", min = 0, max = 100, step = 5, format = PCT,
             get = function() return math.floor((ns.RangeAlpha and ns.RangeAlpha(cfg) or 0.4) * 100 + 0.5) end,
@@ -980,6 +1078,15 @@ local function TabLook(L)
     Sliders(L, { label = "Power bar height", min = 1, max = 16, format = PX, get = function() return db.power.height end, set = function(v) db.power.height = v end })
     local pbg, pbs = Arr(db.colors, "powerBg", 0, 0, 0, 0.6)
     Colours(L, { { "Power background", pbg, pbs, true } })
+    -- absorb shields (Elements: buildAbsorb), where the game has them
+    if ns.HasAbsorbs then
+        Checks(L, { { "Show absorb shields", function() return db.absorbs.show end,
+            function(v) db.absorbs.show = v and true or false end,
+            "A shield (Power Word: Shield and the like) shows as a pale bar running on from the health's edge, "
+            .. "cut off at the end of the bar. It shows in combat too, where the game hides the numbers." } }, 1)
+        local abg, abs = Arr(db.colors, "absorb", 0.8, 0.92, 1, 0.55)
+        Colours(L, { { "Absorb shields", abg, abs, true } })
+    end
     L:Desc("ZacUI > Fonts & Textures can set the bar texture for everything at once.")
     L:EndCard()
 
@@ -1139,6 +1246,52 @@ local function TabText(L)
             .. "add [name], [level], [class], [race], [group], and the unit's power: [power], [powermax], "
             .. "[powerpct]. On a frame whose power bar is switched off, /reload once after adding a power piece." })
 
+    -- (2026-12-07) YOUR OWN TEXTS on this frame (Elements.lua: ns.TEXT_SLOTS):
+    -- pick one of the three, write its format, place it, size it. A slot
+    -- shows only while its format has something in it.
+    if ns.TEXT_SLOTS then
+        L:Card("Your own texts on this frame")
+        L:Desc("Up to three more texts, each with its own format and spot - the unit's level, its power, "
+            .. "its class, what is missing of its health, your own pieces. Empty = not shown.")
+        local fmts = cfg.formats
+        local function InUse(k)
+            local f = type(fmts) == "table" and fmts[k]
+            return type(f) == "table" and type(f.template) == "string" and f.template:find("%S") ~= nil
+        end
+        local items = {}
+        for _, k in ipairs(ns.TEXT_SLOTS) do
+            items[#items + 1] = { text = ns.TEXT_SLOT_LABELS[k] .. (InUse(k) and "" or " (empty)"), value = k }
+        end
+        local sel = pick.slot[key] or "text1"
+        Drops(L, { label = "Text", items = items, noApply = true,
+            get = function() return sel end,
+            set = function(v) pick.slot[key] = v Refresh() end })
+        local sg, sset = Access(cfg, "formats", sel)
+        local ag, as = Access(cfg, "anchors", sel)
+        UI.TextElement(L, { key = sel,
+            formatGet = sg, formatSet = sset, formatDefaults = { template = "" },
+            formatKinds = { number = true, percent = true, name = true }, formatTokens = Pieces(ns.HP_FORMAT_TOKENS),
+            formatSample = function(spec)
+                return Z.FormatText(spec, { template = "" },
+                    Mine(spec, { cur = 30500, max = 42000, deficit = 11500, pct = 72.6, name = "Zaccwarrior", level = "60",
+                        class = "Warrior", race = "Orc", group = "1", power = 4200, powermax = 6000, powerpct = 70 }),
+                    ns.TEXT_SLOT_KINDS)
+            end,
+            anchorGet = ag, anchorSet = as, anchorDefaults = AnchorDef(cfg, sel), targets = TargetsFor(sel),
+            defaultTargetLabel = "Where it sits now" })
+        local healthSize = (db.fonts and db.fonts.health and tonumber(db.fonts.health.size)) or 11
+        Sliders(L, { label = "Size", min = 6, max = 32, step = 1, format = PX,
+            get = function() return (cfg.textSizes and tonumber(cfg.textSizes[sel])) or healthSize end,
+            set = function(v)
+                cfg.textSizes = cfg.textSizes or {}
+                cfg.textSizes[sel] = (v ~= healthSize) and v or nil
+                if next(cfg.textSizes) == nil then cfg.textSizes = nil end
+                Apply()
+            end })
+        L:Desc("It wears the health text's font and colour; the size is its own.")
+        L:EndCard()
+    end
+
     -- (text pieces of your own, for the two formats above: Options_Tags.lua, loaded after this file)
     if ns.UFTagsCard then ns.UFTagsCard(L) end
 
@@ -1254,12 +1407,19 @@ local function TabPosition(L)
         L:Card("Party layout")
         Sliders(L, { label = "Spacing", min = 0, max = 24, format = PX, get = function() return cfg.spacing end, set = function(v) cfg.spacing = v end })
         Drops(L,
-            { label = "Grow", items = { { text = "Down", value = "DOWN" }, { text = "Up", value = "UP" } },
+            { label = "Grow", items = { { text = "Down", value = "DOWN" }, { text = "Up", value = "UP" },
+                  { text = "Right (a row)", value = "RIGHT" } },
               get = function() return cfg.growth end, set = function(v) cfg.growth = v end },
             { label = "Sort by", items = { { text = "Group order", value = "Index" }, { text = "Name", value = "Name" } },
               get = function() return cfg.sortMethod end, set = function(v) cfg.sortMethod = v end })
-        Drops(L, { label = "Order", items = { "Ascending", "Descending" }, get = function() return cfg.sortDir end, set = function(v) cfg.sortDir = v end })
+        Drops(L, { label = "Order", items = { "Ascending", "Descending" }, get = function() return cfg.sortDir end, set = function(v) cfg.sortDir = v end },
+            { label = "First", items = SortFirstItems(),
+              get = function() return cfg.sortFirst or "none" end, set = function(v) cfg.sortFirst = v Refresh() end })
+        L:Desc("First puts tanks, a class or a role ahead of the rest; Sort by then orders everyone. "
+            .. "With \"Show player\" on, group order puts you first, or last with Descending.")
+        ClassOrderLine(L, cfg)
         L:EndCard()
+        PetsCard(L, "party", cfg)
         L:Card("Party position")
         L:Desc("Or drag the handle in move mode.")
         Sliders(L,
@@ -1283,8 +1443,45 @@ local function TabPosition(L)
             { label = "Sort by", items = { { text = "Group order", value = "Index" }, { text = "Name", value = "Name" } },
               get = function() return cfg.sortMethod end, set = function(v) cfg.sortMethod = v end },
             { label = "Order", items = { "Ascending", "Descending" }, get = function() return cfg.sortDir end, set = function(v) cfg.sortDir = v end })
+        Drops(L, { label = "First", items = SortFirstItems(),
+              get = function() return cfg.sortFirst or "none" end, set = function(v) cfg.sortFirst = v Refresh() end })
+        L:Desc("First puts tanks, a class or a role ahead of the rest; Sort by then orders everyone. "
+            .. "Split by group, this works inside each group; with the box below unticked, across the whole raid.")
+        ClassOrderLine(L, cfg)
+        Checks(L, { { "You first", function() return cfg.meFirst end, function(v) cfg.meFirst = v and true or nil end,
+            "You at the top of your group's column (with groups not split, of the whole raid), everyone else in the "
+            .. "order above. Someone who joins or moves group during a fight takes their place when it ends." } }, 1)
         Checks(L, { { "Group by subgroup - each group its own column (reload to switch)",
             function() return cfg.groupBy end, function(v) cfg.groupBy = v end } }, 1)
+        L:EndCard()
+
+        PetsCard(L, "raid", cfg)
+        L:Card("Size by raid size")
+        cfg.bySize = type(cfg.bySize) == "table" and cfg.bySize or nil
+        local tiers = cfg.bySize or {}
+        for i, t in ipairs(tiers) do
+            if i > (ns.RAID_SIZE_MAX or 3) then break end
+            Sliders(L,
+                { label = "In a raid of up to", min = 2, max = 39, format = function(v) return v .. " players" end,
+                  get = function() return tonumber(t.upTo) or 10 end, set = function(v) t.upTo = v end },
+                { label = "Draw the raid frames at", min = 50, max = 200, step = 5, format = PCT,
+                  get = function() return math.floor((tonumber(t.scale) or 1) * 100 + 0.5) end, set = function(v) t.scale = v / 100 end })
+            Buttons(L, { { "Remove this size", 130, function()
+                table.remove(cfg.bySize, i)
+                if #cfg.bySize == 0 then cfg.bySize = nil end
+                Apply() Refresh()
+            end } })
+        end
+        if #tiers < (ns.RAID_SIZE_MAX or 3) then
+            Buttons(L, { { "Add a size", 110, function()
+                cfg.bySize = cfg.bySize or {}
+                local last = cfg.bySize[#cfg.bySize]
+                cfg.bySize[#cfg.bySize + 1] = { upTo = math.min(39, (last and tonumber(last.upTo) or 0) + 10), scale = 1.2 }
+                Apply() Refresh()
+            end, "A size for small raids: in a raid of up to so many players the whole block of raid frames is drawn bigger or smaller." } })
+        end
+        L:Desc("A bigger raid, and the frames out of a raid, use the size they are set to above. A change waits for the end of a fight. "
+            .. "Not used while \"Line up with chat\" is on.")
         L:EndCard()
 
         L:Card("Line up with chat")
@@ -1659,14 +1856,12 @@ do
     -- Search words that are not on the page itself (the labels and
     -- descriptions are indexed on their own). The sidebar entry is ZacUI's;
     -- this only adds to its keywords.
-    if ZUI and ZUI.AddMenuKeywords then
-        ZUI.AddMenuKeywords("unitframes", "colour color font fonts text outline shadow texture animation animate fade slide"
-            .. " smooth glide range opacity dispel debuff buff aura filter shout taunt low health wash"
-            .. " cleanse decurse cure glow edge pixel autocast sparkle countdown timer challenging roar"
-            .. " pulse flash preview test tot pet focus marker skull leader assist tank rez resurrection"
-            .. " pvp heal prediction healcomm chips legend profile import export zacuf"
-            .. " portrait portraits face 3d model class icon picture")
-    end
+    ZUI.AddMenuKeywords("unitframes", "colour color font fonts text outline shadow texture animation animate fade slide"
+        .. " smooth glide range opacity dispel debuff buff aura filter shout taunt low health wash"
+        .. " cleanse decurse cure glow edge pixel autocast sparkle countdown timer challenging roar"
+        .. " pulse flash preview test tot pet focus marker skull leader assist tank rez resurrection ready check readycheck summon summoned"
+        .. " pvp heal prediction healcomm chips legend profile import export zacuf"
+        .. " portrait portraits face 3d model class icon picture")
     if ZUI and ZUI.RegisterPage and ZUI.UI then
         UI, M, F = ZUI.UI, ZUI.UI.M, ZUI.UI.F
         ZUI.RegisterPage("UnitFrames", function(L)
@@ -1688,7 +1883,18 @@ do
                     local isText = false
                     for _, k in ipairs(ns.ANCHOR_TEXTS or {}) do if k == el then isText = true end end
                     -- the glows: their look; the countdown: its font and spot
-                    if el == "dispelGlow" or el == "tauntGlow" then st.tabs.unitframes = "look"
+                    -- (2026-12-07, a click on screen - /zui pick: the frame
+                    -- itself and its health bar are its size and colours; the
+                    -- buffs and debuffs blocks are the element picker's)
+                    if el == "frame" or el == "health" then st.tabs.unitframes = "look"
+                    elseif type(el) == "string" and el:find("^text%d$") then
+                        -- one of your own texts (2026-12-07)
+                        st.tabs.unitframes = "text"
+                        pick.slot[CurrentFrame()] = el
+                    elseif POS_KEY[el] and el ~= "Name" and el ~= "Health" then
+                        st.tabs.unitframes = "pos"
+                        pick.elem[CurrentFrame()] = el
+                    elseif el == "dispelGlow" or el == "tauntGlow" then st.tabs.unitframes = "look"
                     elseif el == "tauntCount" then st.tabs.unitframes = "text"
                     elseif el == "portrait" then st.tabs.unitframes = "look"
                     elseif isText then st.tabs.unitframes = "text"

@@ -38,12 +38,10 @@ local M, F = UI.M, UI.F
 -- ============================================================
 -- The menu row is Config_Base's; the words for what this pass added are
 -- appended to it here, once, when the part loads.
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("maps", "font fonts typeface outline shadow colour color colours colors"
-        .. " halo glow pin pins icon icons size sizes dot dots name names"
-        .. " header title strip decimals background window animation animate"
-        .. " open opening appear dip blink glide ease smooth preview test")
-end
+ns.AddMenuKeywords("maps", "font fonts typeface outline shadow colour color colours colors"
+    .. " halo glow pin pins icon icons size sizes dot dots name names"
+    .. " header title strip decimals background window animation animate"
+    .. " open opening appear dip blink glide ease smooth preview test")
 
 -- A look setting changed: repaint the map once on the next frame, however
 -- many changes landed in this one (a colour wheel drag is dozens).

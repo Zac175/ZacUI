@@ -258,6 +258,34 @@ function NP.LayoutFrame(f)
     f.health:SetAllPoints(f)
     f.health:SetStatusBarTexture(NP.BarTexture("healthTexture"))
     NP.BarChrome(f.health.bg, f.health)
+    -- (2026-12-07) the bar shading, when picked (Style page; Core_Shapes)
+    if ns.Shapes then ns.Shapes.ShadeBar(f.health, "nameplates") end
+    -- (2026-12-07) A LINE AT A HEALTH PERCENT on enemy plates
+    -- (d.extras.execLine, 1-90; nil / 0 = none, as shipped): where Execute,
+    -- Hammer of Wrath or a boss's next phase starts. A thin mark across the
+    -- bar, its colour d.extras.execColor.
+    do
+        local ex = d.extras
+        local pct = type(ex) == "table" and tonumber(ex.execLine) or nil
+        local line = f.health.execLine
+        if pct and pct > 0 and pct < 100 and not f.isFriend then
+            if not line then
+                line = f.health:CreateTexture(nil, "OVERLAY", nil, 3)
+                line._zui_own = true
+                f.health.execLine = line
+            end
+            local px = (ns.Pixel and ns.Pixel.One and ns.Pixel.One(f.health)) or 1
+            local c = ex.execColor or { 1, 1, 1, 0.9 }
+            line:SetColorTexture(c[1] or 1, c[2] or 1, c[3] or 1, c[4] or 0.9)
+            line:ClearAllPoints()
+            line:SetPoint("TOPLEFT", f.health, "TOPLEFT", w * pct / 100, 0)
+            line:SetPoint("BOTTOMLEFT", f.health, "BOTTOMLEFT", w * pct / 100, 0)
+            line:SetWidth(math.max(px, 1) * 2)
+            line:Show()
+        elseif line then
+            line:Hide()
+        end
+    end
     -- (2026-11-08, Zac) the game looks' plates have nothing behind the
     -- health: the missing part shows the world, as the stock plates do
     if f.health.bg then f.health.bg:SetAlpha((NP.StockLook and NP.StockLook()) and 0 or 1) end

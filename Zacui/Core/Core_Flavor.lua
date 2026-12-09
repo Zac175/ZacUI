@@ -299,6 +299,8 @@ ns.FEATURE_FLAVORS = {
       on = { forever = "levelling on Forever is where new ranks come in; a rank is the game's own answer, the same on every Classic client" },
       off = { retail = "Retail's spells have no ranks to learn" },
       kind = { retail = "not_there" } },
+    -- (2026-12-08)
+    { id = "bars_rings", part = "Zacui_Bars", name = "Rings: spells, items or macros round the cursor on a key" },
     { id = "unitframes", part = "Zacui_UnitFrames", name = "Unit frames (player, target, party, raid)",
       changed = { forever = "enemy health, power, auras and casts show in combat as the game hands them over (" .. SHOWN
                   .. "): bars jump instead of gliding, health text is the whole number and the game's own percent "
@@ -323,6 +325,9 @@ ns.FEATURE_FLAVORS = {
       changed = { forever = "goes quiet in combat when Forever hides other players' buffs from addons; out of combat it works as everywhere" },
       off = { retail = "needs the buff reminders' tables of who gives what, which are off on Retail" },
       kind = { retail = "cant" } },
+    { id = "uf_buff_spots", part = "Zacui_UnitFrames", name = "Buff spots on the party and raid frames",
+      changed = { forever = "a buff the game hides from addons in combat lights no spot",
+                  retail = "a buff the game hides from addons in combat lights no spot" } },
     -- feature cluster 2 (2026-11-07): frames for units Classic Era does not
     -- have (the only rows off on Era: the game has no such unit)
     { id = "uf_focus", part = "Zacui_UnitFrames", name = "Focus and focus-target frames",

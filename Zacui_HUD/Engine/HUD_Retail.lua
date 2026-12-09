@@ -1099,7 +1099,7 @@ local eng = HUD.DefineClass({
     bars = { "power" },
     -- the utility row and the buff bars are part of this HUD from the start
     -- (elsewhere they are extras that start off), each on a spot of its own
-    -- under the grid's three rows (the grid: -208 down to -284); the HUD
+    -- under the grid's two rows (the grid starts at -208); the HUD
     -- itself is off until its page turns it on, like every class HUD
     defaults = { v2 = { utility = { enabled = true, x = 0, y = -300 }, buffBars = { enabled = true, x = 0, y = -330 } } },
 })

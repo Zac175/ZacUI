@@ -57,7 +57,7 @@ do
         .. "reticle priority important boss totem quest marker skull raid mark click box spark "
         .. "interrupt channel spell name level percent glow neon hover mouseover "
         .. "state states edge opacity alpha visibility faded casting uninterruptible"
-    if ns.AddMenuKeywords then ns.AddMenuKeywords("nameplates", extra) end
+    ns.AddMenuKeywords("nameplates", extra)
 end
 
 -- ============================================================
@@ -1056,6 +1056,51 @@ RegisterPage("Nameplates", function(L)
         BindCheck(L, d, "smooth", "Smooth health",
             "The health fill glides to a new value instead of jumping (speed on "
             .. "the Animation tab).")
+        -- (2026-12-07) a line at a health percent on enemy bars
+        BindSlider(L, d.extras, "execLine", "A line on enemy health bars at", { min = 0, max = 50, step = 1,
+            get = function(v) return tonumber(v) or 0 end,
+            format = function(v) return (v == 0) and "Off" or (v .. "%") end,
+            desc = "Where Execute starts (20%), or a boss's next phase. Off by default." })
+        BindColor(L, d.extras, "execColor", "The line's colour", { alpha = true, default = { 1, 1, 1, 0.9 } })
+        -- (2026-12-07) combo points on the target's plate
+        BindCheck(L, d.extras, "comboPoints", "Combo points on your target's plate",
+            "Rogues and druids in cat form: five marks along the foot of its health bar. Off by default.",
+            function() NPRefresh() if ns.Nameplates and ns.Nameplates.UpdateCombo then ns.Nameplates.UpdateCombo() end end)
+        L:EndCard()
+
+        -- (2026-12-07) your focus's plate: only where the game has a focus
+        local NPm = ns.Nameplates
+        if NPm and NPm.HasFocus and NPm.HasFocus() then
+            L:Card("Your focus")
+            local function Focus() NPRefresh() if NPm.UpdateFocus then NPm.UpdateFocus() end end
+            BindCheck(L, d.extras, "focusMark", "Mark your focus's plate",
+                "A coloured edge round its health bar, so the mob you set as focus stands out in a pack. Off by default.",
+                Focus)
+            BindColor(L, d.extras, "focusColor", "Edge colour", { alpha = true, default = NPm.FOCUS_COLOR, refresh = Focus })
+            BindSlider(L, d.extras, "focusSize", "Edge thickness", { min = 1, max = 6, step = 1, format = PX,
+                get = function(v) return tonumber(v) or 2 end, refresh = Focus })
+            L:EndCard()
+        end
+
+        -- (2026-12-07) the buffs an enemy has, right of its bar
+        L:Card("Buffs on enemy plates")
+        -- (read through, written only when one is changed: looking writes nothing)
+        local ebd = setmetatable({}, {
+            __index = function(_, k) local e = d.enemyBuffs return type(e) == "table" and e[k] or nil end,
+            __newindex = function(_, k, v)
+                if type(d.enemyBuffs) ~= "table" then d.enemyBuffs = {} end
+                d.enemyBuffs[k] = v
+            end })
+        BindCheck(L, ebd, "enabled", "Show the buffs enemies have",
+            "Up to four, right of the health bar. Off by default.")
+        BindDropdown(L, ebd, "which", "Which", {
+            { text = "Ones you can dispel or purge (Magic)", value = "magic" },
+            { text = "All of them", value = "all" } })
+        BindSlider(L, ebd, "size", "Icon size", { min = 10, max = 40, step = 1, format = PX,
+            get = function(v)
+                local N = ns.Nameplates
+                return tonumber(v) or (N and N.EnemyBuffSize and N.EnemyBuffSize(d)) or 16
+            end })
         L:EndCard()
 
         if dc then
@@ -1239,7 +1284,7 @@ RegisterPage("Nameplates", function(L)
         BindColor(L, d.threat, "tankAggro",   "Tank: you have it")
         BindColor(L, d.threat, "tankNoAggro", "Tank: you lost it")
         BindColor(L, d.threat, "tankOther",   "Tank: another tank has it")
-        BindColor(L, d.threat, "dpsAggro",    "Damage: you pulled it")
+        BindColor(L, d.threat, "dpsAggro",    "Damage: a mob is on you (you pulled it)")
         BindColor(L, d.threat, "dpsNoAggro",  "Damage: safe")
         BindColor(L, d.threat, "pulling",     "Warning: about to change hands")
         BindColor(L, d.threat, "solo",        "Solo: mobs on you")

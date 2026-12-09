@@ -63,4 +63,5 @@
     <Binding name="ZACUI_PRIVACY">ZacUI_TogglePrivacy()</Binding>
     <Binding name="ZACUI_METER_TOGGLE" header="ZACUIMETER">if ZacUI_MeterToggle then ZacUI_MeterToggle() end</Binding>
     <Binding name="ZACUI_METER_RESET">if ZacUI_MeterReset then ZacUI_MeterReset() end</Binding>
+    <Binding name="ZACUI_CLICKEDIT" header="ZACUISETTINGS">if ZacUI_ClickEdit then ZacUI_ClickEdit() end</Binding>
 </Bindings>

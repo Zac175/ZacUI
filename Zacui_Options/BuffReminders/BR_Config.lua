@@ -25,11 +25,9 @@ local format = string.format
 
 -- (the menu row - Combat > Buff reminders - is the part's own BR_Menu.lua:
 -- it is there from login, this file only once the settings are opened)
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("buffrem", "bloodrage ap attack power greed improved cleave oor range names "
-        .. "timer bar duration expiring low sound voice tts font colour color anchor position layout "
-        .. "fade opacity mouseover shadow glow scale layer import copy")
-end
+ns.AddMenuKeywords("buffrem", "bloodrage ap attack power greed improved cleave oor range names "
+    .. "timer bar duration expiring low sound voice tts font colour color anchor position layout "
+    .. "fade opacity mouseover shadow glow scale layer import copy")
 
 local function IC() return BR.Icon() end
 local function TC() return BR.Tracker() end

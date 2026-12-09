@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99QoL|r
 ## Notes: ZacUI quality of life: automation, mutes, raid performance mode. Replaces Leatrix Plus.
 ## Author: Zac
-## Version: 3.0.25
+## Version: 3.0.26
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -49,6 +49,8 @@ Displays\QoL_BossLoot.lua
 # reminders (pet / tracking / ready-check mana), data blocks, target distance.
 Quests\QoL_Quests.lua
 Quests\QoL_TrackerVis.lua
+# ZacUI's own quest tracker (Classic Era, TBC; off until ticked).
+Quests\QoL_Tracker.lua
 Displays\QoL_Alerts.lua
 Displays\QoL_GatherSkill.lua
 Automation\QoL_JunkItems.lua

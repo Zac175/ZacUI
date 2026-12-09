@@ -2,7 +2,7 @@
 ## Title: ZacUI
 ## Notes: Flat dark skin for the whole Classic Era interface - HUD, windows, and your other addons.
 ## Author: Zac
-## Version: 3.0.25
+## Version: 3.0.26
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## SavedVariables: ZacUIDB
 ## SavedVariablesPerCharacter: ZacUICharDB
@@ -61,6 +61,16 @@ Libs\LibDBIcon-1.0\LibDBIcon-1.0.lua
 
 # ---------- Core ----------
 Core\Core_Boot.lua
+# ZacUI in the game's language (2026-12-08): the lookup, then the words.
+Core\Core_Locale.lua
+Locales\deDE.lua
+Locales\frFR.lua
+Locales\esES.lua
+Locales\ptBR.lua
+Locales\ruRU.lua
+Locales\koKR.lua
+Locales\zhCN.lua
+Locales\zhTW.lua
 # Which game this is (Classic Era, TBC, Forever) and what is off on each.
 # Right after Boot: every later file and every part may ask.
 Core\Core_Flavor.lua
@@ -84,6 +94,8 @@ Core\Core_Sounds.lua
 Core\Core_Fonts.lua
 Core\Core_Registry.lua
 Core\Core_Profiles.lua
+# Automatic backups of the settings (2026-12-06), off until switched on
+Core\Core_Backups.lua
 Core\Core_SharedMedia.lua
 # Your own fonts, textures and sounds, named once and listed by every picker.
 Core\Core_CustomMedia.lua
@@ -103,6 +115,8 @@ Core\Core_Pixel.lua
 # brushed ground over the flat fills. After Pixel (its lines are one pixel),
 # before the UI framework (its builders call it).
 Core\Core_Finish.lua
+# Icon shapes and bar shading (2026-12-07): off until picked on the Style page.
+Core\Core_Shapes.lua
 Core\Core_Services.lua
 # Your own Lua, run at login or on the game's events (Profiles > Custom Lua).
 Core\Core_Snippets.lua
@@ -151,6 +165,8 @@ UI\Framework\UIF_EditMode.lua
 # Drag to customise in the /zui preview strips: pages hand it their
 # pieces (UIF_PreviewDrag's header). After EditMode; makes nothing at load.
 UI\Framework\UIF_PreviewDrag.lua
+# Undo for the settings window (2026-12-06): wraps the control factories above
+UI\Framework\UIF_Undo.lua
 
 # ---------- Minimap button tray ----------
 UI\Tray\Tray_Buttons.lua
@@ -167,6 +183,8 @@ Modules\Blizzard\Blz_Minimap.lua
 Modules\Blizzard\Blz_Chat.lua
 # Other addons' LibDataBroker blocks on the chat bar (after Blz_Chat).
 Modules\Blizzard\Chat_LDB.lua
+# Bars of your own with the chat bar's numbers (after Blz_Chat and Chat_LDB).
+Modules\Blizzard\Blz_InfoBars.lua
 # Chat extras (2026-11-07, feature cluster 1): each a file of its own on
 # top of Blz_Chat - the chat kept across /reload, a sound on a whisper,
 # the streaming privacy cover. Each puts its card on the Chat page itself.

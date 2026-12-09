@@ -313,13 +313,6 @@ end
 -- THE CARD (Nameplates > General): the switch, the three colours and
 -- three sample bars in them, the interrupts this character has
 -- ------------------------------------------------------------
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local list = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = list
-    list[#list + 1] = { tab = tab, label = label, build = build }
-end
 
 local function Refresh()
     KI.Apply()
@@ -384,7 +377,7 @@ function KI.BuildSample(parent, width)
     return host
 end
 
-AddTab("nameplates", "general", "General", function(L)
+ns.AddPageTab("nameplates", "general", "General", function(L)
     if ns.FeatureOn and not ns.FeatureOn(OWN_ID) then return end
     local UI = ns.UI
     local k = KI.Cfg()

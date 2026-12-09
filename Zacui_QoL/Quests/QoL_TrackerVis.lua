@@ -158,15 +158,8 @@ end
 -- ============================================================
 -- THE CARD: Quality of life > Quests
 -- ============================================================
-local function AddTab(page, tab, label, build)
-    if ns.AddPageTab then return ns.AddPageTab(page, tab, label, build) end
-    ns.PageTabs = ns.PageTabs or {}
-    local l = ns.PageTabs[page] or {}
-    ns.PageTabs[page] = l
-    l[#l + 1] = { tab = tab, label = label, build = build }
-end
 
-AddTab("qol", "quests", "Quests", function(L)
+ns.AddPageTab("qol", "quests", "Quests", function(L)
     if not Allowed() then return end
     local UI = ns.UI
     local d = DB()
@@ -190,6 +183,4 @@ AddTab("qol", "quests", "Quests", function(L)
     L:EndCard()
 end)
 
-if ns.AddMenuKeywords then
-    ns.AddMenuKeywords("qol", "quest tracker objective tracker hide raid dungeon battleground arena combat watch frame")
-end
+ns.AddMenuKeywords("qol", "quest tracker objective tracker hide raid dungeon battleground arena combat watch frame")
