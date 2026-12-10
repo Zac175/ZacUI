@@ -10,9 +10,10 @@
 --   Text       the plate font, then one font per text on the plate
 --   Animation  the plates' fades, size changes, entrances
 --   Position   name and marker spots, click box, debuff groups' spots
+--   Plate styles  the player's own plates, by kind of unit (2026-12-09)
 --   Advanced   resets and custom debuffs
 -- then the two features that live on the plates but are not drawn by
--- them: Soft target & crosshair, and Scripts.
+-- them: the Crosshair, and Scripts.
 --
 -- Saved keys are the ones the engine has always read (ZacUIDB.nameplates);
 -- the new ones (fonts, colours, animations) are filled from NP_Core's
@@ -53,17 +54,18 @@ local NP_SECTIONS = {
 do
     local extra = " font fonts typeface outline shadow colour color colours texture textures "
         .. "background border animation animations animate fade fading scale size grow shrink "
-        .. "pop slide flash preview sample test soft target softtarget arrow arrows crosshair "
+        .. "pop slide flash preview sample test arrow arrows crosshair "
         .. "reticle priority important boss totem quest marker skull raid mark click box spark "
         .. "interrupt channel spell name level percent glow neon hover mouseover "
-        .. "state states edge opacity alpha visibility faded casting uninterruptible"
+        .. "state states edge opacity alpha visibility faded casting uninterruptible "
+        .. "style styles custom design designs own boss bosses elite elites rare totem totems pet pets"
     ns.AddMenuKeywords("nameplates", extra)
 end
 
 -- ============================================================
 -- BIND HELPERS - every control edits ZacUIDB.nameplates directly and
--- asks the engine to re-fit the live plates (the soft-target and
--- crosshair blocks pass a refresh of their own). The widgets raise the
+-- asks the engine to re-fit the live plates (the crosshair block passes
+-- a refresh of its own). The widgets raise the
 -- change signal themselves, so the preview follows every one.
 -- ============================================================
 local function BindCheck(L, tbl, key, label, desc, refresh)
@@ -412,7 +414,6 @@ local function UpdatePreview(canvas, P)
     for i, f in ipairs(set.plates) do
         local s = scenes[i]
         S.Fill(f, s, false)
-        S.Arrow(set.host, f, s.arrow)
     end
     if mode == "target" then S.ShowRow(set.plates[1], true) end
     if set.warn then
@@ -483,7 +484,6 @@ local function ReplayPreview(canvas, P)
         end
         for i, s in ipairs(scenes) do
             S.Fill(set.plates[i], s, true)
-            S.Arrow(set.host, set.plates[i], s.arrow)
         end
         S.ShowRow(set.plates[1], true)
     elseif mode == "casting" then
@@ -497,158 +497,6 @@ local function ReplayPreview(canvas, P)
             if spec and spec.style ~= "none" then ns.Motion.Show(set.warnBox, spec) end
         end
     end
-end
-
--- ============================================================
--- SOFT TARGET - the cvar manager, the next-up picker and the arrows
--- (NP_SoftTarget). Its block sits under ZacUIDB.nameplates like the
--- rest, but the engine has nothing to re-fit for it, so every control
--- refreshes the module itself.
--- ============================================================
-local function SoftTargetSection(L)
-    local ST = ns.SoftTarget
-    L:Card("Soft target")
-    if not ST or not ST.DB then
-        L:Desc("The soft-target module did not load.")
-        L:EndCard()
-        return
-    end
-    local s = ST.DB()
-    if not s then
-        L:Desc("Settings are not available yet.")
-        L:EndCard()
-        return
-    end
-    local Refresh = ST.Refresh
-    local function SkullRefresh()
-        ST.ResetSkull()
-        ST.Refresh()
-    end
-
-    BindCheck(L, s, "instanceOnly", "Only active in raids and dungeons",
-        "Ticked, the whole tab system (soft targeting, arrows, skulls, plate "
-        .. "distance) arms only inside dungeons and raids and switches itself "
-        .. "off in the open world. Untick to run it everywhere. Applies at "
-        .. "the next loading screen, or at once when toggled here.", Refresh)
-    BindCheck(L, s, "softTarget", "Mark the enemy the game is soft-targeting",
-        "With nothing targeted: marks who you would pick up (the game's soft "
-        .. "target). While targeting: the game will not soft-track a second "
-        .. "mob, so the next-mob option below switches to ZacUI's own pick - "
-        .. "your next mob by its ordering. Your target frame and normal "
-        .. "targeting are never touched.", Refresh)
-    BindCheck(L, s, "maxPlates", "Max nameplate distance while this is on",
-        "Tab grabs mobs out to about 40 yards, but the picker can only rank mobs "
-        .. "that have nameplates. This holds plates at the 41 yard cap (your old "
-        .. "value comes back when unticked).", Refresh)
-    BindCheck(L, s, "untargetedMark", "Mark the target you would pick up when nothing is targeted",
-        "Off: soft targeting is never armed at all (the game's own behaviour "
-        .. "while untargeted). The next-mob marker below works either way.", Refresh)
-    BindCheck(L, s, "fullTime", "Full-time mode - stays on while you fight",
-        "On: never disarms, a soft pick lives alongside your hard target with "
-        .. "the game's own circle, and hops to the next mob on kills. Off: soft "
-        .. "targeting only while untargeted, with the arrows doing the marking.", Refresh)
-
-    local srStatus
-    if ST._srSupported == false then
-        srStatus = "|cffff6666not supported by this client|r - the cap does nothing here"
-    elseif ST._srSupported then
-        srStatus = "|cff66ff66active|r - soft targeting will not grab mobs beyond this"
-    else
-        srStatus = "|cffcccc66not applied yet|r - arms next time you are untargeted out of combat"
-    end
-    BindSlider(L, s, "softRange", "Soft target max range", {
-        min = 10, max = 45, step = 5, refresh = Refresh,
-        format = function(v) return v .. " yd" end,
-        desc = "How far soft targeting will pick up a mob (" .. srStatus .. "). "
-            .. "The Tab key still reaches about 40 yards whatever this says." })
-
-    BindCheck(L, s, "nextUp", "Mark my next mob",
-        "Ranked by distance from the centre of your screen - the rule Tab "
-        .. "uses - wherever the game lets ZacUI read plate positions (it falls "
-        .. "back to nearest-first with mobs on you at the top). Your current "
-        .. "target and the two before it are skipped, like Tab. Click the "
-        .. "marked plate (or tab) to take it.", Refresh)
-    local scStatus
-    if ST._scrBlockedT then
-        scStatus = "|cffff6666blocked in this zone|r - ranking by range"
-    elseif ST._scrEverOK then
-        scStatus = "|cff66ff66active|r - ranking by distance from screen centre"
-    else
-        scStatus = "|cffcccc66not sampled yet|r - needs a target and visible plates for a moment"
-    end
-    L:Desc("Screen-centre reading here: " .. scStatus .. ".")
-    BindCheck(L, s, "nextSkull", "Also put Skull on the next mob",
-        "Raid-marks the pick so it is obvious in the pile. Works solo or as "
-        .. "party lead; does nothing when you cannot mark.",
-        SkullRefresh)
-    L:EndCard()
-
-    -- ============================================================
-    L:Card("Soft target arrows")
-    BindCheck(L, s, "softMarker", "Use ZacUI's coloured arrows",
-        "Off: the game's own plain icon.", Refresh)
-    local curRow = BindColor(L, s, "curColor", "Current arrow", { refresh = Refresh })
-    BindPresetRow(L, s, "curColor", ST.COLOR_PRESETS, Refresh, curRow)
-    local nextRow = BindColor(L, s, "softColor", "Next arrow", { refresh = Refresh })
-    BindPresetRow(L, s, "softColor", ST.COLOR_PRESETS, Refresh, nextRow)
-    L:Desc("Current sits over the mob you are on (hard or soft target); next "
-        .. "sits over the picker's next mob. Both have a 1 pixel black outline "
-        .. "at any size. The pulse is on the Animation tab.")
-    BindSlider(L, s, "markerSize", "Arrow size", { min = 16, max = 72, step = 2,
-        refresh = Refresh, format = PX,
-        desc = "Arrows grow upward from the same spot, so making them bigger "
-            .. "never shifts the plate or anything on it." })
-    BindCheck(L, s, "markerClearAuras", "Keep arrows clear of the debuff icons",
-        "Off by default - the arrows already draw on top of the debuff icons. "
-        .. "On lifts them above the debuff rows instead.", Refresh)
-    BindSlider(L, s, "markerOffX", "Arrow position - sideways", {
-        min = -60, max = 60, refresh = Refresh, format = PX })
-    BindSlider(L, s, "markerOffY", "Arrow position - height above plate", {
-        min = -40, max = 80, refresh = Refresh, format = PX,
-        desc = "Moves both arrows on every plate. 0 / 4 is the standard spot "
-            .. "(centred, just above the plate)." })
-    L:EndCard()
-
-    -- ============================================================
-    L:Card("Fighting with the marker up (macro mode)")
-    L:Desc("Instead of hard-targeting, aim your attacks at the soft target "
-        .. "with a macro. With no hard target the marker never collapses, so "
-        .. "it stays on screen the whole fight. Macro pattern:")
-    L:Desc("|cffcccccc/cast [@softenemy,harm,nodead][] Heroic Strike|r")
-    local row = UI.Holder(L.current)
-    row:SetSize(300, M.BUTTON_H)
-    local mk = UI.Button(row, "Create RCSoft template macro", { width = 200,
-        tooltip = "Makes (or updates) a general macro called RCSoft with the "
-            .. "pattern above; swap YourAbility for a real spell in "
-            .. "Esc > Macros, then copy the pattern for each attack.",
-        onClick = function()
-            if InCombatLockdown() then
-                Print("can't edit macros in combat.")
-                return
-            end
-            local body = "#showtooltip\n/cast [@softenemy,harm,nodead][] YourAbility"
-            local idx = GetMacroIndexByName and GetMacroIndexByName("RCSoft") or 0
-            if idx and idx > 0 then
-                pcall(EditMacro, idx, "RCSoft", "INV_Misc_QuestionMark", body)
-                Print("updated the RCSoft template - swap YourAbility for a "
-                    .. "real spell in Esc > Macros.")
-            else
-                local ok, res = pcall(CreateMacro, "RCSoft", "INV_Misc_QuestionMark", body, nil)
-                if ok and res then
-                    Print("created the RCSoft template - swap YourAbility for a "
-                        .. "real spell in Esc > Macros, then copy the pattern "
-                        .. "for each attack.")
-                else
-                    Print("couldn't create the macro (general macro list may be full).")
-                end
-            end
-        end })
-    mk:SetPoint("LEFT")
-    L:Row(row, M.BUTTON_H + 4)
-    L:Desc("The [] fallback means the same macro still works normally "
-        .. "whenever you do have a target. /zui soft opens the soft target "
-        .. "tools (dump, grassy, set, off).")
-    L:EndCard()
 end
 
 -- ============================================================
@@ -841,11 +689,111 @@ local PACKAT = { { text = "Under the bar, straight after the debuff row", value 
 local GROW = { { text = "Right", value = "right" }, { text = "Left", value = "left" }, { text = "Up", value = "up" }, { text = "Down", value = "down" } }
 local TPOS = { { text = "Beside the count", value = "beside" }, { text = "Under the count", value = "under" } }
 
--- which side's texts the Text tab shows (window state, not a setting)
+-- WHICH PLATES the Text and Position tabs (and the Plate styles tab's
+-- editor) are on: "enemy", "friendly" or "style:<id>", one of the
+-- player's plate styles (window state, not a setting)
+local function SideStyle(side)
+    local id = type(side) == "string" and side:match("^style:(.+)$")
+    return id and ns.Nameplates.StyleById(id) or nil
+end
 local function TextSide()
     ZacUIDB.config = ZacUIDB.config or {}
     local v = ZacUIDB.config.npTextSide
-    return (v == "friendly") and "friendly" or "enemy"
+    if v == "friendly" then return "friendly" end
+    if SideStyle(v) then return v end
+    return "enemy"
+end
+-- the settings those plates read
+local function SideCfg(side)
+    local st = SideStyle(side)
+    if st then return st.cfg end
+    local d = ns.Nameplates.DB()
+    return side == "friendly" and d.friendly or d.enemy
+end
+-- enemy plates, or a style for enemies
+local function SideIsEnemy(side)
+    local st = SideStyle(side)
+    if st then return st.side ~= "friendly" end
+    return side ~= "friendly"
+end
+local function SideName(side)
+    local st = SideStyle(side)
+    if st then return "Style: " .. tostring(st.name) end
+    return side == "friendly" and "Friendly plates" or "Enemy plates"
+end
+local function SideItems()
+    local out = { { text = "Enemy plates", value = "enemy" }, { text = "Friendly plates", value = "friendly" } }
+    for _, st in ipairs(ns.Nameplates.DB().styles or {}) do
+        out[#out + 1] = { text = "Style: " .. tostring(st.name), value = "style:" .. tostring(st.id) }
+    end
+    return out
+end
+local function PickSide(v)
+    ZacUIDB.config = ZacUIDB.config or {}
+    ZacUIDB.config.npTextSide = v
+    RefreshConfig()
+end
+-- the "Plates" dropdown the Text and Position tabs open with
+local function SideField(L, gap)
+    local dd = UI.Field(L.current, "Plates", function(h)
+        return UI.Dropdown(h, { width = 220,
+            items = SideItems,
+            selected = function() return SideName(TextSide()) end,
+            selectedValue = TextSide,
+            onSelect = PickSide })
+    end, { width = 220 })
+    L:Add(dd, gap or 10)
+    return dd
+end
+
+-- THE STYLE SHARE WINDOW: one plate style as text to copy, or text to
+-- bring one in (NP.ShareStyle / NP.ImportStyle)
+local styleShare
+local function OpenStyleShare(st)
+    local w = styleShare
+    if not w then
+        w = UI.Popup("ZacUI_NPStyleShare", 560, 330, "Share a plate style")
+        styleShare = w
+        local X, D = w.pad, w.headerHeight - 42
+        UI.SettingsBuild(function()
+        w.note = UI.Font(w, F.SMALL, { text = "", cat = "text", key = "gray", width = 560 - 2 * X })
+        w.note:SetPoint("TOPLEFT", X, -42 - D)
+        w.box = UI.TextBox(w, { width = 560 - 2 * X, height = 170 })
+        UI.PopupField(w.box)
+        w.box:SetPoint("TOPLEFT", X, -84 - D)
+        w.status = UI.Font(w, F.SMALL, { text = "", cat = "text", key = "gray", width = 560 - 2 * X })
+        w.status:SetPoint("TOPLEFT", X, -262 - D)
+        w.bring = UI.PopupButton(w, "Import", { width = 110, kind = "primary",
+            onClick = function()
+                local got, why = ns.Nameplates.ImportStyle(w.box:GetText())
+                if not got then
+                    w.status:SetText(tostring(why))
+                    return
+                end
+                w.status:SetText("Added the style '" .. tostring(got.name) .. "', switched off. Look at it, then tick it.")
+                ZacUIDB.config = ZacUIDB.config or {}
+                ZacUIDB.config.npTextSide = "style:" .. tostring(got.id)
+                RefreshConfig()
+            end })
+        w.buttons = { w.bring }
+        w:LayoutButtons()
+        end)
+        w:FitHeight(262 - 42 + 24)
+    end
+    w.status:SetText("")
+    if st then
+        w.note:SetText("Copy all of this text (Ctrl+A, Ctrl+C) and send it. Whoever gets it pastes it under "
+            .. "Import on the Plate styles tab.")
+        w.box:SetText(ns.Nameplates.ShareStyle(st) or "")
+        w.bring:Hide()
+    else
+        w.note:SetText("Paste a ZacUI plate style here. It is added at the end of your list, switched off, so "
+            .. "your plates stay as they are until you tick it.")
+        w.box:SetText("")
+        w.bring:Show()
+    end
+    UI.OpenWindow(w)
+    if st and w.box.HighlightText then w.box:HighlightText() end
 end
 
 -- the part the Position tab's fine placement is on (window state)
@@ -871,6 +819,13 @@ RegisterPage("Nameplates", function(L)
         return
     end
     local d = NP.DB()
+    -- the sample plates wear the plate style being set up, on the tabs that
+    -- set one up (Plate styles, Text, Position); elsewhere the plain sides
+    do
+        local tabs = ZacUIDB.config and ZacUIDB.config.tabs
+        local tab = tabs and tabs.nameplates
+        NP.PreviewStyle = (tab == "styles" or tab == "text" or tab == "pos") and SideStyle(TextSide()) or nil
+    end
 
     if not (ZacUIDB.modules and ZacUIDB.modules.nameplates) then
         L:Notice("off", "The Nameplates module is off; these settings apply the moment it is on.", "Modules > HUD", "nameplates")
@@ -934,6 +889,7 @@ RegisterPage("Nameplates", function(L)
         L:EndCard()
 
         L:Card("Enemy plates")
+        BindCheck(L, d.enemy, "nameShow", "Show the name")
         BindCheck(L, d.enemy, "castbar", "Show the cast bar")
         BindCheck(L, d.enemy, "levelShow", "Show the level on NPCs")
         BindCheck(L, d.enemy, "percent", "Show the health percent")
@@ -946,6 +902,7 @@ RegisterPage("Nameplates", function(L)
         BindCheck(L, d.friendly, "nameOnly", "Name only - no bar",
             "Friendly players are just a class-coloured name. Untick to give "
             .. "them real health bars (sizes on the Look tab).")
+        BindCheck(L, d.friendly, "nameShow", "Show the name")
         BindCheck(L, d.friendly, "castbar", "Show the cast bar")
         BindCheck(L, d.friendly, "levelShow", "Show the level on NPCs")
         BindCheck(L, d.friendly, "percent", "Show the health percent")
@@ -958,9 +915,6 @@ RegisterPage("Nameplates", function(L)
             "A glow above and below your target's bar (colour on the Look tab).")
         BindCheck(L, d.target, "hover", "Mouseover glow",
             "A light sheen on the plate under your cursor.")
-        BindCheck(L, d.target, "softTarget", "Soft target counts as your target",
-            "With no hard target, the mob your next ability would hit gets the "
-            .. "full target treatment - glow, size and fade.")
         BindCheck(L, d.extras, "targetArrows", "Mark your target's plate",
             "An outline, corners or arrows round your target's bar (look on the Look tab).")
         L:EndCard()
@@ -985,8 +939,7 @@ RegisterPage("Nameplates", function(L)
             .. "Priority mobs below.")
         BindCheck(L, d.target, "combatOnly", "Fade and size change only in combat",
             "Out of combat every plate stays full size and full opacity; the glow "
-            .. "still marks your target. Stops always-on soft targeting from making "
-            .. "plates pulse as you walk past mobs.")
+            .. "still marks your target.")
         -- the fade on the standard's visibility shape (d.visibility):
         -- nothing saved = the switches above
         local vg, vs = NPAccess(d, "visibility", nil)
@@ -1416,29 +1369,41 @@ RegisterPage("Nameplates", function(L)
         L:EndCard()
 
         local side = TextSide()
-        local cfg = d[side]
-        local en = side == "enemy"
+        local cfg = SideCfg(side)
+        local en = SideIsEnemy(side)
         L:Card("Which plates")
-        local sideDD = UI.Field(L.current, "Plates", function(h)
-            return UI.Dropdown(h, { width = 200,
-                items = function() return { { text = "Enemy plates", value = "enemy" }, { text = "Friendly plates", value = "friendly" } } end,
-                selected = function() return TextSide() == "friendly" and "Friendly plates" or "Enemy plates" end,
-                selectedValue = TextSide,
-                onSelect = function(v) ZacUIDB.config.npTextSide = v RefreshConfig() end })
-        end, { width = 200 })
-        L:Add(sideDD, 10)
-        -- APPLY TO THE OTHER SIDE (finish pass, UI.ApplyToAll): these
-        -- plates' sizes, texts or raid marker onto the other side's
+        SideField(L)
+        -- APPLY TO THE OTHER PLATES (finish pass, UI.ApplyToAll): these
+        -- plates' sizes, texts or raid marker onto other plates' (the
+        -- other side, and the plate styles)
         if UI.ApplyToAll then
-            local other = en and "friendly" or "enemy"
-            local otherName = en and "friendly plates" or "enemy plates"
+            -- onto which plates (window state): the other side to begin with
+            local function Onto()
+                local v = ZacUIDB.config.npCopyTo
+                if v ~= side and (v == "enemy" or v == "friendly" or SideStyle(v)) then return v end
+                return SideIsEnemy(side) and "friendly" or "enemy"
+            end
+            local onto = UI.Field(L.current, "Copy onto", function(h)
+                return UI.Dropdown(h, { width = 220,
+                    items = function()
+                        local out = {}
+                        for _, it in ipairs(SideItems()) do
+                            if it.value ~= side then out[#out + 1] = it end
+                        end
+                        return out
+                    end,
+                    selected = function() return SideName(Onto()) end,
+                    selectedValue = Onto,
+                    onSelect = function(v) ZacUIDB.config.npCopyTo = v RefreshConfig() end })
+            end, { width = 220 })
+            L:Add(onto, 6)
             local copy = UI.ApplyToAll(L.current, {
-                text = "Copy to " .. otherName .. "...", width = 150, title = "Copy to " .. otherName,
-                tooltip = "Copies these plates' sizes, texts or raid marker onto the " .. otherName .. ", after you confirm.",
-                what = function() return en and "Enemy plates" or "Friendly plates" end,
-                source = function() return d[side] end,
-                targets = function() return { { label = otherName, tbl = d[other] } } end,
-                onto = function() return "the " .. otherName end,
+                text = "Copy...", width = 110, title = "Copy to other plates",
+                tooltip = "Copies these plates' sizes, texts or raid marker onto the plates picked above, after you confirm.",
+                what = function() return SideName(side) end,
+                source = function() return SideCfg(side) end,
+                targets = function() return { { label = SideName(Onto()), tbl = SideCfg(Onto()) } } end,
+                onto = function() return SideName(Onto()) end,
                 sections = NP_SECTIONS, allLabel = "All three", allWord = "sizes, texts and raid marker",
                 onDone = function()
                     NPRefresh()
@@ -1573,18 +1538,6 @@ RegisterPage("Nameplates", function(L)
         BindAnim(L, "prioWarn", "When the count appears", { "none", "fade", "slide", "pop", "bounce", "pulse" })
         L:EndCard()
 
-        local ST = ns.SoftTarget
-        local s = ST and ST.DB and ST.DB()
-        if s then
-            L:Card("Soft target arrows")
-            BindCheck(L, s, "markerPulse", "Pulse the arrows so they catch the eye", nil, ST.Refresh)
-            BindSlider(L, s, "markerPulseTime", "Pulse speed", { min = 0.2, max = 1.5, step = 0.05,
-                refresh = ST.Refresh, format = function(v) return string.format("%.2fs", v) end,
-                desc = "Seconds to dim, and as long again to come back." })
-            BindSlider(L, s, "markerPulseAlpha", "Pulse dims to", PctOpts(0.45, { min = 10, max = 90, step = 5,
-                refresh = ST.Refresh }))
-            L:EndCard()
-        end
     end
 
     -- ============================================================
@@ -1652,16 +1605,9 @@ RegisterPage("Nameplates", function(L)
         -- every part, freely: any corner of anything on the plate, on top
         -- of the spots the cards above give it (the texts are on Text)
         local side = TextSide()
-        local pcfg = d[side]
+        local pcfg = SideCfg(side)
         L:Card("Fine placement of the plate's parts")
-        local sideDD = UI.Field(L.current, "Plates", function(h)
-            return UI.Dropdown(h, { width = 200,
-                items = function() return { { text = "Enemy plates", value = "enemy" }, { text = "Friendly plates", value = "friendly" } } end,
-                selected = function() return TextSide() == "friendly" and "Friendly plates" or "Enemy plates" end,
-                selectedValue = TextSide,
-                onSelect = function(v) ZacUIDB.config.npTextSide = v RefreshConfig() end })
-        end, { width = 200 })
-        L:Add(sideDD, 8)
+        SideField(L, 8)
         local part = PartPick()
         local partDD = UI.Field(L.current, "Part", function(h)
             return UI.Dropdown(h, { width = 200,
@@ -1736,11 +1682,18 @@ RegisterPage("Nameplates", function(L)
         local reset = UI.Button(row, "Reset nameplates", { width = 170,
             tooltip = "Puts every nameplate setting back to ZacUI's defaults.",
             onClick = function()
-                ZacUIDB.nameplates = nil
-                NP.DB()
-                NPRefresh()
-                RefreshConfig()
-                Print("nameplate options reset to the defaults.")
+                -- (asked first: it takes the player's own plate styles and
+                -- NPC list with it)
+                UI.Confirm({ title = "Reset nameplates", destructive = true, acceptText = "Reset",
+                    text = "Put every nameplate setting back to ZacUI's defaults? Your plate styles and your NPC "
+                        .. "and cast lists go too.",
+                    onAccept = function()
+                        ZacUIDB.nameplates = nil
+                        NP.DB()
+                        NPRefresh()
+                        RefreshConfig()
+                        Print("nameplate options reset to the defaults.")
+                    end })
             end })
         reset:SetPoint("LEFT")
         if dc then
@@ -1802,8 +1755,216 @@ RegisterPage("Nameplates", function(L)
         end
     end
 
-    local function Tab_soft(L)
-        SoftTargetSection(L)
+    -- ============================================================
+    -- PLATE STYLES (2026-12-09, Zac: "i really want them to just be able
+    -- to basically make their own custom nameplates"): the player's own
+    -- plates, each worn by the kinds of unit and the creatures they pick
+    -- (NP_Core's PLATE STYLES). The picked one is set up below; its texts
+    -- and parts' spots are on the Text and Position tabs, which open on it.
+    -- ============================================================
+    local function KindsSummary(st)
+        local bits = {}
+        for _, k in ipairs(NP.STYLE_KINDS) do
+            if st.kinds and st.kinds[k.key] then bits[#bits + 1] = k.label:lower() end
+        end
+        local _, anyName = NP.StyleNames(st)
+        if anyName then bits[#bits + 1] = "named creatures" end
+        local who = (st.side == "friendly") and "friendly" or "enemy"
+        if #bits == 0 then return who .. " plates: nothing picked yet" end
+        return who .. ": " .. table.concat(bits, ", ")
+    end
+
+    local function Tab_styles(L)
+        local list = d.styles
+        local editing = SideStyle(TextSide())
+
+        L:Card("Plate styles")
+        L:Desc("Your own plates. A style is a whole plate of its own: what shows, its sizes, its texts' fonts, "
+            .. "colours and spots, and where every part sits. Pick which plates wear it: bosses, elites, "
+            .. "totems, players, or creatures by name. The first style on the list that fits a plate is the one "
+            .. "it wears. A plate no style fits keeps the enemy or friendly settings.")
+        local rowW = math.min(460, L:Room())
+        for i, st in ipairs(list) do
+            local row = UI.Holder(L.current)
+            row:SetSize(rowW, 18)
+            local del = UI.Button(row, "x", { width = 16, height = 14, size = F.SMALL, tooltip = "Deletes this style.",
+                onClick = function()
+                    UI.Confirm({ title = "Delete plate style", destructive = true, acceptText = "Delete",
+                        text = "Delete the style '" .. tostring(st.name) .. "'? The plates wearing it go back to the "
+                            .. ((st.side == "friendly") and "friendly" or "enemy") .. " settings.",
+                        onAccept = function()
+                            local _, at = NP.StyleById(st.id)
+                            if at then table.remove(list, at) end
+                            if TextSide() == "style:" .. tostring(st.id) then ZacUIDB.config.npTextSide = st.side end
+                            NPRefresh()
+                            RefreshConfig()
+                        end })
+                end })
+            del:SetPoint("TOPRIGHT", row, "TOPRIGHT", 0, -2)
+            local give = UI.Button(row, "Share", { width = 48, height = 14, size = F.SMALL,
+                tooltip = "This style as text to copy and send to someone.",
+                onClick = function() OpenStyleShare(st) end })
+            give:SetPoint("RIGHT", del, "LEFT", -4, 0)
+            local dup = UI.Button(row, "Copy", { width = 42, height = 14, size = F.SMALL,
+                tooltip = "A new style that starts as a copy of this one.",
+                onClick = function()
+                    local c = NP.NewStyle(tostring(st.name) .. " copy", st.side, st)
+                    PickSide("style:" .. tostring(c.id))
+                    NPRefresh()
+                end })
+            dup:SetPoint("RIGHT", give, "LEFT", -4, 0)
+            local up = UI.Button(row, "Up", { width = 30, height = 14, size = F.SMALL,
+                tooltip = "Moves this style one place up. With several for one plate, the higher one wins.",
+                onClick = function()
+                    if i <= 1 then return end
+                    list[i - 1], list[i] = list[i], list[i - 1]
+                    NPRefresh()
+                    RefreshConfig()
+                end })
+            up:SetPoint("RIGHT", dup, "LEFT", -4, 0)
+            if i <= 1 and up.SetEnabled then up:SetEnabled(false) end
+            local edit = UI.Button(row, "Edit", { width = 44, height = 14, size = F.SMALL,
+                tooltip = "Sets this style up below (and on the Text and Position tabs).",
+                onClick = function() PickSide("style:" .. tostring(st.id)) end })
+            edit:SetPoint("RIGHT", up, "LEFT", -4, 0)
+            local mine = editing == st
+            local label = (mine and "|cffffd100" or "") .. tostring(st.name) .. (mine and "|r" or "")
+                .. "  |cff888888" .. KindsSummary(st) .. "|r"
+            local cb = UI.Checkbox(row, label, st.on and true or false,
+                function(v)
+                    st.on = v and true or false
+                    NPRefresh()
+                end, { width = rowW - 16 - 48 - 42 - 30 - 44 - 4 * 5 - 8 })
+            cb:SetPoint("TOPLEFT", row, "TOPLEFT", 0, -2)
+            row:SetHeight(math.max(18, (cb:GetHeight() or 14) + 4))
+            L:Row(row, 21 + (cb._zExtraH or 0))
+        end
+        if #list == 0 then L:Desc("None yet.") end
+        local function New(side)
+            local st = NP.NewStyle(nil, side)
+            st.name = (side == "friendly" and "Friendly style " or "Enemy style ") .. tostring(st.id)
+            PickSide("style:" .. tostring(st.id))
+            NPRefresh()
+        end
+        local newEnemy = UI.Button(L.current, "New enemy style", { width = 130,
+            tooltip = "Starts as a copy of your enemy plates.", onClick = function() New("enemy") end })
+        local newFriend = UI.Button(L.current, "New friendly style", { width = 140,
+            tooltip = "Starts as a copy of your friendly plates.", onClick = function() New("friendly") end })
+        local bring = UI.Button(L.current, "Import", { width = 90,
+            tooltip = "Brings in a style someone shared with you.", onClick = function() OpenStyleShare(nil) end })
+        L:Flow({ newEnemy, newFriend, bring }, 8, 4)
+        L:EndCard()
+
+        if not editing then
+            L:Card("Set a style up")
+            L:Desc("Make a style above, or pick Edit on one, and it is set up here.")
+            L:EndCard()
+            return
+        end
+        local st, cfg = editing, editing.cfg
+        local friendly = st.side == "friendly"
+
+        L:Card(tostring(st.name))
+        local nameBox = UI.Field(L.current, "Name", function(h)
+            return UI.EditBox(h, { width = 240, text = tostring(st.name or ""),
+                onChange = function(t) if t ~= "" then st.name = t end end,
+                onEnter = function() RefreshConfig() end })
+        end, { width = 240 })
+        L:Add(nameBox, 8)
+        BindCheck(L, st, "on", "On", "Off: no plate wears it, and you can still set it up (the sample plates show it).")
+        BindDropdown(L, st, "side", "For", { { text = "Enemy plates", value = "enemy" },
+            { text = "Friendly plates", value = "friendly" } },
+            "Which side's plates it can be worn by.", function()
+                NP.SoundStyle(st)
+                NPRefresh()
+                RefreshConfig()
+            end)
+        L:Desc("The sample plates above show this style while it is picked here, on the Text tab and on the "
+            .. "Position tab." .. (friendly and " It is a friendly style: set the preview to show friendly plates." or ""))
+        L:EndCard()
+
+        L:Card("Worn by")
+        for _, k in ipairs(NP.STYLE_KINDS) do
+            BindCheck(L, st.kinds, k.key, k.label)
+        end
+        local namesBox = UI.Field(L.current, "Creatures by name or NPC id", function(h)
+            return UI.EditBox(h, { width = 320, text = st.names or "", hint = "Onyxia, Ragnaros, 11583",
+                onChange = function(t)
+                    st.names = t
+                    NPRefresh()
+                end })
+        end, { width = 320 })
+        L:Add(namesBox, 6)
+        local addT = UI.Button(L.current, "Add current target", { width = 140,
+            tooltip = "Adds the name of what you are targeting.",
+            onClick = function()
+                local n = UnitExists("target") and UnitName("target")
+                if not n then
+                    Print("target something first.")
+                    return
+                end
+                st.names = (st.names and st.names:match("%S")) and (st.names .. ", " .. n) or n
+                NPRefresh()
+                RefreshConfig()
+            end })
+        L:Row(addT, M.BUTTON_H + 4)
+        L:Desc("Separate names with commas. A plate wears the style if it is one of the kinds ticked or one of "
+            .. "these creatures.")
+        L:EndCard()
+
+        L:Card("What shows")
+        BindCheck(L, cfg, "nameShow", "Name")
+        BindCheck(L, cfg, "nameOnly", "Name only - no bar",
+            "Just the name, no health bar, cast bar or threat strip.")
+        BindCheck(L, cfg, "castbar", "Cast bar")
+        BindCheck(L, cfg, "levelShow", "Level on NPCs")
+        BindCheck(L, cfg, "percent", "Health percent")
+        BindCheck(L, cfg, "barClassColor", "Class colour player bars")
+        BindCheck(L, cfg, "nameClassColor", "Class colour player names")
+        L:EndCard()
+
+        L:Card("Size")
+        -- (enemy plates are one size in and out of a fight, as the Look tab's)
+        local function Sized()
+            if not friendly then cfg.combatWidth, cfg.combatHeight = cfg.width, cfg.height end
+            NPRefresh()
+        end
+        BindSlider(L, cfg, "width", "Bar width", { min = 30, max = 220, refresh = Sized, format = PX })
+        BindSlider(L, cfg, "height", "Bar height", { min = 2, max = 32, refresh = Sized, format = PX })
+        if friendly then
+            BindSlider(L, cfg, "combatWidth", "Bar width in combat", { min = 30, max = 220, format = PX })
+            BindSlider(L, cfg, "combatHeight", "Bar height in combat", { min = 2, max = 32, format = PX })
+        end
+        BindSlider(L, cfg, "castWidth", "Cast bar width", { min = 30, max = 220, format = PX })
+        BindSlider(L, cfg, "castHeight", "Cast bar height", { min = 2, max = 32, format = PX })
+        BindSlider(L, cfg, "markerSize", "Raid marker size", { min = 0, max = 32,
+            format = function(v) return v == 0 and "auto" or (v .. " px") end,
+            desc = "Auto is a shade taller than the bar." })
+        L:EndCard()
+
+        L:Card("Name and marker")
+        BindDropdown(L, cfg, "namePos", "Name", NAME_POS)
+        BindDropdown(L, cfg, "nameJustify", "Name alignment (inside)", NAME_JUSTIFY)
+        BindDropdown(L, cfg, "markerPos", "Raid marker", MARKER_POS)
+        BindSlider(L, cfg, "markerY", "Marker height above the bar", { min = 0, max = 40, format = PX })
+        BindSlider(L, cfg, "markerX", "Marker sideways", { min = -60, max = 60, format = PX })
+        L:EndCard()
+
+        L:Card("Its texts and parts")
+        L:Desc("Every text's font, size, colour and spot is on the Text tab, and every part's spot (cast bar, "
+            .. "its icon, raid marker, threat bar, aura row) on the Position tab. Both open on this style.")
+        local function Go(id)
+            ZacUIDB.config.tabs = ZacUIDB.config.tabs or {}
+            ZacUIDB.config.tabs.nameplates = id
+            RefreshConfig()
+        end
+        local toText = UI.Button(L.current, "Texts", { width = 90, onClick = function() Go("text") end })
+        local toPos = UI.Button(L.current, "Parts' spots", { width = 110, onClick = function() Go("pos") end })
+        L:Flow({ toText, toPos }, 8, 4)
+        L:EndCard()
+    end
+
+    local function Tab_crosshair(L)
         CrosshairSection(L)
     end
 
@@ -1813,8 +1974,9 @@ RegisterPage("Nameplates", function(L)
         { id = "text", label = "Text", build = Tab_text },
         { id = "anim", label = "Animation", build = Tab_anim },
         { id = "pos", label = "Position", build = Tab_pos },
+        { id = "styles", label = "Plate styles", build = Tab_styles },
         { id = "adv", label = "Advanced", build = Tab_adv },
-        { id = "soft", label = "Soft target & crosshair", build = Tab_soft },
+        { id = "crosshair", label = "Crosshair", build = Tab_crosshair },
         -- one creature / one spell at a time (Config_PagesNPLists.lua, loaded after this file)
         { id = "lists", label = "NPCs & casts", build = function(TL)
             local build = ns.Nameplates and ns.Nameplates.ListsTab

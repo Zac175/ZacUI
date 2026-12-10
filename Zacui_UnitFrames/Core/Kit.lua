@@ -212,7 +212,7 @@ end
 -- bar texture: five of them stack by their own height and spacing, which
 -- the kit's 100-tall box would overlap.)
 local KIND = {
-    player = "player", target = "target", focus = "target", softtarget = "target",
+    player = "player", target = "target", focus = "target",
     targettarget = "mini", focustarget = "mini", pet = "pet",
 }
 -- which frame key a cfg belongs to (a live frame's, a preview sample's: the

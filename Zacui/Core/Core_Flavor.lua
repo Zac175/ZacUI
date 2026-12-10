@@ -348,7 +348,7 @@ ns.FEATURE_FLAVORS = {
     { id = "uf_party_targets", part = "Zacui_UnitFrames", name = "Party targets (who each party member is targeting)",
       changed = { forever = "an enemy target's health shows in combat as the game hands it over (" .. SHOWN .. ")",
                   retail = "an enemy target's health shows in combat as the game hands it over (" .. SHOWN_R .. ")" } },
-    { id = "nameplates", part = "Zacui_Nameplates", name = "Nameplates (health, casts, threat, target arrows, soft target)",
+    { id = "nameplates", part = "Zacui_Nameplates", name = "Nameplates (health, casts, threat, target arrows)",
       changed = { forever = "enemy health bars, the percent, cast bars and the debuff row show in combat as the game hands them over ("
                   .. SHOWN .. "): bars jump instead of gliding, and a hidden cast wears the plain cast colour with no "
                   .. "cast alert, script or cast target (they need the spell's id or the caster's target)",

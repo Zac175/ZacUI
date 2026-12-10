@@ -25,8 +25,9 @@ local function Pieces(canvas, P)
     local f = set and set.plates and set.plates[1]
     if not (f and f:IsVisible()) then return nil end
     local d = N.DB()
-    local side = f.isFriend and "friendly" or "enemy"
-    local cfg = d[side]
+    -- the sample's settings: its side's, or the plate style being set up
+    local side = N.CfgKey(f)
+    local cfg = N.Cfg(f)
     if type(cfg) ~= "table" then return nil end
     local combat = f.isFriend and f._pvCombat
     local list = {}
@@ -83,7 +84,8 @@ local function Pieces(canvas, P)
                 set = function(w, h)
                     if w then cfg[wk] = w end
                     if h then cfg[hk] = h end
-                    if side == "enemy" then cfg.combatWidth, cfg.combatHeight = cfg.width, cfg.height end
+                    -- (enemy plates, and enemy styles, are one size in and out of a fight)
+                    if not f.isFriend then cfg.combatWidth, cfg.combatHeight = cfg.width, cfg.height end
                     Refresh()
                 end } }
     end

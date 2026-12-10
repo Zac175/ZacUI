@@ -889,7 +889,7 @@ local function TabGeneral(L)
     L:EndCard()
     ExtraCards(L, "general", key, cfg)
 
-    if not group and key ~= "softtarget" then
+    if not group then
         L:Card("When this frame shows")
         local vg, vs = Access(cfg, "visibility", nil)
         L:Add(UI.VisibilityPicker(L.current, { width = InnerWidth(L), get = vg, set = vs }), 8)

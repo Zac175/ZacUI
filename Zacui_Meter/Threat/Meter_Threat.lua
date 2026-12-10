@@ -725,9 +725,9 @@ local function DockOn()
     return t and t.dockUnderTarget and true or false
 end
 
-local function UFFrames()
+local function UFFrame()
     local fr = ns.frames
-    return fr and fr.target, fr and fr.softtarget
+    return fr and fr.target
 end
 
 -- the castbar to sit under: shown, and below its frame
@@ -740,17 +740,17 @@ local function CastbarBelow(uf)
 end
 
 function Threat.IsDocked(win)
-    return win ~= nil and win == attachedWin and DockOn() and (UFFrames()) ~= nil
+    return win ~= nil and win == attachedWin and DockOn() and UFFrame() ~= nil
 end
 
 function Threat.ApplyDock()
     local win = attachedWin
     if not win then return end
     local f, s = win.frame, win.settings
-    local tf, sf = UFFrames()
+    local tf = UFFrame()
     f:ClearAllPoints()
     if DockOn() and tf then
-        local under = CastbarBelow(tf) or CastbarBelow(sf) or tf
+        local under = CastbarBelow(tf) or tf
         f:SetPoint("TOP", under, "BOTTOM", 0, -DOCK_GAP)
     else
         f:SetPoint(s.point, UIParent, s.point, s.x, s.y)
@@ -758,14 +758,12 @@ function Threat.ApplyDock()
 end
 
 local function HookDock()
-    local tf, sf = UFFrames()
-    for _, uf in ipairs({ tf or false, sf or false }) do
-        local cb = uf and uf.Castbar
-        if cb and not dockHooked[cb] then
-            dockHooked[cb] = true
-            cb:HookScript("OnShow", function() if DockOn() then Threat.ApplyDock() end end)
-            cb:HookScript("OnHide", function() if DockOn() then Threat.ApplyDock() end end)
-        end
+    local tf = UFFrame()
+    local cb = tf and tf.Castbar
+    if cb and not dockHooked[cb] then
+        dockHooked[cb] = true
+        cb:HookScript("OnShow", function() if DockOn() then Threat.ApplyDock() end end)
+        cb:HookScript("OnHide", function() if DockOn() then Threat.ApplyDock() end end)
     end
 end
 

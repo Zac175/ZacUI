@@ -83,10 +83,13 @@ local CELL_STEP  = CELL + 2
 local GRID_BODY_W = (LEFT_W - 12) - (M.SCROLL_W + 2)
 local COLS       = math.max(1, math.floor((GRID_BODY_W + 2) / CELL_STEP))
 
--- Blizzard's question mark: fileID 134400 is what C_Macro reports for a
--- dynamic-icon macro, and the path is what their New flow passes in.
+-- The question mark: fileID 134400, what C_Macro reports for a dynamic-icon
+-- macro and what CreateMacro / EditMacro are given for one. (2026-12-09,
+-- Zac: "you have to pick an icon you shouldnt have to". The icon was passed
+-- as a full texture path, which the newer clients refuse - a new macro then
+-- only saved once a numbered icon was picked. CreateMacro takes a file ID or
+-- an icon's bare name; never a path.)
 local QMARK_ID    = 134400
-local QMARK_VALUE = "INTERFACE\\ICONS\\INV_MISC_QUESTIONMARK"
 
 local BOOK_SPELL = BOOKTYPE_SPELL or "spell"
 
@@ -614,7 +617,7 @@ local function Save(quiet)
             return false
         end
         -- Blizzard's New: CreateMacro(name, icon, body, perCharacter).
-        local ok, idx = pcall(CreateMacro, name, iconValue or QMARK_VALUE, body, tab == "character")
+        local ok, idx = pcall(CreateMacro, name, iconValue or QMARK_ID, body, tab == "character")
         if not ok or type(idx) ~= "number" or idx <= 0 then
             if not quiet then Flash("Couldn't create the macro.") end
             return false
@@ -687,7 +690,7 @@ local function StartNew()
         sel = nil
         isNew = true
         origName, origBody, origIcon = "", "", nil
-        iconTex, iconValue, iconChanged = QMARK_ID, QMARK_VALUE, false
+        iconTex, iconValue, iconChanged = QMARK_ID, QMARK_ID, false
         SetEditorText("", "")
         ShowIcon()
         UpdateCounter()
@@ -721,10 +724,8 @@ local function Duplicate()
         local name, _, body = GetMacroInfo(sel)
         if not name then return end
         local newName = UniqueName(name)
-        -- A "?" macro is created the way Blizzard's New creates one (by
-        -- path), so the copy stays dynamic too.
-        local icon = SelectedIcon(sel)
-        if not icon or icon == QMARK_ID then icon = QMARK_VALUE end
+        -- (a "?" macro's copy gets the question mark, so it stays dynamic)
+        local icon = SelectedIcon(sel) or QMARK_ID
         local ok, idx = pcall(CreateMacro, newName, icon, body or "", tab == "character")
         if not ok or type(idx) ~= "number" or idx <= 0 then
             Flash("Couldn't duplicate the macro.")
@@ -785,9 +786,9 @@ local function BuildIcons()
         seen[id] = true
         out[#out + 1] = { tex = tex, value = value, label = label, key = key }
     end
-    Add(QMARK_ID, QMARK_VALUE, "Dynamic icon",
+    Add(QMARK_ID, QMARK_ID, "Dynamic icon",
         "? question mark dynamic inv_misc_questionmark " .. QMARK_ID)
-    seen[string.lower(QMARK_VALUE)] = true
+    seen["interface\\icons\\inv_misc_questionmark"] = true   -- (its name in the lists below)
 
     if GetNumSpellTabs and GetSpellTabInfo and GetSpellBookItemTexture then
         for t = 1, GetNumSpellTabs() do
@@ -818,8 +819,8 @@ local function BuildIcons()
                 if n then
                     Add(n, n, "Icon " .. n, tostring(n))
                 elseif type(v) == "string" and v ~= "" then
-                    local path = "INTERFACE\\ICONS\\" .. v
-                    Add(path, path, v, string.lower(v))
+                    -- drawn from its path, given to the game by its name
+                    Add("INTERFACE\\ICONS\\" .. v, v, v, string.lower(v))
                 end
             end
         end

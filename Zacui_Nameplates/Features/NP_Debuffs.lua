@@ -457,8 +457,7 @@ function D.UnderHitsName(f, nameW)
     if used <= 0 then return false end
     local bw = f.health:GetWidth() or 0
     if bw <= 0 and NP.Dims then
-        local d = NP.DB()
-        bw = NP.Dims(f.isFriend and d.friendly or d.enemy) or 0
+        bw = NP.Dims(NP.Cfg(f)) or 0
     end
     return used > bw - nameW - 4
 end
@@ -507,8 +506,7 @@ local function UnderPad(f, group, width)
     if tw > 0 then
         local bw = (f.health and f.health:GetWidth()) or 0
         if bw <= 0 and NP.Dims then
-            local d = NP.DB()
-            bw = NP.Dims(f.isFriend and d.friendly or d.enemy) or 0
+            bw = NP.Dims(NP.Cfg(f)) or 0
         end
         local a = group.attach
         local need = (a == "bottomleft") and (width or 0) or bw

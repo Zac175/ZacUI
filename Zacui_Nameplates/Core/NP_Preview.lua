@@ -1,6 +1,6 @@
 -- NP_Preview - sample nameplates, built and painted by the engine's own
--- code (NP_Health, NP_Cast, NP_Threat, NP_Extras, NP_Debuffs, the soft
--- target's arrows, the HUD's cooldown row) from made-up facts instead of
+-- code (NP_Health, NP_Cast, NP_Threat, NP_Extras, NP_Debuffs, the HUD's
+-- cooldown row) from made-up facts instead of
 -- a unit. Two places use them:
 --   * the settings preview dock (Nameplates page, Config_PagesNameplates)
 --     - enemy, target, casting, friendly and important scenes, every
@@ -101,18 +101,18 @@ S.SCENES = {
           threat = { pct = 92 }, targetName = "Zacp", targetClass = "PALADIN",
           quest = true, x = 105, y = 0 },
     },
-    -- your target (with the BT/WW row and the soft target arrows) and the
+    -- your target (with the BT/WW row) and the
     -- plate next to it, faded behind it
     target = {
         { name = "Deathknight Captain", level = 61, hp = 62, mark = 8, combat = true,
           target = true, anyTarget = true,
           facts = { combat = true, status = 0, pct = 45, grouped = true },
           threat = { pct = 45 }, targetName = "Zaccw", targetClass = "WARRIOR",
-          debuffs = true, pack = true, auras = true, row = true, arrow = "cur", x = -110, y = 0 },
+          debuffs = true, pack = true, auras = true, row = true, x = -110, y = 0 },
         { name = "Skeletal Smith", level = 60, hp = 88, combat = true, anyTarget = true,
           facts = { combat = true, status = 0, pct = 30, grouped = true },
           threat = { pct = 30 }, targetName = "Zacp", targetClass = "PALADIN",
-          arrow = "next", x = 110, y = 0 },
+          x = 110, y = 0 },
     },
     -- the three cast bar colours: a cast, a channel, one that can't be
     -- interrupted (the first is interrupted on Replay)
@@ -211,8 +211,12 @@ function S.Fill(f, s, animate, castEntrance)
     f._priority = (s.priority and p and p.enabled) and true or false
     f._noFade = s.noFade and true or false
     f.isBoss = s.boss and true or false
+    -- the style the page is setting up, or the one this sample would wear
+    f._kind = s.boss and "boss" or (s.isPlayer and "player") or "normal"
+    f._unitName = s.name
+    NP.PickStyle(f)
     NP.LayoutFrame(f)
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
 
     NP.FillHealth(f, s.hp or 62, 100, "zui-sample")
     NP.FillName(f, s.name or "", s.isPlayer, s.class, s.level)
@@ -321,7 +325,7 @@ function S.ReplayCast(f, s, interrupt, token)
     local c = s.cast
     local cb = f.cast
     if not (c and cb) then return end
-    local cfg = f.isFriend and NP.DB().friendly or NP.DB().enemy
+    local cfg = NP.Cfg(f)
     if not cfg.castbar then return end
     if cb._zMotion and ns.Motion then ns.Motion.Stop(cb) end
     cb:Hide()
@@ -390,37 +394,6 @@ guard:RegisterEvent("PLAYER_REGEN_DISABLED")
 guard:SetScript("OnEvent", function() if rowHost then S.ReleaseRow() end end)
 
 -- ============================================================
--- THE SOFT TARGET ARROWS ON A SAMPLE
--- ============================================================
--- The soft target's own arrows (NP_SoftTarget's MakeArrow / StyleArrow)
--- over a sample plate, where the live ones would sit: "cur" over the
--- mob you are on, "next" over the picker's next mob.
-function S.Arrow(owner, f, which)
-    local ST = ns.SoftTarget
-    owner._pvArrows = owner._pvArrows or {}
-    local a = owner._pvArrows[f]
-    local s = ST and ST.DB and ST.DB()
-    local on = s and which and s.softTarget and s.softMarker
-        and (which == "cur" or s.nextUp)
-    if not on then
-        if a then a:Hide() end
-        return
-    end
-    if not a then
-        if not ST.MakeArrow then return end
-        a = ST.MakeArrow(nil, owner)
-        owner._pvArrows[f] = a
-    end
-    ST.StyleArrow(a, s)
-    local col = (which == "cur") and s.curColor or s.softColor
-    if col then a.tex:SetVertexColor(col[1], col[2], col[3]) end
-    a:SetFrameLevel((f:GetFrameLevel() or 1) + 30)
-    a:ClearAllPoints()
-    a:SetPoint("BOTTOM", f.markTop or f.name or f.health, "TOP", s.markerOffX or 0, s.markerOffY or 4)
-    a:Show()
-end
-
--- ============================================================
 -- THE ON-SCREEN PLATE (/zui plate, "Show on screen")
 -- ============================================================
 local P = {}
@@ -452,7 +425,6 @@ local function Fill()
     holder:SetSize(w, h)
     -- the BT/WW cooldown row, unless the dock has it right now
     if not rowHost then S.ShowRow(f, false) end
-    S.Arrow(holder, f, "cur")
 end
 
 function P.IsShown() return shown end

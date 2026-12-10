@@ -110,7 +110,8 @@ local function AcquireIcon(holder, i)
     else
         icon.tex:SetTexCoord(0.1, 0.9, 0.28, 0.72) -- wide crop for short icons
     end
-    AddPixelBorder(icon)
+    -- the plates' edge (NP_Threat's strip has the why)
+    AddPixelBorder(icon, nil, nil, "nameplates")
 
     icon.cd = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
     icon.cd:SetAllPoints()

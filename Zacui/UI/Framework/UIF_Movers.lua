@@ -2112,8 +2112,7 @@ end
 --     2. what the parts add (ns.UnderMap.Add(fn(each)): the unit frames,
 --        the action bars, the meter's windows, the raid mods' widgets, the
 --        aura displays). each(frame, "piece") names a piece that stands on
---        a window's layer (the soft-target arrows are on the dialog
---        layer); each(frame, "always") one with no box of its own;
+--        a window's layer; each(frame, "always") one with no box of its own;
 --     3. THE NET: every frame on the screen (a child of UIParent or of
 --        the pieces' holder) that ZacUI's code made, whoever forgot to
 --        list it - the hesitation plate, the raid chat toasts, the loot
@@ -2130,7 +2129,7 @@ end
 --   map is open is looked at in that same moment (its OnShow and
 --   SetFrameStrata are hooked once), not at the next quarter second.
 --   NEVER a window: a top-level frame, one on the dialog layers that is
---   not named a piece (PIECE_NAMES, or by its part), the few windows on
+--   not named a piece by its part, the few windows on
 --   lower layers (WINDOW_NAMES), anything the two map parts made;
 --   and never a frame that fills the screen (a holder, not a piece).
 --   IN A FIGHT a secure frame cannot change layer: it is left as it is and
@@ -2148,9 +2147,6 @@ do
     local BY_RANK = { "BACKGROUND", "LOW", "MEDIUM", "HIGH", "DIALOG", "FULLSCREEN", "FULLSCREEN_DIALOG", "TOOLTIP" }
     -- windows that are not top level and sit on a piece's layer
     local WINDOW_NAMES = { ZacUIJunkItems = true, ZacUIMeterBreakdown = true, ZacUITooltipMover = true }
-    -- pieces that stand on a window's layer (the target arrows over the nameplates are on the
-    -- dialog layer, to be over Readycheck's nameplate icons)
-    local PIECE_NAMES = { ZacUI_SoftTargetMarker = true, ZacUI_CurrentTargetMarker = true }
     local KID_DEPTH = 3
     local weak = { __mode = "k" }
     local lowered = setmetatable({}, weak)   -- piece -> { had, put, moved, kids = { [frame] = its own layer } }
@@ -2239,14 +2235,10 @@ do
         return l * sc, b * sc, (l + w) * sc, (b + h) * sc
     end
     -- ---- the open windows ----
-    local function NamedPiece(f)
-        local name = f.GetName and f:GetName()
-        return name ~= nil and PIECE_NAMES[name] == true
-    end
     -- l, b, r, t, rank of a window that is open now and can cover a piece; nil otherwise
     local function Open(f)
         if type(f) ~= "table" or not f.IsVisible or (f.IsForbidden and f:IsForbidden()) then return nil end
-        if not f:IsVisible() or (pieceSet[f] or pieces[f] or always[f] or NamedPiece(f)) then return nil end
+        if not f:IsVisible() or (pieceSet[f] or pieces[f] or always[f]) then return nil end
         local rank = Rank(f:GetFrameStrata())
         if rank < RANK.MEDIUM then return nil end
         if f.GetEffectiveAlpha and (f:GetEffectiveAlpha() or 1) < 0.05 then return nil end
@@ -2387,10 +2379,7 @@ do
     local function IsWindow(f)
         if pieces[f] or always[f] then return false end
         local name = f.GetName and f:GetName()
-        if name then
-            if PIECE_NAMES[name] then return false end
-            if WINDOW_NAMES[name] then return true end
-        end
+        if name and WINDOW_NAMES[name] then return true end
         if f.IsToplevel and f:IsToplevel() then return true end
         return Rank(f:GetFrameStrata()) >= RANK.DIALOG
     end
@@ -2661,7 +2650,6 @@ do
             end
         end
         for i = 1, #providers do pcall(providers[i], LookSafe) end
-        for name in pairs(PIECE_NAMES) do LookSafe(_G[name]) end
         local okNet, list = pcall(Net)
         if okNet and list then
             for i = 1, #list do LookSafe(list[i]) end

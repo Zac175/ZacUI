@@ -175,7 +175,7 @@ end
 
 function NP.LayoutCast(f)
     local d = DB()
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
     local cb = f.cast
 
     -- at rest before it moves: a cast bar mid-entrance would otherwise
@@ -307,7 +307,7 @@ function NP.CheckCast(f)
 
     -- the profile hid friendly cast bars entirely
     local d = DB()
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
     if not cfg.castbar then
         NP.StopCast(f)
         return

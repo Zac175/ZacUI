@@ -357,6 +357,10 @@ local function InitDB()
         -- choice, so it goes back to off (Options > Raid turns it on).
         if ns.db.raid then ns.db.raid.fitChat = false end
     end
+    if v < 22 then
+        -- (2026-12-09) soft targeting is gone from ZacUI, its frame with it
+        if ns.db.frames then ns.db.frames.softtarget = nil end
+    end
     -- Portraits follow the look when nothing was chosen (Config.lua,
     -- ns.PortraitOn, 2026-11-07): the old shipped `false` - every look's
     -- off - becomes nil, once, under any look; a `true` set by hand stays.
@@ -386,7 +390,7 @@ local function InitDB()
     -- the v7 clean-up above took an old copy away
     ns.DeepFill(ns.db.frames, ns.defaults.frames)
     ns.DeepFill(ns.db.blizzard, ns.defaults.blizzard)
-    ns.db._cfgVersion = 21
+    ns.db._cfgVersion = 22
     -- the game looks' stock style defaults (Kit.lua, Core_Look)
     if ns.FollowLookDefaults then ns.FollowLookDefaults() end
     -- A BRAND-NEW SAVE'S RAID FRAMES START SMALL (2026-12-05, Zac: "do you
@@ -519,7 +523,7 @@ local function Init()
 
     -- Single unit frames
     if ns.SpawnUnit then
-        for _, key in ipairs({ "player", "target", "targettarget", "pet", "softtarget" }) do
+        for _, key in ipairs({ "player", "target", "targettarget", "pet" }) do
             local cfg = ns.db.frames[key]
             if cfg and cfg.enabled then ns.SpawnUnit(key) end
         end

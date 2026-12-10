@@ -10,7 +10,6 @@ local ADDON, ns = ...
 -- Which "unit changed" events matter for each token
 local CHANGE_EVENT = {
     target     = "PLAYER_TARGET_CHANGED",
-    softtarget = "PLAYER_SOFT_ENEMY_CHANGED",
     focus      = "PLAYER_FOCUS_CHANGED",   -- TBC / Forever (Focus.lua; never spawned where there is none)
 }
 
@@ -18,7 +17,7 @@ local CHANGE_EVENT = {
 -- "player").
 local WA_NAME_SUFFIX = {
     player = "Player", target = "Target", targettarget = "TargetTarget", pet = "Pet",
-    softtarget = "SoftTarget", focus = "Focus", focustarget = "FocusTarget",
+    focus = "Focus", focustarget = "FocusTarget",
 }
 
 local function applyPosition(frame, cfg)
@@ -54,23 +53,6 @@ end
 local function setMoverState(frame, key, unlocked)
     ensureMover(frame, key)
     if InCombatLockdown() then return end -- visibility/UnitWatch changes only out of combat
-    if frame.unit == "softenemy" then
-        -- Mirrors the Target frame's rect exactly - there is nothing to
-        -- move, so move mode hides it instead of stacking a second mover
-        -- on top of the Target frame.
-        UnregisterAttributeDriver(frame, "state-visibility")
-        frame.moverTex:Hide(); frame.mover:Hide()
-        if unlocked then
-            frame:Hide()
-        else
-            local bc = ns.db.frames.target.borderColor
-            frame:SetBackdropBorderColor(ns.UI:FrameBorderColor(frame, bc))
-            RegisterAttributeDriver(frame, "state-visibility",
-                "[@target,exists] hide; [@softenemy,exists] show; hide")
-            ns.UpdateAll(frame)
-        end
-        return
-    end
     if unlocked then
         UnregisterUnitWatch(frame)
         frame:Show()
@@ -162,13 +144,8 @@ ns.UnitPollStep = Poll
 
 function ns.SpawnUnit(key)
     if ns.frames[key] then return ns.frames[key] end
-    -- "softtarget" is the frame key; the unit it watches is the client's
-    -- soft enemy (Tab-style acquire target while nothing is hard-targeted).
-    -- It BORROWS the Target frame's cfg wholesale, so it always looks
-    -- identical to the target frame - same size, colors, elements, texts -
-    -- and any Target restyle carries over automatically.
-    local cfg  = (key == "softtarget") and ns.db.frames.target or ns.db.frames[key]
-    local unit = (key == "softtarget") and "softenemy" or key
+    local cfg  = ns.db.frames[key]
+    local unit = key
     -- Global names deliberately match LibGetFrame's generic oUF patterns
     -- (^oUF_.-Player$, ^oUF_.-Target$, ^oUF_.-TargetTarget$): that library is
     -- how WeakAuras' "Anchored To: Unit Frames" classifies layouts, and these
@@ -184,12 +161,6 @@ function ns.SpawnUnit(key)
     -- (the pieces' one scale, Core.lua: before it is placed, so the spot is read in its units)
     if ns.ScreenK and ns.ScreenK() ~= 1 then f:SetScale(ns.ScreenK()) end
     applyPosition(f, cfg)
-    if key == "softtarget" and ns.frames.target then
-        -- Pinned to the Target frame's exact rect: they can never both be
-        -- visible, so the soft frame simply IS the target frame's slot.
-        f:ClearAllPoints()
-        f:SetAllPoints(ns.frames.target)
-    end
     ns.UI:FrameBackdrop(f, cfg.bgColor, cfg.borderColor)
     f:SetClampedToScreen(true)
 
@@ -198,18 +169,7 @@ function ns.SpawnUnit(key)
     f:SetAttribute("*type1", "target")
     f:SetAttribute("*type2", "togglemenu")
     f:RegisterForClicks("AnyUp")
-    if key == "softtarget" then
-        -- Clicking the soft-target frame HARD-TARGETS the soft enemy - a
-        -- secure unit click, so it works even in combat. A unit menu makes
-        -- no sense for a mob you haven't targeted: both buttons target.
-        f:SetAttribute("*type2", "target")
-        -- Visible only while soft-engaged WITHOUT a hard target. With a
-        -- hard target the real target frame owns the screen (and softenemy
-        -- collapses into it on this client anyway). A secure visibility
-        -- driver keeps show/hide combat-legal.
-        RegisterAttributeDriver(f, "state-visibility",
-            "[@target,exists] hide; [@softenemy,exists] show; hide")
-    elseif unit ~= "player" then
+    if unit ~= "player" then
         RegisterUnitWatch(f)
     end
 
@@ -239,10 +199,8 @@ function ns.SpawnUnit(key)
     f:HookScript("OnLeave", function(self) self.hovered = false; ns.UpdatePvP(self) end)
 
     -- targettarget (and focustarget) have no change event -> light poll
-    -- only while visible. softtarget polls too: UNIT_* events aren't
-    -- reliably routed to the "softenemy" token on this client, so the
-    -- 0.2s tick keeps HP honest.
-    if unit == "targettarget" or unit == "focustarget" or key == "softtarget" then
+    -- only while visible.
+    if unit == "targettarget" or unit == "focustarget" then
         ns.UnitPoll(f)
     end
 
@@ -250,7 +208,6 @@ function ns.SpawnUnit(key)
     f:SetMovable(true)
     f:RegisterForDrag("LeftButton")
     f:SetScript("OnDragStart", function(self)
-        if key == "softtarget" then return end -- pinned to the Target frame
         if not ns.db.locked and not InCombatLockdown() then self:StartMoving() end
     end)
     f:SetScript("OnDragStop", function(self)
@@ -267,7 +224,6 @@ function ns.SpawnUnit(key)
         if ns.RefreshMoveDialog then ns.RefreshMoveDialog() end
     end)
     f:SetScript("OnMouseDown", function(self)
-        if key == "softtarget" then return end
         if not ns.db.locked and ns.SelectMoveFrame then ns.SelectMoveFrame(key) end
     end)
 
@@ -276,7 +232,7 @@ function ns.SpawnUnit(key)
         -- size + position are protected on a secure frame; only touch them out of
         -- combat (the cosmetic restyle below is always safe). Prevents
         -- ADDON_ACTION_BLOCKED if settings change mid-combat.
-        if not InCombatLockdown() and key ~= "softtarget" then
+        if not InCombatLockdown() then
             self:SetSize(cfg.width, cfg.height)
             applyPosition(self, cfg)
         end
@@ -300,7 +256,7 @@ function ns.SpawnUnit(key)
     -- the frame's visibility rule (cfg.visibility, ZacUI's visibility shape):
     -- one evaluator, alpha only, composed with the offline dim (Elements.lua)
     local Zv = ns.ZUI or _G.ZacUI
-    if key ~= "softtarget" and Zv and Zv.Visibility then
+    if Zv and Zv.Visibility then
         Zv.Visibility.Register(f, function() return f.cfg and f.cfg.visibility end,
             { control = "gate", onChange = ns.VisibilityApply })
     end

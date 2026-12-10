@@ -285,13 +285,6 @@ ns.defaults = {
             raidAnchor = "TOP", raidX = 0, raidY = 0, pvpAnchor = "BOTTOM", pvpX = 0, pvpY = 2, rezAnchor = "CENTER", rezX = 0, rezY = 0,
             cbAnchor = "BELOW", cbX = 0, cbY = -2, cbWidth = 0, cbHeight = 0,
         },
-        -- Soft Target frame: shown while soft-engaged with no hard target;
-        -- clicking it hard-targets the mob (secure, combat-legal). It has NO
-        -- styling of its own - SpawnUnit borrows the Target frame's cfg
-        -- wholesale and pins the frame onto the Target frame's exact rect,
-        -- so it is always a pixel-perfect twin. Only the enable flag lives
-        -- here. (Style keys seeded into saves by an earlier build are inert.)
-        softtarget = { enabled = true },
         targettarget = {
             enabled = true, width = 96, height = 24, point = "CENTER", x = 400, y = -170,
             power = false, name = true, showBuffs = false, showDebuffs = false, castbar = false, healPrediction = false, healthText = "none", rangeFade = true,

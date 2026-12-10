@@ -9,6 +9,7 @@
 --   ns.CVar.Get(name)                     GetCVar, nil when unknown
 --   ns.CVar.Hold(name, value, owner)      a value borrowed for a while
 --   ns.CVar.Release(name, owner)          ...and handed back
+--   ns.CVar.Restore(name, owner)          one CVar a feature set goes back
 --   ns.CVar.RestoreOwner(owner)           a feature turned off: its CVars go back
 --   ns.CVar.RestoreAll()                  everything ZacUI changed goes back
 --   ns.CVar.Uninstall()                   RestoreAll, every Zacui_* addon off;
@@ -238,7 +239,7 @@ local function RestoreRoot(root, r, pick)
     if not root then return 0 end
     if root.held then
         for key, h in pairs(root.held) do
-            if pick(h.o) then
+            if pick(h.o, key) then
                 EndHold(root, key, h, true)
                 n = n + 1
             end
@@ -247,7 +248,7 @@ local function RestoreRoot(root, r, pick)
     end
     if root.cvar then
         for key, e in pairs(root.cvar) do
-            if pick(e.o) then
+            if pick(e.o, key) then
                 if RestoreEntry(root, r, key, e) then n = n + 1 end
                 root.cvar[key] = nil
             end
@@ -268,6 +269,21 @@ local function Everywhere(pick)
         if next(c) == nil then r.chars[guid] = nil end
     end
     return n
+end
+
+-- One CVar a feature set goes back (while it still holds ZacUI's value),
+-- its record entry gone: a feature standing down part of what it set
+-- while the rest of its owner stays.
+function CVar.Restore(name, owner)
+    if uninstalled or type(name) ~= "string" then return false end
+    local key = name:lower()
+    local root, r = Root(name)
+    local e = root and root.cvar and root.cvar[key]
+    if not e or (owner ~= nil and e.o ~= nil and e.o ~= owner) then return false end
+    local done = RestoreEntry(root, r, key, e)
+    root.cvar[key] = nil
+    if next(root.cvar) == nil then root.cvar = nil end
+    return done
 end
 
 function CVar.RestoreOwner(owner)
@@ -315,11 +331,23 @@ function CVar.OwnerOff(owner)
     return false
 end
 
+-- CVars no part of ZacUI sets any more: what an older version left in
+-- them goes back at the login pass, whoever the owner (lower-case names).
+-- (2026-12-09, Zac: "completely remove the soft targeting from zui" - the
+-- game's soft-target settings are the player's again.)
+local RETIRED = {
+    softtargetenemy = true, softtargetwithlocked = true, softtargetmatchlocked = true,
+    softtargeticonenemy = true, softtargeticongameobject = true, softtargetinteract = true,
+    softtargeticoninteract = true, softtargetenemyrange = true, softtargetenemyarc = true,
+    softtargetforce = true, softtargetnameplateenemy = true, softtargetnameplatesize = true,
+}
+
 -- At login, out of combat: what an owner that is off this session left
--- behind goes back. Returns how many CVars were written.
+-- behind goes back, and what a retired feature left. Returns how many
+-- CVars were written.
 function CVar.LoginPass()
     if uninstalled then return 0 end
-    return Everywhere(function(o) return CVar.OwnerOff(o) end)
+    return Everywhere(function(o, key) return RETIRED[key] or CVar.OwnerOff(o) end)
 end
 
 -- ============================================================

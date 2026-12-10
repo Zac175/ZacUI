@@ -64,7 +64,11 @@ function NP.BuildThreat(f)
     local w = Col("windowBg")
     bg:SetColorTexture(w.r, w.g, w.b, 0.85)
     tb.bg = bg
-    AddPixelBorder(tb)
+    -- the plates' edge, like the health and cast bars: with no look named
+    -- the border followed the Blizzard windows' look, and a game-window
+    -- rim on a 6px strip spilled its corners out as stray bracket lines
+    -- (2026-12-09, Zac: "it like draws weird lines")
+    AddPixelBorder(tb, nil, nil, "nameplates")
 
     -- FONT AT BIRTH, same rule as every other plate string. The text
     -- rides the strip's BOTTOM EDGE, right-aligned: its midline on the
@@ -244,8 +248,7 @@ function NP.UpdateThreat(f, have, isTanking, status, pct)
         tb:Hide()
         return
     end
-    local isTarget = NP.IsEffectiveTarget and NP.IsEffectiveTarget(unit, d)
-        or UnitIsUnit(unit, "target")
+    local isTarget = UnitIsUnit(unit, "target")
     if t.targetOnly and not isTarget then
         tb:Hide()
         return

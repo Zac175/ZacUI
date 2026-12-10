@@ -540,6 +540,21 @@ local function ApplyHesitation(icon, name, onCd)
     W.SetPop(icon, st == "noob" and 1.3 or (first and 1.15) or 1)
 end
 
+-- None of the call-out: a trinket whose buff is running was just used, so
+-- WAIT, the shortfall, the glows and the size-up all go (2026-12-09, Zac:
+-- "why does it still say wait when i used the trinket?" - the buff's pass
+-- never asked Hesitation, so the last WAIT stayed on the icon).
+local function ClearHesitation(icon)
+    if icon.texts.wait then icon:SetText("wait", "") end
+    if icon.texts.short then icon:SetText("short", "") end
+    if icon.glows.hReady then
+        icon:SetGlow("hReady", false)
+        icon:SetGlow("hNoRage", false)
+        icon:SetGlow("hNoob", false)
+    end
+    if icon._pop then W.SetPop(icon, 1) end
+end
+
 local function UpdateSpellIcon(icon, def)
     local sp = S.spells[def.spell]
     local cd = S.cds[def.spell]
@@ -1761,6 +1776,7 @@ local function ShowTrinketBuff(f, b)
     f:SetDesat(false)
     f.buffRef = b
     f.trinketCd = nil
+    ClearHesitation(f)
 end
 
 -- A buff that is up more than once at the same time - Crusader on both

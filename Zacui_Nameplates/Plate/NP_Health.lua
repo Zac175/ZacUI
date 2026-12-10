@@ -67,17 +67,17 @@ function NP.SetDef(f, key, p, to, rp, x, y, j, p2, to2, rp2, x2, y2)
     if not t then t = {} D[key] = t end
     t.point, t.to, t.relPoint, t.x, t.y, t.justify = p, to, rp, x, y, j
     t.point2, t.to2, t.relPoint2, t.x2, t.y2 = p2, to2, rp2, x2, y2
-    -- the page's pickers show the effective default of the side last laid out
-    local side = f.isFriend and "friendly" or "enemy"
+    -- the page's pickers show the effective default of the side (or the
+    -- style) last laid out
+    local side = NP.CfgKey(f)
     NP._lastDef = NP._lastDef or {}
     NP._lastDef[side] = D
     return t
 end
 
--- the side's saved spec for one element (nil: none)
+-- the plate's saved spec for one element (its style's or its side's; nil: none)
 function NP.AnchorSpec(f, key)
-    local d = DB()
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
     local a = cfg and cfg.anchors
     return type(a) == "table" and a[key] or nil
 end
@@ -185,8 +185,6 @@ function NP.BuildHealth(f)
     --
     -- EVERY EDGE OF THIS PLATE IS SPOKEN FOR, so the marker goes INSIDE
     -- the bar, flush left. The survey that settled it:
-    --   above centre  - Readycheck's soft-target arrows, 24x24, pinned
-    --                   4px over the name and enabled
     --   above +20..58 - Readycheck aura groups (armorextra, overpower,
     --                   execute)
     --   left  x=-78   - Readycheck's taunt icon
@@ -250,7 +248,7 @@ end
 -- grows friendly plates in combat), so it must be idempotent.
 function NP.LayoutFrame(f)
     local d = DB()
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
     local w, h = NP.FrameDims(f)
 
     f:SetSize(w, h)
@@ -339,8 +337,10 @@ function NP.LayoutFrame(f)
     f._iconOverhang = overhang
 
     -- only_thename: friendlies are a floating class-colored name, no
-    -- bar at all - the profile's whole friendly look
-    f.nameOnly = (f.isFriend and cfg.nameOnly) and true or false
+    -- bar at all - the profile's whole friendly look. (2026-12-09) Any
+    -- plate style can be one too, enemies' included (the enemy side's own
+    -- switch is never on).
+    f.nameOnly = cfg.nameOnly and true or false
     -- NAME INSIDE (namePos "inside"): the name sits in the bar between
     -- the level (left) and the health percent (right). It has to ride the
     -- bar frame, or the bar draws over it.
@@ -376,6 +376,9 @@ function NP.LayoutFrame(f)
 
     local ApplyNPFont = NP.ApplyNPFont
     ApplyNPFont(f.name, cfg.nameFont, cfg.nameSize)
+    -- (2026-12-09) the name can be switched off; what hangs off it keeps
+    -- its spot
+    f.name:SetShown(cfg.nameShow ~= false)
     ApplyNPFont(f.level, cfg.levelFont, (cfg.levelSize or cfg.nameSize))
     ApplyNPFont(f.percent, cfg.percentFont, cfg.percentSize or cfg.nameSize)
     local pc = cfg.percentColor
@@ -426,23 +429,7 @@ function NP.LayoutFrame(f)
     end
     NP.Place(f, f.raidIconFrame, "raidMarker", rdef)
 
-    -- The top of what sits over the bar (the name, or a marker above
-    -- it). The soft-target arrows stand on this, so with the name inside
-    -- the bar they clear the marker instead of covering it.
-    if not f.markTop then
-        f.markTop = CreateFrame("Frame", nil, f)
-        f.markTop:SetSize(1, 1)
-    end
     f._markerLevel = (mpos == "level" and not f.nameOnly) and ri or nil
-    f.markTop:ClearAllPoints()
-    local half = math.ceil(ri / 2)
-    if f.nameOnly then
-        f.markTop:SetPoint("BOTTOM", f.name, "TOP", 0, 0)
-    elseif f._nameInside then
-        f.markTop:SetPoint("BOTTOM", f.health, "TOP", 0, (mpos == "above") and (my + half) or 0)
-    else
-        f.markTop:SetPoint("BOTTOM", f.name, "TOP", 0, (mpos == "above") and (ri + 1) or 0)
-    end
 
     NP.MarkerLevel(f)
 
@@ -503,9 +490,8 @@ end
 
 -- Is there an icon row over the plate's middle? Readycheck's nameplate
 -- auras (only while Readycheck is loaded and they are on) or a centre
--- group of ZacUI's own debuff groups, read from their saved settings like
--- the soft-target arrows do (NP_SoftTarget's AuraClearance): an enabled
--- centre group whose icons reach above the bar's top (half a 20 px bar).
+-- group of ZacUI's own debuff groups, read from their saved settings: an
+-- enabled centre group whose icons reach above the bar's top (half a 20 px bar).
 -- Asked at layout time only.
 function NP.IconRowOver()
     local function reaches(c)
@@ -665,7 +651,7 @@ local function FillHiddenHealth(f, hp, hpMax)
     bar._zsv, bar._zsg, bar._zsm, bar._max = nil, nil, nil, nil
     f._pctShown = nil
     if not ns.ShowBar(bar, hp, hpMax) then return end
-    local cfg = f.isFriend and DB().friendly or DB().enemy
+    local cfg = NP.Cfg(f)
     local pct = cfg.percent and not f.nameOnly and ns.HealthPercent(f.unit) or nil
     if pct ~= nil and ns.ShowText(f.percent, "%.0f%%", pct) then
         local a = ns.HealthAlpha(f.unit, 0.9995)
@@ -708,7 +694,7 @@ function NP.FillHealth(f, hp, hpMax, guid)
     -- raid AoE health moves many times a second and the whole percent
     -- usually does not. false = "showing nothing", so the first pass on
     -- a new frame (nil) always writes.
-    local cfg = f.isFriend and DB().friendly or DB().enemy
+    local cfg = NP.Cfg(f)
     local pct = false
     if cfg.percent and hp < hpMax and not f.nameOnly then
         local fmt = cfg.formats and cfg.formats.percent
@@ -821,8 +807,7 @@ end
 -- The name's colour and the level from the facts (name text: nil keeps
 -- what is there) - live plates above, the preview's samples directly.
 function NP.FillName(f, name, isPlayer, class, lvl)
-    local d = DB()
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
     if name then f.name:SetText(name) end
 
     -- the profile class-colored friendly NAMES but not enemy names
@@ -1035,7 +1020,7 @@ function NP.UpdateColor(f, fk)
         r, g, b = t[1], t[2], t[3]
     elseif isPlayer then
         -- the profile class-colored PLAYER BARS on both sides
-        local cfg = f.isFriend and d.friendly or d.enemy
+        local cfg = NP.Cfg(f)
         if cfg.barClassColor then
             local class
             if fk then class = fk.class else local _ _, class = UnitClass(unit) end

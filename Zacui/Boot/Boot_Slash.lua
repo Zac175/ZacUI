@@ -613,15 +613,6 @@ SlashCmdList["ZACUI"] = function(msg)
             Print("the crosshair module did not load.")
         end
         return
-    elseif cmd == "soft" then
-        -- The soft-target lab (NP_SoftTarget): /zui soft dump | grassy |
-        -- set <CVar> <value> | off. Bare prints the current values.
-        if ns.SoftTarget and ns.SoftTarget.Slash then
-            ns.SoftTarget.Slash(rest)
-        else
-            Print("the soft-target module did not load.")
-        end
-        return
     elseif cmd == "movetip" then
         ToggleTipMover()
         return

@@ -28,6 +28,26 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.27", date = "2026-12-09", title = "Nameplates of your own",
+        sections = {
+            { type = "added", items = {
+                { "Nameplates: plate styles, whole plates of your own for bosses, elites, rares, totems, pets, players or creatures by name, each with its own sizes, texts and spots, and shared as text.", feature = "nameplates" },
+                { "Nameplates: the name can be switched off on enemy and friendly plates.", feature = "nameplates" },
+            } },
+            { type = "changed", items = {
+                { "Nameplates: sizes and texts can be copied onto any of your plates, and resetting the nameplates asks first.", feature = "nameplates" },
+            } },
+            { type = "fixed", items = {
+                { "Nameplates: the threat bar and the small aura icons no longer draw stray lines round them.", feature = "nameplates" },
+                { "Macros: a new macro no longer needs an icon picked before it can be saved.", feature = "windows" },
+                { "Warrior HUD: a trinket no longer says WAIT once you have used it.", feature = "hud_warrior" },
+            } },
+            { type = "removed", items = {
+                "Soft targeting: ZacUI no longer turns it on or marks it, and its arrows, its frame and its settings are gone. The game's own soft target settings go back to how you had them.",
+            } },
+        },
+    },
+    {
         version = "3.0.26", date = "2026-12-08", title = "Rings, rounded windows, and much more of ZacUI yours to set",
         sections = {
             { type = "added", items = {

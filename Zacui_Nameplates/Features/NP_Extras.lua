@@ -306,7 +306,7 @@ function NP.LayoutExtras(f)
     NP.ApplyNPFont(f.targetName, tnf, tonumber(tnf and tnf.size) or 8)
 
     -- the quest mark wears the name's font
-    local qcfg = f.isFriend and d.friendly or d.enemy
+    local qcfg = NP.Cfg(f)
     NP.ApplyNPFont(f.quest, qcfg.nameFont, qcfg.nameSize)
     if f._nameInside then
         -- the name is inside the bar: the quest mark goes just outside it

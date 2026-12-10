@@ -97,6 +97,10 @@ local DEFAULTS = {
         nameFont = {}, levelFont = {}, percentFont = {}, castFont = {},
         nameColor = { 1, 1, 1, 0.95 },     -- names that are not class coloured
         percentColor = { 1, 1, 1, 1 },
+        -- (2026-12-09, plate styles) the name can be hidden, and a style
+        -- for enemies can be a name with no bar
+        nameShow = true,
+        nameOnly = false,
     },
     friendly = {
         nameOnly = true,                   -- only_thename: the profile
@@ -117,7 +121,10 @@ local DEFAULTS = {
         nameFont = {}, levelFont = {}, percentFont = {}, castFont = {},
         nameColor = { 1, 1, 1, 0.95 },
         percentColor = { 1, 1, 1, 1 },
+        nameShow = true,
     },
+    -- (2026-12-09) the player's own plates, by kind of unit (PLATE STYLES)
+    styles = {},
     reaction = {                           -- out-of-combat bar colors
         hostile  = { 0.92, 0.15, 0.15 },
         neutral  = { 1.00, 0.80, 0.00 },
@@ -182,13 +189,8 @@ local DEFAULTS = {
         noFadeNames = "",
         scale = 1.15,                      -- target plate grows by this
         -- Hold the fade and size cue to combat. Off by default because
-        -- the neon always applied out of combat too; on stops the soft
-        -- pick from making plates pulse as you walk past mobs.
+        -- the neon always applied out of combat too.
         combatOnly = false,
-        -- 1.15 action targeting: with no hard target, "softenemy" is
-        -- what your abilities will actually hit, so it wears the full
-        -- target treatment instead of no plate being highlighted at all.
-        softTarget = true,
     },
     -- PRIORITY MOBS: plates for the mobs named here never fade, grow to
     -- `scale`, draw above every other plate and take `color` - for the
@@ -481,7 +483,7 @@ local function DB()
     -- exactly where a fresh install does),
     -- and only if the pair still holds the untouched shipped values - a
     -- fade the user set themselves, on or off, survives. scale and
-    -- softTarget are new keys, so CopyDefaults below seeds them.
+    -- the new keys are seeded by CopyDefaults below.
     if d._rev == 4 then
         local t = d.target
         if t and t.nonTargetFade == false
@@ -582,6 +584,15 @@ local function DB()
         ns.Look.FollowDefaults(d, DEFAULTS, NP.STOCK_DEFAULTS, "nameplates")
     end
     CopyDefaults(DEFAULTS, d)
+    -- (2026-12-09) soft targeting is gone from ZacUI: its settings with it
+    -- (the game's soft-target CVars go back at login: Core_CVar's RETIRED)
+    d.softTarget = nil
+    if type(d.target) == "table" then d.target.softTarget = nil end
+    -- the player's plate styles: each one's settings filled from its
+    -- side's defaults (a key added after the style was made)
+    for i = #d.styles, 1, -1 do
+        if not NP.SoundStyle(d.styles[i]) then table.remove(d.styles, i) end
+    end
     -- npc colors seed ONCE from the ported Plater table (they are user
     -- data, not defaults - a deleted entry must stay deleted, so no
     -- CopyDefaults refill).
@@ -1104,6 +1115,236 @@ local function IsFriend(unit)
     return UnitIsFriend("player", unit) and true or false
 end
 
+-- ============================================================
+-- PLATE STYLES (2026-12-09, Zac: "i really want them to just be able to
+-- basically make their own custom nameplates")
+-- ============================================================
+-- A style is a plate of the player's own making: a name, which plates
+-- wear it (the side - enemy or friendly - and the kinds of unit and / or
+-- creature names) and its own copy of everything a side has (sizes, what
+-- shows, the texts' fonts, colours and spots, every part's spot). The
+-- first style on the list that a plate fits is what it wears; a plate no
+-- style fits wears its side's settings, exactly as before styles were.
+--   d.styles = { { id, name, on, side, kinds = { boss = true, ... },
+--                  names = "Onyxia, 11583", cfg = { side's keys } }, ... }
+-- Everything that reads "this plate's side settings" asks NP.Cfg(f).
+NP.STYLE_KINDS = {
+    { key = "boss",   label = "Bosses" },
+    { key = "rare",   label = "Rares" },
+    { key = "elite",  label = "Elites" },
+    { key = "normal", label = "Normal mobs" },
+    { key = "minor",  label = "Minor mobs and critters" },
+    { key = "player", label = "Players" },
+    { key = "pet",    label = "Pets and minions" },
+    { key = "totem",  label = "Totems" },
+}
+
+-- the creature type a totem has, in every client language
+local TOTEM_TYPE = { ["Totem"] = true, ["Tótem"] = true, ["Тотем"] = true, ["토템"] = true,
+    ["图腾"] = true, ["圖騰"] = true }
+
+-- A unit's kind, read once when its plate is handed out.
+function NP.UnitKind(unit, isBoss)
+    if not unit then return "normal" end
+    if UnitIsPlayer(unit) then return "player" end
+    local ctype = UnitCreatureType and UnitCreatureType(unit)
+    if ctype and TOTEM_TYPE[ctype] then return "totem" end
+    if UnitPlayerControlled and UnitPlayerControlled(unit) then return "pet" end
+    if isBoss then return "boss" end
+    local c = UnitClassification and UnitClassification(unit)
+    if c == "worldboss" then return "boss" end
+    if c == "rare" or c == "rareelite" then return "rare" end
+    if c == "elite" then return "elite" end
+    if c == "trivial" or c == "minus" then return "minor" end
+    return "normal"
+end
+
+-- a style's names, as a set (lower-cased names and npc ids), rebuilt only
+-- when the text changes
+local nameSets = setmetatable({}, { __mode = "k" })
+local function NameSet(st)
+    local text = type(st.names) == "string" and st.names or ""
+    local c = nameSets[st]
+    if c and c.text == text then return c.set, c.any end
+    local set, any = {}, false
+    for piece in text:gmatch("[^,\n]+") do
+        piece = piece:gsub("^%s+", ""):gsub("%s+$", "")
+        if piece ~= "" then
+            local id = tonumber(piece)
+            if id then set[id] = true else set[piece:lower()] = true end
+            any = true
+        end
+    end
+    nameSets[st] = { text = text, set = set, any = any }
+    return set, any
+end
+NP.StyleNames = NameSet
+
+-- Does this style take a plate with these facts? (friend: the side;
+-- kind: NP.UnitKind; name / npcId: the unit's)
+function NP.StyleTakes(st, friend, kind, name, npcId)
+    if type(st) ~= "table" or not st.on or type(st.cfg) ~= "table" then return false end
+    if (st.side == "friendly") ~= (friend and true or false) then return false end
+    if kind and type(st.kinds) == "table" and st.kinds[kind] then return true end
+    local set, any = NameSet(st)
+    if not any then return false end
+    if npcId and set[npcId] then return true end
+    return (name and set[name:lower()]) and true or false
+end
+
+-- the style a settings window is showing on the sample plates (it wears
+-- every sample of its side): set by the Nameplates page
+NP.PreviewStyle = nil
+
+-- Settle which settings a plate wears. Live plates: on hand-out and on
+-- every settings change; samples: on every paint.
+function NP.PickStyle(f)
+    local d = DB()
+    local friend = f.isFriend and true or false
+    local cfg, key = friend and d.friendly or d.enemy, friend and "friendly" or "enemy"
+    local pv = f.preview and NP.PreviewStyle
+    if pv then
+        -- (on or off: the one being set up is the one the samples show)
+        if type(pv.cfg) == "table" and (pv.side == "friendly") == friend then
+            cfg, key = pv.cfg, "style:" .. tostring(pv.id)
+        end
+    elseif type(d.styles) == "table" then
+        for _, st in ipairs(d.styles) do
+            if NP.StyleTakes(st, friend, f._kind, f._unitName, f.npcId) then
+                cfg, key = st.cfg, "style:" .. tostring(st.id)
+                break
+            end
+        end
+    end
+    f._cfg, f._cfgKey, f._cfgOf, f._cfgFriend = cfg, key, d, friend
+    return cfg
+end
+
+-- THE PLATE'S SIDE SETTINGS: its style's, or its side's. Hot (every
+-- colour and health update): two comparisons once settled.
+function NP.Cfg(f)
+    if f._cfg and f._cfgOf == ZacUIDB.nameplates and f._cfgFriend == (f.isFriend and true or false) then
+        return f._cfg
+    end
+    return NP.PickStyle(f)
+end
+
+-- the key a plate's settings are filed under ("enemy", "friendly" or
+-- "style:<id>"): the spots the page's pickers show
+function NP.CfgKey(f)
+    NP.Cfg(f)
+    return f._cfgKey
+end
+
+-- the style with this id, and its place on the list
+function NP.StyleById(id)
+    local list = DB().styles
+    if type(list) ~= "table" then return nil end
+    for i, st in ipairs(list) do
+        if tostring(st.id) == tostring(id) then return st, i end
+    end
+    return nil
+end
+
+-- deep copy (a style's settings start as a copy of its side's)
+local function Copy(v)
+    if type(v) ~= "table" then return v end
+    local t = {}
+    for k, x in pairs(v) do t[k] = Copy(x) end
+    return t
+end
+NP.CopyTable = Copy
+
+-- A new style: its side's settings as they are now, and nothing picked
+-- yet to wear it. from: another style to copy instead.
+function NP.NewStyle(name, side, from)
+    local d = DB()
+    d.styles = d.styles or {}
+    d.styleSerial = (tonumber(d.styleSerial) or 0) + 1
+    side = (side == "friendly") and "friendly" or "enemy"
+    local st = {
+        id = d.styleSerial, name = name or ("Style " .. d.styleSerial), on = true,
+        side = side, kinds = {}, names = "",
+        cfg = Copy(from and from.cfg or d[side]),
+    }
+    if from then
+        st.side = from.side
+        st.kinds = Copy(from.kinds or {})
+        st.names = from.names or ""
+    end
+    d.styles[#d.styles + 1] = st
+    return st
+end
+
+-- plain data only (numbers, strings, true/false and tables of them, a few
+-- levels deep): what a shared style may carry
+local function Plain(v, depth)
+    local t = type(v)
+    if t == "number" or t == "string" or t == "boolean" then return v end
+    if t ~= "table" or depth > 5 then return nil end
+    local out = {}
+    for k, x in pairs(v) do
+        local kt = type(k)
+        if kt == "string" or kt == "number" then
+            local c = Plain(x, depth + 1)
+            if c ~= nil then out[k] = c end
+        end
+    end
+    return out
+end
+
+-- A style as text to copy and send (ZacUI's share string).
+local STYLE_SHARE = "ZacUIPlateStyle"
+function NP.ShareStyle(st)
+    local P = ns.Profiles
+    if not (P and P.PackString and type(st) == "table") then return nil end
+    return P.PackString(STYLE_SHARE, { style = {
+        name = tostring(st.name or "Style"), side = st.side == "friendly" and "friendly" or "enemy",
+        kinds = Plain(st.kinds or {}, 1), names = type(st.names) == "string" and st.names or "",
+        cfg = Plain(st.cfg or {}, 1),
+    } })
+end
+
+-- -> the new style (added at the end of the list, switched off: it shows
+-- on no plate until it is ticked), or nil and why not
+function NP.ImportStyle(text)
+    local P = ns.Profiles
+    if not (P and P.UnpackString) then return nil, "sharing is not available" end
+    local data, err = P.UnpackString(STYLE_SHARE, text)
+    if not data then return nil, err end
+    local src = type(data) == "table" and data.style
+    if type(src) ~= "table" then return nil, "this is not a plate style" end
+    local d = DB()
+    d.styleSerial = (tonumber(d.styleSerial) or 0) + 1
+    local st = NP.SoundStyle({
+        id = d.styleSerial, name = type(src.name) == "string" and src.name or nil, on = false,
+        side = src.side, kinds = Plain(src.kinds, 1), names = type(src.names) == "string" and src.names or nil,
+        cfg = Plain(src.cfg, 1),
+    })
+    -- (only the kinds there are)
+    local kinds = {}
+    for _, k in ipairs(NP.STYLE_KINDS) do
+        if st.kinds[k.key] then kinds[k.key] = true end
+    end
+    st.kinds = kinds
+    d.styles[#d.styles + 1] = st
+    return st
+end
+
+-- A style read back from a share string or an older save: its fields made
+-- sound, its settings filled from its side's defaults.
+function NP.SoundStyle(st)
+    if type(st) ~= "table" then return nil end
+    st.side = (st.side == "friendly") and "friendly" or "enemy"
+    if type(st.name) ~= "string" or st.name == "" then st.name = "Style" end
+    if st.on == nil then st.on = true end
+    if type(st.kinds) ~= "table" then st.kinds = {} end
+    if type(st.names) ~= "string" then st.names = "" end
+    if type(st.cfg) ~= "table" then st.cfg = {} end
+    CopyDefaults(DEFAULTS[st.side], st.cfg)
+    return st
+end
+
 -- The profile resized friendly plates in combat (124x12 -> 142x16), so
 -- size reads go through here rather than straight at the table.
 -- `combat` overrides the live state (the sample plates in the settings
@@ -1118,8 +1359,7 @@ end
 
 -- A plate's bar size: the live combat state, or the sample's own.
 local function FrameDims(f)
-    local d = DB()
-    local cfg = f.isFriend and d.friendly or d.enemy
+    local cfg = NP.Cfg(f)
     if f.preview then return Dims(cfg, f._pvCombat and true or false) end
     return Dims(cfg)
 end
@@ -1184,18 +1424,19 @@ local layoutEpoch = 0   -- bumped by RefreshAll: any settings change
 
 local function Layout(f)
     NP.LayoutFrame(f)
-    local d = DB()
     f._layEpoch = layoutEpoch
     f._layFriend = f.isFriend
     f._layFont = FontPath()
-    f._layW, f._layH = Dims(f.isFriend and d.friendly or d.enemy)
+    f._layCfg = NP.Cfg(f)
+    f._layW, f._layH = Dims(f._layCfg)
 end
 
 local function LayoutIfStale(f)
-    local d = DB()
-    local w, h = Dims(f.isFriend and d.friendly or d.enemy)
+    local cfg = NP.Cfg(f)
+    local w, h = Dims(cfg)
     if f._layEpoch ~= layoutEpoch
         or f._layFriend ~= f.isFriend
+        or f._layCfg ~= cfg
         or f._layW ~= w or f._layH ~= h
         or f._layFont ~= FontPath() then
         Layout(f)
@@ -1314,6 +1555,11 @@ local function OnUnitAdded(unit)
     -- never fades behind the target's (2026-10-27, Zac: Faerlina and
     -- her adds - "boss nameplates should never fade")
     f.isBoss = (UnitClassification(unit) == "worldboss" or UnitLevel(unit) == -1) and true or false
+    -- what a plate style goes by (PLATE STYLES): the kind and the name,
+    -- read once, and the settings the plate wears from now on
+    f._kind = NP.UnitKind(unit, f.isBoss)
+    f._unitName = UnitName(unit)
+    NP.PickStyle(f)
 
     -- learn creature names for the NPC list in the config (NP_Lists: any
     -- listed creature, not only one with a colour)
@@ -1367,26 +1613,6 @@ end
 -- ============================================================
 -- TARGET / HOVER / ALPHA PASS
 -- ============================================================
--- Which unit is "the target" for plate purposes. The hard target always
--- wins. With none, and softTarget on, the soft enemy stands in: under
--- 1.15 action targeting (SoftTargetEnemy, which NP_SoftTarget drives)
--- that IS the mob your next ability hits, and without this a
--- soft-target-only pull highlighted no plate at all - the only cue was
--- the soft-target arrow. "softenemy" is a real unit token on this
--- client; on a build without it UnitExists just answers false.
-local function EffectiveTargetExists(d)
-    if UnitExists("target") then return true end
-    return d.target.softTarget and UnitExists("softenemy") or false
-end
-
-local function IsEffectiveTarget(unit, d)
-    if UnitIsUnit(unit, "target") then return true end
-    if d.target.softTarget and not UnitExists("target")
-        and UnitExists("softenemy") and UnitIsUnit(unit, "softenemy") then
-        return true
-    end
-    return false
-end
 
 -- The plate's alpha and scale go through NP_FX, which glides them when
 -- the fade / size animations are on (Nameplates > Animation) and sets
@@ -1422,14 +1648,11 @@ end
 
 function NP.UpdateTarget(f, instant)
     local d = DB()
-    local isTarget = f.unit and IsEffectiveTarget(f.unit, d)
-    -- The fade and the size cue can be held to combat: out of it, with
-    -- always-on soft targeting, the soft pick follows the camera and the
-    -- plates would fade and grow as you walk past mobs. The neon is
-    -- exempt - it was always on out of combat and is not a whole-plate
-    -- change.
+    local isTarget = f.unit and UnitIsUnit(f.unit, "target")
+    -- The fade and the size cue can be held to combat. The neon is exempt
+    -- - it was always on out of combat and is not a whole-plate change.
     local cue = (not d.target.combatOnly) or UnitAffectingCombat("player")
-    NP.ApplyTargetState(f, isTarget and true or false, EffectiveTargetExists(d), cue, instant)
+    NP.ApplyTargetState(f, isTarget and true or false, UnitExists("target"), cue, instant)
 end
 
 -- The target treatment from the facts alone - is this plate the target,
@@ -1491,8 +1714,7 @@ function NP.ApplyTargetState(f, isTarget, anyTarget, cue, instant)
     if NP.StockTargetWash then NP.StockTargetWash(f, stock and isTarget) end
     -- Size cue. The frame hangs off a single CENTER anchor on the base
     -- plate, so SetScale grows it about its middle and the name, bar,
-    -- cast bar and anything anchored to them (the soft-target arrows
-    -- ride f.name) all follow. Everything not the target is put
+    -- cast bar and anything anchored to them all follow. Everything not the target is put
     -- back to 1 here, which is also what un-grows the previous target -
     -- this pass runs for every plate on each target change.
     local scale = (isTarget and cue) and (d.target.scale or 1) or 1
@@ -1558,6 +1780,7 @@ function NP.RefreshAll()
     NP.ApplyCVars()
     for unit, f in pairs(active) do
         f.isFriend = IsFriend(unit)
+        NP.PickStyle(f)
         Layout(f)
         NP.UpdateHealth(f)
         NP.UpdateName(f)
@@ -1639,10 +1862,6 @@ driver:SetScript("OnEvent", function(_, event, arg1)
         TargetChanged()
         for _, f in pairs(active) do NP.UpdateExtras(f) end
         if NP.Scripts then NP.Scripts.TargetChanged() end
-    elseif event == "PLAYER_SOFT_ENEMY_CHANGED" then
-        -- the soft pick only matters to the plates while there is no
-        -- hard target; UpdateTarget makes that call per plate
-        if not UnitExists("target") then TargetChanged() end
     elseif event == "RAID_TARGET_UPDATE" then
         -- marks churn all fight: only the marker is re-read
         for _, f in pairs(active) do NP.UpdateRaidMark(f) end
@@ -1775,8 +1994,6 @@ Modules.nameplates = function()
     driver:RegisterEvent("NAME_PLATE_UNIT_ADDED")
     driver:RegisterEvent("NAME_PLATE_UNIT_REMOVED")
     driver:RegisterEvent("PLAYER_TARGET_CHANGED")
-    -- pcall: the soft-target events only exist on 1.15+ clients
-    pcall(driver.RegisterEvent, driver, "PLAYER_SOFT_ENEMY_CHANGED")
     driver:RegisterEvent("UPDATE_MOUSEOVER_UNIT")
     driver:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
     driver:RegisterEvent("PLAYER_REGEN_DISABLED")
@@ -1801,11 +2018,9 @@ Modules.nameplates = function()
 end
 
 NP.DB = DB
--- the soft-target and crosshair files seed their own blocks under
--- ZacUIDB.nameplates with the same merge, so a key added later arrives
--- without a migration step
+-- the crosshair file seeds its own block under ZacUIDB.nameplates with
+-- the same merge, so a key added later arrives without a migration step
 NP.CopyDefaults = CopyDefaults
-NP.IsEffectiveTarget = IsEffectiveTarget
 NP.SetNPFont = SetNPFont
 NP.ApplyNPFont = ApplyNPFont
 NP.FontPath = FontPath
