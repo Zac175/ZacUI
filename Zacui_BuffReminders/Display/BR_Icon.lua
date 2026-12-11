@@ -120,12 +120,14 @@ function Icon.New(parent, def, preview)
     f.bg:SetAllPoints()
     -- the 1 px border, one strip a side (coloured per state by Fill)
     f.border = {}
-    -- HD polish (2026-11-07, ZacUI's look): the ring OVER the icon (on the
-    -- BORDER layer the icon, drawn over the whole rect, hid it and its
-    -- state colour) and one physical pixel per unit of thickness
+    -- the ring OVER the icon under every look (on the BORDER layer the
+    -- icon, drawn over the whole rect, hid it and its state colour: Zac on
+    -- the Classic look, 2026-12-10 - "a lot of things dont have borders
+    -- around the very edge of icons"); one physical pixel per unit of
+    -- thickness under ZacUI's look (HD polish, 2026-11-07)
     local hd = ns.Pixel and ns.Pixel.On()
     for _, side in ipairs({ "top", "bottom", "left", "right" }) do
-        local t = f:CreateTexture(nil, hd and "OVERLAY" or "BORDER", nil, hd and 6 or nil)
+        local t = f:CreateTexture(nil, "OVERLAY", nil, 6)
         t:SetTexture(FLAT)
         if side == "top" then t:SetPoint("TOPLEFT") t:SetPoint("TOPRIGHT") t:SetHeight(1)
         elseif side == "bottom" then t:SetPoint("BOTTOMLEFT") t:SetPoint("BOTTOMRIGHT") t:SetHeight(1)
@@ -138,11 +140,12 @@ function Icon.New(parent, def, preview)
     f.icon = f:CreateTexture(nil, "ARTWORK")
     f.icon:SetAllPoints()
     f.icon:SetTexture(tex)
-    ZacUI.Look.CropIcon(f.icon)
+    -- (its own state-coloured border above: none from the helper)
+    ZacUI.Look.CropIcon(f.icon, nil, nil, { border = false })
     f.desaturate = f:CreateTexture(nil, "ARTWORK", nil, 1)
     f.desaturate:SetAllPoints()
     f.desaturate:SetTexture(tex)
-    ZacUI.Look.CropIcon(f.desaturate)
+    ZacUI.Look.CropIcon(f.desaturate, nil, nil, { border = false })
     f.desaturate:SetDesaturated(true)
     f.desaturate:Hide()
     f.countText = f:CreateFontString(nil, "OVERLAY")

@@ -28,6 +28,23 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.28", date = "2026-12-10", title = "Icon borders, and big profiles that import",
+        sections = {
+            { type = "added", items = {
+                "Style: an Icons card with settings for each look - how far icons are zoomed in, the border round their edge (none to 3 pixels) and its colour.",
+            } },
+            { type = "changed", items = {
+                "Icons: under ZacUI's look every icon has a thin border round its very edge, unless it already sits in a frame of its own. Set it to none on the Icons card if you prefer them bare.",
+                "Profiles: profile, loadout and other shared strings are much shorter. Strings from older versions still import.",
+            } },
+            { type = "fixed", items = {
+                "Profiles: importing a large profile no longer freezes or crashes the game.",
+                { "Classic look: the borders round raid mod bars, timer bars and their icons now sit on their very edge instead of across the icon.", feature = "raidmods" },
+                { "Buff reminders: the reminder icon's border shows again under the game's looks.", feature = "buffs" },
+            } },
+        },
+    },
+    {
         version = "3.0.27", date = "2026-12-09", title = "Nameplates of your own",
         sections = {
             { type = "added", items = {

@@ -198,8 +198,9 @@ local function BuildMapPreview(canvas, P)
             f:SetPoint(d.point, map, d.relPoint, d.x, d.y)
             f:SetFrameLevel(map:GetFrameLevel() + 5)
             tex:SetAllPoints()
-            -- (icons standing in for the game's buttons: cropped as icons)
-            ns.Look.CropIcon(tex, e[4], e[4])
+            -- (icons standing in for the game's buttons: cropped as icons,
+            -- and like the buttons on the map wear no icon border)
+            ns.Look.CropIcon(tex, e[4], e[4], { border = false })
         end
         st.icons[k] = f
     end

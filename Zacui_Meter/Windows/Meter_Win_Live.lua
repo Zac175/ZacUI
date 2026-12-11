@@ -196,7 +196,9 @@ local function PaintRow(row, src, rank, top, disp, display, d, sum)
         local sid = src.specIconID
         if d.useSpecIcons and sid ~= nil and not Hidden(sid) and type(sid) == "number" and sid > 0 then
             row.icon:SetTexture(sid)
-            ZacUI.Look.CropIcon(row.icon)
+            -- (no icon border: a row's icon is a spec icon or a class
+            -- circle by turns, and the circle has none)
+            ZacUI.Look.CropIcon(row.icon, nil, nil, { border = false })
         else
             Meter.SetRowIcon(row, a, d)
         end

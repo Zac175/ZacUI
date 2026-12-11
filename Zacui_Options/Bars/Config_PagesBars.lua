@@ -1173,7 +1173,7 @@ RegisterPage("Loadouts", function(L)
 
     -- ---------------------------------------------------------
     L:Card("Export")
-    local exportBox = UI.TextBox(L.current, { width = 400, height = 72, selectOnFocus = true })
+    local exportBox = UI.TextBox(L.current, { width = 400, height = 72, selectOnFocus = true, long = "copy" })
     L:Row(exportBox, 80)
     L.exportBox = exportBox
     ButtonRow(L, { { "Export what is on my bars now", function()
@@ -1186,7 +1186,7 @@ RegisterPage("Loadouts", function(L)
 
     -- ---------------------------------------------------------
     L:Card("Import")
-    local importBox = UI.TextBox(L.current, { width = 400, height = 72 })
+    local importBox = UI.TextBox(L.current, { width = 400, height = 72, long = "paste" })
     L:Row(importBox, 80)
     -- Any string, any box (Core_Profiles / Config_Profiles): name what
     -- was pasted, and offer it when it belongs to another page.

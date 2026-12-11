@@ -257,9 +257,10 @@ local function ButtonRow(stack, width, defs)
 end
 
 -- a box of text to copy or paste (strings are long; it scrolls)
+-- (long: an aura pack can be very long - never wrapped, UI.TextBox)
 local function TextBox(stack, width, height, text, onChange, selectOnFocus)
     local box = UI.TextBox(stack.p, { width = width - 24, height = height, text = text or "",
-        onChange = onChange, selectOnFocus = selectOnFocus })
+        onChange = onChange, selectOnFocus = selectOnFocus, long = selectOnFocus and "copy" or "paste" })
     stack:Add(box, height + 6)
     return box
 end
@@ -270,7 +271,7 @@ local function ImportPane(stack, width)
     local box = TextBox(stack, width, 120, importText, function(t) importText = t end)
     ButtonRow(stack, width, {
         { "Import", 90, function()
-            local text = box.editBox and box.editBox:GetText() or importText
+            local text = box:GetText() or importText
             local id, err = E.Import(text)
             if not id then Print("|cffff6666Could not import:|r " .. tostring(err)) return end
             importText = ""

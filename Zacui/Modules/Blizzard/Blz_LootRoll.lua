@@ -1027,7 +1027,8 @@ Modules.readycheck = function()
                 end
             end
             if item.Icon and item.Icon.SetTexCoord then
-                ns.Look.CropIcon(item.Icon)
+                -- (its edge: the holder's border, just below)
+                ns.Look.CropIcon(item.Icon, nil, nil, { border = false })
                 local holder = CreateFrame("Frame", nil, item)
                 holder:SetAllPoints(item.Icon)
                 AddPixelBorder(holder)

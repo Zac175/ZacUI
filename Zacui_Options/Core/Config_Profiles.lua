@@ -125,21 +125,25 @@ function Import.Watch(box, font, expected)
     local eb = box and (box.editBox or box)
     if not (eb and eb.HookScript and font) then return end
     local gen = 0
+    -- (the box's own text: a long-string box keeps its paste outside the
+    -- edit box, UI.TextBox opts.long)
+    local function Text() return (box.GetText and box:GetText()) or eb:GetText() or "" end
     local function Update()
-        local text, key = StatusOf(Import.Identify(eb:GetText() or ""), expected)
+        local text, key = StatusOf(Import.Identify(Text()), expected)
         font:SetText(text)
         if font._zPaint then
             font._zPaintCat, font._zPaintKey = "text", key
             font:_zPaint()
         end
     end
-    eb:HookScript("OnTextChanged", function()
+    local function Soon()
         gen = gen + 1
         local mine = gen
         C_Timer.After(0.2, function()
             if mine == gen and eb:IsVisible() then Update() end
         end)
-    end)
+    end
+    if box.OnPasted then box:OnPasted(Soon) else eb:HookScript("OnTextChanged", Soon) end
     Update()
 end
 
@@ -577,7 +581,8 @@ RegisterPage("Profiles", function(L)
 
     -- ---------------------------------------------------------
     L:Card("Export")
-    local exportBox = UI.TextBox(L.current, { width = 400, height = 72, selectOnFocus = true })
+    -- (long strings: never wrapped, so a whole profile cannot stall the game)
+    local exportBox = UI.TextBox(L.current, { width = 400, height = 72, selectOnFocus = true, long = "copy" })
     L:Row(exportBox, 80)
     L.exportBox = exportBox
     ButtonRow(L, { { "Export this character's ticked sections", function()
@@ -592,7 +597,7 @@ RegisterPage("Profiles", function(L)
 
     -- ---------------------------------------------------------
     L:Card("Import")
-    local importBox = UI.TextBox(L.current, { width = 400, height = 72 })
+    local importBox = UI.TextBox(L.current, { width = 400, height = 72, long = "paste" })
     L:Row(importBox, 80)
     Import.StatusRow(L, importBox, "profile")
     local importName = UI.EditBox(L.current, { width = 200, height = 20, hint = "Save as a new profile (optional)" })

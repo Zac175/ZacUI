@@ -275,8 +275,8 @@ local function BuildBuyWindow()
     win.icon._zui_own = true
     win.icon:SetPoint("TOPLEFT", 1, -1)
     win.icon:SetPoint("BOTTOMRIGHT", -1, 1)
-    win.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
     UI.Border(win.iconHost, "ui", "border", 0.9)
+    ZacUI.Look.CropIcon(win.icon)
     local NW = IW - ICON - 10
     win.item = UI.PopupText(win, "title", { width = NW })
     win.item:SetJustifyH("LEFT")

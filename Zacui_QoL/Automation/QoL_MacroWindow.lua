@@ -334,7 +334,7 @@ local function Row(i)
     icon._zui_own = true
     icon:SetSize(18, 18)
     icon:SetPoint("LEFT", row, "LEFT", 32, 0)
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    ZacUI.Look.CropIcon(icon)
     row._zIcon = icon
     local name = UI.SFont(row, S.F_VALUE, { text = "", justify = "LEFT" })
     name:SetPoint("LEFT", row, "LEFT", 58, 0)

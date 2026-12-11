@@ -1085,7 +1085,8 @@ local function DressKitSlot(btn, kit)
     rawset(btn, "_zKit", kit)
     local icon = btn._zIcon
     if icon then
-        ZacUI.Look.CropIcon(icon, nil, nil, { part = "bags" })
+        -- (the kit's slot ring is its edge)
+        ZacUI.Look.CropIcon(icon, nil, nil, { part = "bags", border = false })
         icon:SetDrawLayer("ARTWORK")
         SharpenIcon(icon)
     end

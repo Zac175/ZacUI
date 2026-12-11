@@ -257,11 +257,11 @@ local function StyleButton(btn, size)
         end
     end
 
-    -- Crop the icon's own baked-in border away and fill the plate.
+    -- Crop the icon as every icon is (the look's zoom) and fill the plate.
     icon:ClearAllPoints()
     icon:SetPoint("TOPLEFT", btn, "TOPLEFT", 2, -2)
     icon:SetPoint("BOTTOMRIGHT", btn, "BOTTOMRIGHT", -2, 2)
-    if icon.SetTexCoord then icon:SetTexCoord(0.08, 0.92, 0.08, 0.92) end
+    if icon.SetTexCoord then ns.Look.CropIcon(icon) end
     if icon.SetDrawLayer then icon:SetDrawLayer("ARTWORK") end
     SharpenIcon(icon)
     icon:Show()

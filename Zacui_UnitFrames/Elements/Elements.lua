@@ -593,8 +593,9 @@ local function buildCastbar(frame)
     -- created later (SetStatusBarTexture in styling), so at the same sublevel it
     -- would draw over the icon as the bar fills past it.
     cb.icon = cb:CreateTexture(nil, "ARTWORK", nil, 1)
-    -- (match pass: the icon sits beside the fill in a 1 px frame of its own)
-    ZacUI.Look.CropIcon(cb.icon, nil, nil, ns._matchApplied and { border = true } or nil)
+    -- the icon sits beside the fill in a 1 px frame of its own (Core_Look:
+    -- every look, the player's icon border)
+    ZacUI.Look.CropIcon(cb.icon)
 
     cb.spell = ns.UI:FS(cb, 11)
     cb.spell:SetJustifyH("LEFT")
@@ -2611,8 +2612,9 @@ local function getAuraIcon(frame, i)
         b.icon:SetAllPoints()
         local hd = hdLook()
         -- (2026-11-08) one crop for every icon: ZacUI's own, which hides
-        -- the game's icon border (the lighter 0.07 let it show)
-        ZacUI.Look.CropIcon(b.icon)
+        -- the game's icon border (the lighter 0.07 let it show); its edge
+        -- is its own (b.border, coloured by the aura's type)
+        ZacUI.Look.CropIcon(b.icon, nil, nil, { border = false })
         b.border = addBorder(b)
         if hd then
             for _, t in pairs(b.border) do t:SetDrawLayer("OVERLAY", 6) end

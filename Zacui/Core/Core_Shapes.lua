@@ -125,7 +125,7 @@ end
 -- else the 1px edge of the ZacUI button it sits in
 local function StripsOf(tex, host)
     local own = rawget(tex, "_zIconFrame")
-    if own and rawget(tex, "_zIconFrameOn") then return own end
+    if own and rawget(tex, "_zIconEdge") then return own end
     local b = host and rawget(host, "_zui_borderTex")
     if type(b) == "table" and #b > 0 and not rawget(b, "_zEdge") then return b end
     return nil

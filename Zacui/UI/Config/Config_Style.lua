@@ -495,27 +495,85 @@ local function StylePage(L)
     SyncApply()
     L:EndCard()
 
-    -- icon zoom: how much of the game's bevel every icon ZacUI draws cuts
-    -- away (ZacUI's look; Classic keeps the game's frame). Live: the icons
-    -- re-crop as it moves (Look.RecropAll), no reload
-    if Look.IconCrop and Look.IconSamples then
-        L:Card("Icon zoom")
-        local base = Look.Get("zacui").iconCrop
-        local basePct = math.floor(base * 100 + 0.5)
-        local function Shown() return math.floor((tonumber(ZacUIDB.iconZoom) or base) * 100 + 0.5) end
-        local zs = UI.Slider(L.current, { width = 220, min = 0, max = 25, step = 1, value = Shown(), label = "Icon zoom",
+    -- ICONS (2026-12-10, Core_Look): for each look, how far every icon
+    -- ZacUI draws is zoomed in and the line round its very edge. Live: the
+    -- icons redraw as they change, no reload. Opens on the look worn now.
+    if Look.IconSetting and Look.IconSamples then
+        L:Card("Icons")
+        local items = {}
+        for _, lk in ipairs(Look.Looks()) do
+            if Look.Offered(lk.id) then items[#items + 1] = { text = lk.name, value = lk.id } end
+        end
+        local which = Look.For().id
+        local syncing = false
+        local zoomS, edgeS, colour, samples
+        local function Base() return math.floor(Look.IconDefault(which, "zoom") * 100 + 0.5) end
+        local function Changed()
+            if ns.Bars and ns.Bars.ApplyAll then pcall(ns.Bars.ApplyAll) end
+            if ns.BuffLook and ns.BuffLook.Changed then pcall(ns.BuffLook.Changed) end
+        end
+        local function NameOf(id)
+            for _, it in ipairs(items) do if it.value == id then return it.text end end
+            return id
+        end
+        local f = UI.Field(L.current, "Settings for", function(h)
+            return UI.Dropdown(h, { width = 220,
+                items = function() return items end,
+                selectedValue = function() return which end,
+                selected = function() return NameOf(which) end,
+                onSelect = function(v)
+                    which = v
+                    syncing = true
+                    zoomS:SetValue(math.floor(Look.IconSetting(which, "zoom") * 100 + 0.5))
+                    edgeS:SetValue(Look.IconSetting(which, "edge"))
+                    syncing = false
+                    if colour and colour.Refresh then colour.Refresh() end
+                    if samples and samples.SetLook then samples:SetLook(which) end
+                end })
+        end, { width = 220 })
+        L:Add(f, 6)
+        L:Desc("Each look keeps its own: the one you wear now is picked.")
+        zoomS = UI.Slider(L.current, { width = 220, min = 0, max = 25, step = 1,
+            value = math.floor(Look.IconSetting(which, "zoom") * 100 + 0.5), label = "Icon zoom",
             format = function(v) return v .. "%" end,
             onChange = function(v)
+                if syncing then return end
                 -- the look's own value saves as nothing
-                ZacUIDB.iconZoom = (v ~= basePct) and (v / 100) or nil
-                Look.RecropAll()
-                if ns.Bars and ns.Bars.ApplyAll then pcall(ns.Bars.ApplyAll) end
-                if ns.BuffLook and ns.BuffLook.Changed then pcall(ns.BuffLook.Changed) end
+                Look.SetIconSetting(which, "zoom", (v ~= Base()) and (v / 100) or nil)
+                Changed()
             end })
-        L:Row(zs, 40)
-        L:Desc("How far every icon is zoomed in, so none of the game's icon frame shows (ZacUI's look; "
-            .. basePct .. "% by default). The Classic look keeps the game's frame.")
-        L:Add(Look.IconSamples(L.current), 6)
+        L:Row(zoomS, 40)
+        L:Desc("How far every icon is zoomed in, cutting the game's icon frame away (ZacUI's look "
+            .. math.floor(Look.Get("zacui").iconCrop * 100 + 0.5) .. "% by default, the game's looks 0%: the frame kept).")
+        edgeS = UI.Slider(L.current, { width = 220, min = 0, max = 3, step = 1,
+            value = Look.IconSetting(which, "edge"), label = "Icon border",
+            format = function(v) return v == 0 and "None" or (v .. " px") end,
+            onChange = function(v)
+                if syncing then return end
+                Look.SetIconSetting(which, "edge", (v ~= Look.IconDefault(which, "edge")) and v or nil)
+                Changed()
+            end })
+        L:Row(edgeS, 40)
+        colour = UI.ColorPicker(L.current, { label = "Border colour", alpha = true,
+            default = function()
+                local c = Look.IconDefault(which, "color")
+                return c.r, c.g, c.b, c.a or 1
+            end,
+            reset = true,
+            get = function()
+                if Look.IconSettingIsDefault(which, "color") then return nil end
+                local c = Look.IconSetting(which, "color")
+                return c.r, c.g, c.b, c.a or 1
+            end,
+            set = function(r, g, b, a)
+                Look.SetIconSetting(which, "color", r and { r = r, g = g, b = b, a = a or 1 } or nil)
+            end })
+        L:Add(colour, 6)
+        L:Desc("The line round the very edge of every icon. An icon that already sits in a frame of its own "
+            .. "(a button's border, a coloured debuff edge, a ring) keeps that one instead. ZacUI's look: 1 px "
+            .. "in its border colour. The game's looks: none - their own borders frame the icons.")
+        samples = Look.IconSamples(L.current, which)
+        L:Add(samples, 6)
         L:EndCard()
     end
 

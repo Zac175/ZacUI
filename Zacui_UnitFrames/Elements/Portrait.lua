@@ -33,6 +33,9 @@ local ADDON, ns = ...
 local WHITE = "Interface\\Buttons\\WHITE8X8"
 local CLASS_CIRCLES = "Interface\\TargetingFrame\\UI-Classes-Circles"
 local QUESTION = "Interface\\Icons\\INV_Misc_QuestionMark"
+-- a portrait that is an icon is cropped as one, but wears the portrait's
+-- frame, as the faces do - not the icon border (Core_Look)
+local NO_EDGE = { border = false }
 local FALLBACK_TCOORDS = {
     WARRIOR = { 0, 0.25, 0, 0.25 }, MAGE = { 0.25, 0.5, 0, 0.25 }, ROGUE = { 0.5, 0.75, 0, 0.25 },
     DRUID = { 0.75, 1, 0, 0.25 }, HUNTER = { 0, 0.25, 0.25, 0.5 }, SHAMAN = { 0.25, 0.5, 0.25, 0.5 },
@@ -433,18 +436,18 @@ function ns.PaintPortrait(frame, unit, d, force)
             SetPortraitTexture(t, unit)
             if square then t:SetTexCoord(FACE_CROP, 1 - FACE_CROP, FACE_CROP, 1 - FACE_CROP)
             else t:SetTexCoord(0, 1, 0, 1) end
-        else t:SetTexture(QUESTION) ZacUI.Look.CropIcon(t) end
+        else t:SetTexture(QUESTION) ZacUI.Look.CropIcon(t, nil, nil, NO_EDGE) end
     elseif d and d.portrait then
         t:SetTexture(d.portrait)
         -- (a sample's portrait is an icon: cropped as every icon is)
-        ZacUI.Look.CropIcon(t)
+        ZacUI.Look.CropIcon(t, nil, nil, NO_EDGE)
     elseif d and d.isPlayer and SetPortraitTexture and UnitExists("player") then
         SetPortraitTexture(t, "player")
         if square then t:SetTexCoord(FACE_CROP, 1 - FACE_CROP, FACE_CROP, 1 - FACE_CROP)
         else t:SetTexCoord(0, 1, 0, 1) end
     else
         t:SetTexture(QUESTION)
-        ZacUI.Look.CropIcon(t)
+        ZacUI.Look.CropIcon(t, nil, nil, NO_EDGE)
     end
 end
 

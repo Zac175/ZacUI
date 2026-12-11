@@ -1008,6 +1008,11 @@ Setup.aurabar = function(w)
     elseif w.finBack then
         w.finBack:Hide()
     end
+    -- under a game look the timer's edge goes round bar and icon together:
+    -- the icon wears the icon border of its own too, so it stands apart
+    -- from the bar (2026-12-10, Zac on Classic: "a lot of things dont have
+    -- borders around the very edge of icons"). ZacUI's finish has its line.
+    if ns.Look and ns.Look.IconEdge then ns.Look.IconEdge(w.icon, showIcon and not fin, "raidmods") end
     w.bar:SetStatusBarTexture(BarTexture(D.texture, D.textureSource))
     w.bar:SetOrientation(vertical and "VERTICAL" or "HORIZONTAL")
     local rev = D.orientation == "HORIZONTAL_INVERSE" or D.orientation == "VERTICAL_INVERSE"

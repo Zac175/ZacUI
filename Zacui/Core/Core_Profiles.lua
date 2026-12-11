@@ -19,15 +19,20 @@
 --     B0 / B1           a boolean
 --     {<key><value>...} a table, keys are themselves values
 --
--- That is then Base64'd so it survives a chat box, and prefixed with a
--- version and a checksum so a truncated paste fails loudly.
+-- That is then compressed (LibDeflate) and made printable so it survives a
+-- chat box, and prefixed with a version and a checksum so a truncated paste
+-- fails loudly. Format 2 (2026-12-10, Zac: "importing a profile on zui
+-- crashes your game ... for bigger addons like mine"): compressed - a whole
+-- profile is a fraction of the length, and the game lays out a long string
+-- far more slowly than a short one. Format 1 (Base64, uncompressed) still
+-- reads.
 
 local ADDON_NAME, ns = ...
 
 -- shared state from earlier ZacUI files
 local Print = ns.Print
 
-local FORMAT_VERSION = 1
+local FORMAT_VERSION = 2
 
 -- WHAT A PROFILE IS. Every setting ZacUI keeps, grouped into SECTIONS -
 -- the one registry the Profiles page, export, import, copy-between-
@@ -90,7 +95,7 @@ local SECTIONS = {
       desc = "The embedded aura engine's switches (not the auras themselves, which live in ZacUI_Auras)." },
     { key = "buffRem",    label = "Buff reminders",    keys = { "buffRem" },
       desc = "The group buff reminders and tracker: which buffs, when they show, their look and texts." },
-    { key = "look",       label = "Look",              keys = { "look", "iconZoom", "finish", "finishKind", "finishRule", "finishEdge", "finishGrain", "finishTex",
+    { key = "look",       label = "Look",              keys = { "look", "iconZoom", "icons", "finish", "finishKind", "finishRule", "finishEdge", "finishGrain", "finishTex",
                                                                "buttonDepth", "mainButton", "wheelSpeed", "wheelSmooth",
                                                                "iconShape", "barShade", "barShadeDir", "cornerRadius" },
       desc = "Which art the world wears - ZacUI's flat look or the game's Classic one - overall and per part. Applied at the next reload." },
@@ -220,22 +225,6 @@ end
 -- ============================================================
 local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-local function Base64Encode(data)
-    local out, n = {}, #data
-    for i = 1, n, 3 do
-        local a, b, c = data:byte(i, i + 2)
-        local triple = a * 65536 + (b or 0) * 256 + (c or 0)
-        local c1 = math.floor(triple / 262144) % 64
-        local c2 = math.floor(triple / 4096) % 64
-        local c3 = math.floor(triple / 64) % 64
-        local c4 = triple % 64
-        out[#out + 1] = B64:sub(c1 + 1, c1 + 1) .. B64:sub(c2 + 1, c2 + 1)
-            .. (b and B64:sub(c3 + 1, c3 + 1) or "=")
-            .. (c and B64:sub(c4 + 1, c4 + 1) or "=")
-    end
-    return table.concat(out)
-end
-
 local DECODE = {}
 for i = 1, #B64 do DECODE[B64:sub(i, i)] = i - 1 end
 
@@ -258,6 +247,24 @@ local function Base64Decode(text)
         end
     end
     return table.concat(out)
+end
+
+-- Format 2's body: the serialized text compressed and made printable
+-- (letters, digits and brackets: nothing a chat box or forum changes).
+local function Deflate() return LibStub and LibStub("LibDeflate", true) end
+
+local function Pack(text)
+    local LD = Deflate()
+    return LD:EncodeForPrint(LD:CompressDeflate(text))
+end
+
+-- the serialized text from a body of either format, or nil
+local function Unpack(version, body)
+    if version == 1 then return Base64Decode(body) end
+    local LD = Deflate()
+    if not LD then return nil end
+    local packed = LD:DecodeForPrint(body)
+    return packed and LD:DecompressDeflate(packed) or nil
 end
 
 -- A cheap additive-rotating checksum. Not cryptography - its whole job is
@@ -639,15 +646,15 @@ local function Export(name, sectionKeys)
         snap = Snapshot(sectionKeys)
     end
     snap._made = ScreenFacts()
-    local body = Base64Encode(Serialize(snap))
+    local body = Pack(Serialize(snap))
     return string.format("ZacUI:%d:%s:%s", FORMAT_VERSION, Checksum(body), body)
 end
 
 -- Generic transport for ZacUI's other stores (bar loadouts): the same
--- serializer, Base64 and checksum under a different prefix, so one
+-- serializer, compression and checksum under a different prefix, so one
 -- parser and one set of failure messages cover every string ZacUI emits.
 local function PackString(prefix, tbl)
-    local body = Base64Encode(Serialize(tbl))
+    local body = Pack(Serialize(tbl))
     return string.format("%s:%d:%s:%s", prefix, FORMAT_VERSION, Checksum(body), body)
 end
 
@@ -664,7 +671,7 @@ local function UnpackString(prefix, text)
     if Checksum(body) ~= sum then
         return nil, "the string is damaged or incomplete - copy it again, all of it"
     end
-    local raw = Base64Decode(body)
+    local raw = Unpack(version, body)
     if not raw then return nil, "the string contains characters that are not valid" end
     return Deserialize(raw)
 end
@@ -721,6 +728,34 @@ ns.Profiles = {
     Use = Use,
     UsedBy = UsedBy,
     WriteBack = WriteBack,
+}
+
+-- ============================================================
+-- LAYOUT SYNC (2026-12-10): ZacUI's settings as one part of a layout.
+-- Layout Sync reads the global list below whether it loads before or
+-- after ZacUI; without it installed the entry is never read.
+-- A layout carries every profile setting; applying it is wearing it (the
+-- profile this character wears takes it too), finished by a reload.
+-- ============================================================
+LayoutSyncProviders = LayoutSyncProviders or {}
+LayoutSyncProviders[#LayoutSyncProviders + 1] = {
+    id = "ZacUI",
+    label = "ZacUI",
+    desc = "Every ZacUI setting: modules, look, frames and where everything sits",
+    addon = "Zacui",
+    sv = "ZacUIDB",
+    Capture = function() return Snapshot() end,
+    Apply = function(snap)
+        if type(snap) ~= "table" then return false, "no ZacUI settings in it" end
+        local known = false
+        for _, key in ipairs(PROFILE_KEYS) do
+            if snap[key] ~= nil then known = true break end
+        end
+        if not known then return false, "no ZacUI settings in it" end
+        Wear(snap)
+        WriteBack()
+        return true, nil, true
+    end,
 }
 
 -- ============================================================

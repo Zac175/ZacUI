@@ -2705,6 +2705,115 @@ end
 --     would be useless.
 --   * A profile string is long. It needs to wrap and scroll rather than
 --     run off the side of the window.
+-- opts.long: the box carries strings too long for the game to lay out as
+-- wrapped text (a whole profile; 2026-12-10, Zac: "importing a profile on
+-- zui crashes your game"). Wrapping a very long string is what stalls the
+-- client - the longer the text the worse, on every paste, SetText and
+-- scroll - so the text is never wrapped:
+--   "copy"   (an export box) one line, the whole string in it, selectable;
+--            a line under it says how long it is and how to copy it
+--   "paste"  (an import box) the paste never goes into the box at all: the
+--            box takes no text of its own (SetMaxBytes), the characters of a
+--            paste arrive one OnChar at a time and are gathered into a list,
+--            joined on the next frame. host:GetText() is that text; the box
+--            shows how long it is and how it starts. Backspace / Delete
+--            empties it. host:OnPasted(fn) is told of every new text.
+local LONG_PREVIEW = 60
+local function LongBox(host, eb, scroll, opts, width)
+    local mode = opts.long
+    eb:SetMultiLine(false)
+    eb:ClearAllPoints()
+    scroll:SetScrollChild(nil)
+    scroll:Hide()
+    eb:SetParent(host)
+    eb:SetPoint("TOPLEFT", host, "TOPLEFT", 6, -5)
+    eb:SetPoint("TOPRIGHT", host, "TOPRIGHT", -6, -5)
+    eb:SetHeight(18)
+    local note = host:CreateFontString(nil, "OVERLAY")
+    FontDress(note, F.SMALL, "", true)
+    note:SetPoint("TOPLEFT", eb, "BOTTOMLEFT", 0, -4)
+    note:SetPoint("RIGHT", host, "RIGHT", -6, 0)
+    note:SetJustifyH("LEFT")
+    note:SetJustifyV("TOP")
+    note:SetTextColor(1, 1, 1, 0.55)
+    host._zNote = note
+    local text = ""
+    local listeners = {}
+    local function Count(n)
+        local s = tostring(n)
+        while true do
+            local k
+            s, k = s:gsub("^(%d+)(%d%d%d)", "%1,%2")
+            if k == 0 then return s end
+        end
+    end
+    local function Changed()
+        for _, fn in ipairs(listeners) do pcall(fn, text) end
+        if opts.onChange then opts.onChange(text) end
+    end
+    function host:OnPasted(fn) listeners[#listeners + 1] = fn end
+    if mode == "copy" then
+        local function Show()
+            note:SetText(text == "" and "" or (Count(#text) .. " characters - click the line, Ctrl+A, then Ctrl+C."))
+        end
+        function host:GetText() return eb:GetText() end
+        function host:SetText(t)
+            text = t or ""
+            eb:SetText(text)
+            eb:SetCursorPosition(0)
+            Show()
+        end
+        host:SetText(opts.text)
+        return
+    end
+    -- paste
+    eb:SetMaxBytes(1)
+    local buf, n, stamp = {}, 0, nil
+    local function Show()
+        if text == "" then
+            note:SetText(opts.hint or "Click here and paste (Ctrl+V).")
+        else
+            local head = text:sub(1, LONG_PREVIEW):gsub("[%c|]", "")
+            note:SetText("Pasted " .. Count(#text) .. " characters: " .. head .. (#text > LONG_PREVIEW and "..." or "")
+                .. "\nBackspace clears it.")
+        end
+    end
+    local function Join(self)
+        self:SetScript("OnUpdate", nil)
+        text = table.concat(buf, "", 1, n)
+        buf, n, stamp = {}, 0, nil
+        Show()
+        Changed()
+    end
+    eb:SetScript("OnChar", function(self, c)
+        local now = GetTime()
+        -- characters arriving in the same frame are one paste; the
+        -- next frame joins them
+        if stamp ~= now then
+            buf, n, stamp = {}, 0, now
+            self:SetScript("OnUpdate", Join)
+        end
+        n = n + 1
+        buf[n] = c
+    end)
+    eb:SetScript("OnKeyDown", function(self, key)
+        if (key == "BACKSPACE" or key == "DELETE") and text ~= "" then
+            text = ""
+            Show()
+            Changed()
+        end
+    end)
+    function host:GetText() return text end
+    function host:SetText(t)
+        text = t or ""
+        eb:SetText("")
+        Show()
+    end
+    host:EnableMouse(true)
+    host:SetScript("OnMouseDown", function() eb:SetFocus() end)
+    host:SetText(opts.text)
+end
+
 function UI.TextBox(parent, opts)
     opts = opts or {}
     local host = UI.Box(parent, "ui", "elementBg")
@@ -2768,6 +2877,13 @@ function UI.TextBox(parent, opts)
     end
     function host:Focus() eb:SetFocus() end
     function host:_zUnfit() eb:SetWidth(width - 14) end
+    if opts.long == "copy" or opts.long == "paste" then
+        LongBox(host, eb, scroll, opts, width)
+        function host:_zFit(w)
+            self:SetWidth(math.max(120, w))
+        end
+        function host:_zUnfit() end
+    end
     -- (2026-11-15) what it is; in a window that wears a game look it sits
     -- in the look's small box (Core_LookPanels Kit.TextBox)
     rawset(host, "_zIs", "textbox")

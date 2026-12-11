@@ -30,6 +30,9 @@ if not (Meter and Meter.winMeta and Meter.Win) then return end
 
 local floor, max, min, format = math.floor, math.max, math.min, string.format
 local tsort = table.sort
+-- a row's icon: no icon border (it is a spell icon or a class circle by
+-- turns, and the circle has none - as the live rows, Meter_Win_Live)
+local NO_EDGE = { border = false }
 
 local winMeta = Meter.winMeta
 local Look = Meter.Look
@@ -445,7 +448,7 @@ local function PaintRow(row, e, d)
         if e.rfmt then ns.ShowText(row.rightText, e.rfmt, unpack(e.rargs or {}))
         else row.rightText:SetText(e.right or "") end
         if d.showIcons ~= false then
-            if e.icon ~= nil then pcall(row.icon.SetTexture, row.icon, e.icon) ZacUI.Look.CropIcon(row.icon)
+            if e.icon ~= nil then pcall(row.icon.SetTexture, row.icon, e.icon) ZacUI.Look.CropIcon(row.icon, nil, nil, NO_EDGE)
             else row.icon:SetTexture(nil) end
         end
         return
@@ -476,7 +479,7 @@ local function PaintRow(row, e, d)
         if e.icon then
             row.icon:SetTexture(e.icon)
             if e.coords then row.icon:SetTexCoord(e.coords[1], e.coords[2], e.coords[3], e.coords[4])
-            else ZacUI.Look.CropIcon(row.icon) end
+            else ZacUI.Look.CropIcon(row.icon, nil, nil, NO_EDGE) end
         else
             row.icon:SetTexture(nil)
         end
@@ -847,7 +850,7 @@ local function Paint(row, e, d, plan, zebra)
         local ok = pcall(row.icon.SetTexture, row.icon, icon)
         if ok then
             if e.coords then row.icon:SetTexCoord(e.coords[1], e.coords[2], e.coords[3], e.coords[4])
-            elseif ns.Look and ns.Look.CropIcon then ns.Look.CropIcon(row.icon) end
+            elseif ns.Look and ns.Look.CropIcon then ns.Look.CropIcon(row.icon, nil, nil, NO_EDGE) end
             row.icon:Show()
             iw = ICON_W
         else
