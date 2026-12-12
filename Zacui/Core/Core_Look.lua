@@ -915,9 +915,27 @@ end
 -- Does the icon already have an edge round it? Inset on every side of
 -- its parent (the parent's surround - its border, its dark ground -
 -- frames it), or filling a parent that wears ZacUI's border.
-local function Framed(tex)
-    local host = tex.GetParent and tex:GetParent()
-    if not (host and tex.GetNumPoints) then return false end
+--
+-- (2026-12-11, Zac's error: "Texture:GetPoint(): ... Can't measure
+-- restricted regions", 117 times in a fight, from a nameplate's cast icon)
+-- Reading an icon's anchors is not allowed on a restricted region (a
+-- nameplate's, in combat), and this ran on every SetTexture. The answer
+-- only changes when the icon is anchored again, so it is worked out once
+-- and kept (_zFramed), forgotten by the icon's own SetPoint /
+-- ClearAllPoints / SetAllPoints; while the icon cannot be measured it is
+-- not measured at all - no edge for now, and the icons that waited are
+-- looked at again when the fight ends.
+local waiting = setmetatable({}, { __mode = "k" })
+local function Measurable(tex)
+    if tex.IsAnchoringRestricted then
+        local ok, restricted = pcall(tex.IsAnchoringRestricted, tex)
+        if ok then return not restricted end
+    end
+    return not (InCombatLockdown and InCombatLockdown())
+end
+
+-- how the icon sits in its parent: "inset", "fills" or "other"
+local function Measure(tex, host)
     local tl, br
     for i = 1, tex:GetNumPoints() do
         local p, rel, _, x, y = tex:GetPoint(i)
@@ -926,11 +944,33 @@ local function Framed(tex)
             elseif p == "BOTTOMRIGHT" then br = { x or 0, y or 0 } end
         end
     end
-    if not (tl and br) then return false end
-    if tl[1] > 0.25 and tl[2] < -0.25 and br[1] < -0.25 and br[2] > 0.25 then return true end
-    local fills = math.abs(tl[1]) <= 2 and math.abs(tl[2]) <= 2 and math.abs(br[1]) <= 2 and math.abs(br[2]) <= 2
-    return fills and rawget(host, "_zui_borderTex") ~= nil
+    if not (tl and br) then return "other" end
+    if tl[1] > 0.25 and tl[2] < -0.25 and br[1] < -0.25 and br[2] > 0.25 then return "inset" end
+    if math.abs(tl[1]) <= 2 and math.abs(tl[2]) <= 2 and math.abs(br[1]) <= 2 and math.abs(br[2]) <= 2 then
+        return "fills"
+    end
+    return "other"
 end
+
+-- true / false, or nil while it cannot be told. (Whether the parent wears
+-- ZacUI's border is read each time: one can be added after the icon.)
+local function Framed(tex)
+    local host = tex.GetParent and tex:GetParent()
+    if not (host and tex.GetNumPoints) then return false end
+    local fit = rawget(tex, "_zFramed")
+    if fit == nil then
+        if not Measurable(tex) then
+            waiting[tex] = true
+            return nil
+        end
+        fit = Measure(tex, host)
+        rawset(tex, "_zFramed", fit)
+    end
+    if fit == "inset" then return true end
+    return fit == "fills" and rawget(host, "_zui_borderTex") ~= nil
+end
+
+local function Reanchored(tex) rawset(tex, "_zFramed", nil) end
 
 local function PaintEdge(strips, id)
     local size = Look.IconSetting(id, "edge")
@@ -953,7 +993,7 @@ local function SyncEdge(tex)
     local id = rawget(tex, "_zIconEdge")
     local strips = rawget(tex, "_zIconFrame")
     local on = id and tex:IsShown() and tex:GetTexture() ~= nil
-        and Look.IconSetting(id, "edge") > 0 and not Framed(tex)
+        and Look.IconSetting(id, "edge") > 0 and Framed(tex) == false
     if on and not strips then
         local host = tex.GetParent and tex:GetParent()
         if not (host and host.CreateTexture) then return end
@@ -998,11 +1038,24 @@ local function EdgeIcon(tex, id)
         for _, m in ipairs({ "Show", "Hide", "SetShown", "SetAlpha", "SetTexture" }) do
             if tex[m] then hooksecurefunc(tex, m, SyncEdge) end
         end
+        for _, m in ipairs({ "SetPoint", "ClearAllPoints", "SetAllPoints" }) do
+            if tex[m] then hooksecurefunc(tex, m, Reanchored) end
+        end
     end
     local strips = rawget(tex, "_zIconFrame")
     if strips then strips._zLook = nil end    -- (repainted: a setting may have changed)
     SyncEdge(tex)
 end
+
+-- the icons that could not be measured in the fight: now they can
+local regen = CreateFrame("Frame")
+regen:RegisterEvent("PLAYER_REGEN_ENABLED")
+regen:SetScript("OnEvent", function()
+    for tex in pairs(waiting) do
+        waiting[tex] = nil
+        if rawget(tex, "_zIconEdge") then SyncEdge(tex) end
+    end
+end)
 
 function Look.IconEdge(tex, on, part)
     if not tex then return end

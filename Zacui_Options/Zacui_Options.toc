@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Options|r
 ## Notes: ZacUI's settings window and its pages. Loads by itself the first time you open the settings (/zui).
 ## Author: Zac
-## Version: 3.0.28
+## Version: 3.0.29
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -55,6 +55,9 @@ Bars\AB_PreviewDrag.lua
 
 # ---------- Zacui_Blessings ----------
 Blessings\BL_Config.lua
+
+# ---------- Zacui_Loot ----------
+Loot\LT_Config.lua
 
 # ---------- Zacui_BuffReminders ----------
 BuffReminders\BR_Config.lua

@@ -421,6 +421,11 @@ ns.FEATURE_FLAVORS = {
       changed = { forever = "assignments shared with other paladins: " .. MSG },
       off = { retail = "Retail has no class-assigned blessings: a paladin buffs the whole raid with one spell" },
       kind = { retail = "not_there" }, pages = { "blessings" } },
+    -- (2026-12-11, Zac: "something that works with gargul in zui so i can get rid of that dogshit addon")
+    { id = "loot", part = "Zacui_Loot", whole = true, name = "GDKP and loot master (works with Gargul)",
+      changed = { forever = "auctions and roll-offs from the loot master: " .. MSG },
+      off = { retail = "ZacUI's loot windows are built for the classic clients" },
+      kind = { retail = "not_there" }, pages = { "loot" } },
     { id = "buffrem", part = "Zacui_BuffReminders", whole = true, name = "Buff reminders and the buff tracker",
       off = { retail = "Retail's raid buffs are raid-wide with no ranks or reagents, and other players' buffs are hidden "
               .. "from addons in combat; a table of Retail's buffs for the reminder is coming later" },

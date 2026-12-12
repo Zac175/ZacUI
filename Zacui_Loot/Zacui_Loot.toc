@@ -1,0 +1,42 @@
+## Interface: 11509, 20506, 16001
+## AllowLoadGameType: vanilla, tbc, camelot
+## Title: ZacUI |cff33ff99Loot|r
+## Notes: ZacUI loot: GDKP auctions, multi-auctions and roll-offs, working with loot masters and raiders on Gargul. Replaces Gargul for raiders.
+## Author: Zac
+## Version: 3.0.29
+## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
+## X-Category: Interface Enhancements
+## Dependencies: Zacui
+## OptionalDeps: Gargul
+## X-ZacUI-Part: Loot
+
+# Part of ZacUI. Shares ZacUI's namespace (_G.ZacUI, published by
+# Core_Boot) and its saved variables (ZacUIDB.loot; this character's
+# running multi-auction in ZacUICharDB.loot). Speaks Gargul's
+# "GargulComm2" addon channel, so a loot master on Gargul runs auctions
+# and roll-offs for raiders on ZacUI the same as for raiders on Gargul.
+# LibDeflate and CallbackHandler come with ZacUI itself.
+
+Libs\AceComm-3.0\ChatThrottleLib.lua
+Libs\AceComm-3.0\AceComm-3.0.lua
+Libs\LibSerialize\LibSerialize.lua
+
+Core\LT_Core.lua
+Core\LT_Comm.lua
+Core\LT_Auction.lua
+Core\LT_Multi.lua
+Core\LT_Rolls.lua
+Core\LT_SoftRes.lua
+Core\LT_Awards.lua
+Core\LT_Lead.lua
+Core\LT_LeadMulti.lua
+
+Display\LT_Widgets.lua
+Display\LT_AuctionWindow.lua
+Display\LT_MultiWindow.lua
+Display\LT_RollWindow.lua
+Display\LT_AwardsWindow.lua
+Display\LT_LeadWindow.lua
+
+# This part's settings page loads on demand with ZacUI's settings window:
+# the Zacui_Options addon, Loot folder.

@@ -1218,6 +1218,12 @@ function ns.UpdateHealth(frame)
     if not online then status = "Offline"
     elseif UnitIsFeignDeath and UnitIsFeignDeath(unit) then status = "FD"
     elseif UnitIsDead(unit) or UnitIsGhost(unit) then status = "Dead" end
+    -- dead <-> alive: the icons that depend on it (the res icon) follow
+    local dead = status == "Dead"
+    if rawget(frame, "_zWasDead") ~= dead then
+        rawset(frame, "_zWasDead", dead)
+        if frame.Indicators then ns.UpdateIndicators(frame) end
+    end
     if frame.Absorb then ns.UpdateAbsorbs(frame) end
     if hidden then
         -- (no incoming-heal chips while the health is hidden: they are
@@ -3595,11 +3601,16 @@ function ns.UpdateIndicators(frame)
     end
     local marker = cfg.raidIcon and GetRaidTargetIndex(unit)
     if issecretvalue ~= nil and issecretvalue(marker) then marker = nil end   -- (WoW Forever)
+    -- (2026-12-11, Zac: "why are the res icons stuck on my raid frames")
+    -- the game can go on saying a res is coming after the player is back
+    -- up, with no event to say otherwise: the icon is for the dead only
+    local rez = cfg.rezIcon and UnitHasIncomingResurrection and UnitIsDeadOrGhost(unit)
+        and UnitHasIncomingResurrection(unit)
     ns.PaintIndicators(frame, leader,
         cfg.combatIcon and UnitAffectingCombat(unit),
         role,
         marker,
-        cfg.rezIcon and UnitHasIncomingResurrection and UnitHasIncomingResurrection(unit))
+        rez and true or false)
     ns.UpdateStatusMarks(frame)
     ns.UpdatePvP(frame)
 end

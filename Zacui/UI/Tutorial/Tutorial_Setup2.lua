@@ -109,6 +109,7 @@ local GROUPS = {
     { key = "screen",  label = "On screen" },
     { key = "combat",  label = "Combat" },
     { key = "windows", label = "Bags, maps and windows" },
+    { key = "loot",    label = "Loot" },
     { key = "helpers", label = "Helpers" },
 }
 
@@ -144,6 +145,8 @@ local PARTS = {
       desc = "Flasks, food, potions and oils on one-click bars." },
     { id = "blessings", addon = "Zacui_Blessings", group = "combat", label = "Blessings",
       desc = "Who blesses which class, shared with your paladins." },
+    { id = "loot", addon = "Zacui_Loot", group = "loot", label = "GDKP and loot master",
+      desc = "Bid and roll windows that work with Gargul loot masters." },
     { id = "clicks", addon = "Zacui_Clicks", group = "combat", label = "Click casting",
       desc = "Spells and macros on mouse buttons over your frames." },
     { id = "auras", addon = "Zacui_Auras", group = "combat", label = "Aura engine",
@@ -157,7 +160,7 @@ local PARTS = {
       desc = "Every zone stitched into one map you can zoom across." },
     { id = "windows", addon = "Zacui_Windows", group = "windows", label = "Game windows",
       desc = "ZacUI's character sheet, spellbook, quest log, mail and more." },
-    { id = "lootroll", module = { "lootroll" }, group = "windows", label = "Loot rolls",
+    { id = "lootroll", module = { "lootroll" }, group = "loot", label = "Loot rolls",
       desc = "Group loot rolls as compact bars with live roll counts." },
 
     { id = "qol", addon = "Zacui_QoL", group = "helpers", label = "Quality of life",

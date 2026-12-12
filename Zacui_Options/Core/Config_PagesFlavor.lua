@@ -47,7 +47,7 @@ local PART_LABEL = {
     Zacui = "ZacUI", Zacui_Bars = "Action bars", Zacui_UnitFrames = "Unit frames",
     Zacui_Nameplates = "Nameplates", Zacui_RaidMods = "Raid mods", Zacui_RaidTools = "Raid tools",
     Zacui_Auras = "Aura engine", Zacui_SBT = "Scrolling text", Zacui_Meter = "Damage meter",
-    Zacui_Clicks = "Click casting", Zacui_Blessings = "Blessings", Zacui_BuffReminders = "Buff reminders",
+    Zacui_Clicks = "Click casting", Zacui_Blessings = "Blessings", Zacui_Loot = "GDKP and loot master", Zacui_BuffReminders = "Buff reminders",
     Zacui_Consumables = "Consumable bars", Zacui_HUD = "Class HUDs", Zacui_Bags = "Bags",
     Zacui_Maps = "Maps", Zacui_WorldMap = "World map", Zacui_QoL = "Quality of life",
     Zacui_Windows = "Windows",

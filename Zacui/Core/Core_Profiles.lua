@@ -81,6 +81,8 @@ local SECTIONS = {
       desc = "The nameplate engine and its scripts." },
     { key = "meter",      label = "Damage meter",      keys = { "meter" } },
     { key = "blessings",  label = "Blessings bar",     keys = { "blessings" } },
+    { key = "loot",       label = "Loot windows",      keys = { "loot" },
+      desc = "The GDKP auction, multi-auction and roll-off windows: which open, their sounds and where they sit." },
     { key = "consbars",   label = "Consumable bars",   keys = { "consbars" },
       desc = "The consumables, potion and weapon bars: their items, order, options and look." },
     { key = "sct",        label = "Scrolling text",    keys = { "sct" },
@@ -348,7 +350,7 @@ end
 -- a profile saved before then has no word on them, so wearing it keeps
 -- what is there instead of wiping it (the blessings bar's settings
 -- predate their section by weeks).
-local LATE_KEYS = { blessings = true, windows = true, motion = true, buffRem = true, consbars = true }
+local LATE_KEYS = { blessings = true, windows = true, motion = true, buffRem = true, consbars = true, loot = true }
 -- the same for the spots of frames newer than a profile: a profile with
 -- no word on them leaves where they are (the consumable bars' and the buff
 -- reminders' spots were wiped by wearing a profile saved before them)

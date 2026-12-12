@@ -144,6 +144,15 @@ local function PartSpecs()
             if on then BL.Start() else BL.Stop() end
             if BL.Bar and BL.Bar.Refresh then BL.Bar.Refresh() end
         end }
+    specs[#specs + 1] = { id = "loot", addon = "Zacui_Loot", label = "GDKP and loot master",
+        desc = "Bid windows for GDKP auctions and roll buttons, working with loot masters on Gargul.",
+        ready = function() local LT = ns.Loot return LT and LT.Cfg and LT.Cfg() and not LT.standDown end,
+        get = function() return ns.Loot.Cfg().enabled and true or false end,
+        set = function(on)
+            local LT = ns.Loot
+            LT.Cfg().enabled = on and true or false
+            if on then LT.Start() else LT.Stop() end
+        end }
     specs[#specs + 1] = { id = "clickcast", addon = "Zacui_Clicks", label = "Click casting",
         desc = "Spells and macros on mouse buttons and keys over your unit frames.",
         ready = function() local CC = ns.ClickCast return CC and CC.Cfg and CC.Cfg() and CC.SetEnabled and not CC.standDown end,

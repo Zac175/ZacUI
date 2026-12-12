@@ -28,6 +28,24 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.29", date = "2026-12-11", title = "GDKP and loot master",
+        sections = {
+            { type = "added", items = {
+                { "Loot: GDKP and loot master, which works with raiders and loot masters who use Gargul. A bid window for auctions, with the least bid that counts, your own amount and auto bid. A list for multi-auctions. Roll buttons for roll-offs, with the rolls so far.", feature = "loot" },
+                { "Loot: soft reserves shared by the loot master show on item tooltips and in the roll window.", feature = "loot" },
+                { "Loot: a list of who got what and for how much, with the pot so far and what you spent.", feature = "loot" },
+                { "Loot: run the loot yourself - auctions, roll-offs and multi-auctions, handing each item to its winner, and sharing soft reserves.", feature = "loot" },
+            } },
+            { type = "changed", items = {
+                "Settings: a Loot section in the menu holds Loot rolls and the new GDKP and loot master page.",
+            } },
+            { type = "fixed", items = {
+                { "Nameplates: no more error spam in fights from the cast bar icon.", feature = "nameplates" },
+                { "Raid frames: the resurrection icon no longer stays on players who are back up.", feature = "unitframes" },
+            } },
+        },
+    },
+    {
         version = "3.0.28", date = "2026-12-10", title = "Icon borders, and big profiles that import",
         sections = {
             { type = "added", items = {

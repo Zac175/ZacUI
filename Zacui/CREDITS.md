@@ -117,6 +117,10 @@ licence text in each file (or beside it) is authoritative.
 | LibDBIcon-1.0 | the LibDBIcon authors | see its project page | `Zacui/Libs` |
 | LibCustomGlow-1.0 | Benjamin Staneck | MIT (`LICENSE-LibCustomGlow.txt`) | `Zacui_RaidMods/Libs` |
 | LibRangeCheck-3.0 | the WoWUIDev community | MIT (`LICENSE-LibRangeCheck.txt`) | `Zacui_RaidMods/Libs` |
+| LibDeflate | Haoqian He | zlib licence | `Zacui/Libs` |
+| AceComm-3.0 | the Ace3 team | Ace3 licence (BSD-style) | `Zacui_Loot/Libs` |
+| ChatThrottleLib | Mikk | Public domain | `Zacui_Loot/Libs` |
+| LibSerialize | Ross Nichols | MIT | `Zacui_Loot/Libs` |
 
 The unit frames' libraries are listed in `Zacui_UnitFrames/CREDITS.md`.
 
@@ -136,6 +140,10 @@ these projects' code is bundled.
   (Haoqian He) and with LibSerialize's layout (Ross Nichols), and framed
   for the addon channel the way AceComm-3.0 frames long messages, so other
   players' clients can read what ZacUI sends.
+- **GDKP auctions, roll-offs and soft reserves** (`Zacui_Loot`): ZacUI reads
+  and sends the messages Gargul's loot master and raiders use, so a raid can
+  mix both. Gargul is by Zhorax; none of its code is bundled. Soft reserves
+  are read from softres.it's export.
 
 ---
 

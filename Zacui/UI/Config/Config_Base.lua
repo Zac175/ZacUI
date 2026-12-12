@@ -78,9 +78,6 @@ local MENU = {
         { id = "buffs", label = "Buffs", page = "Buffs",
           keywords = "buff buffs debuffs aura auras row per row consolidate consolidated "
               .. "wrap stride player buff frame" },
-        { id = "lootroll", label = "Loot rolls", page = "LootRoll",
-          keywords = "loot roll rolls need greed pass group loot dice coin item drop "
-              .. "bars bar timer time left bind bop boe testroll elvui" },
     } },
 
     { id = "combat", label = "Combat", children = {
@@ -125,6 +122,19 @@ local MENU = {
               .. "spirit healer graveyard zone crossing border coordinates coords "
               .. "zoom scale opacity fade battlefield battleground minimap "
               .. "level range fishing arrow class icons" },
+    } },
+
+    -- (2026-12-11, Zac: "the gargul stuff under combat makes legit 0 sense")
+    -- everything about loot in one place: the need / greed roll bars and
+    -- the loot master's side (GDKP, roll-offs, soft reserves)
+    { id = "lootgroup", label = "Loot", children = {
+        { id = "lootroll", label = "Loot rolls", page = "LootRoll",
+          keywords = "loot roll rolls need greed pass group loot dice coin item drop "
+              .. "bars bar timer time left bind bop boe testroll elvui" },
+        { id = "loot", label = "GDKP and loot master", page = "Loot", addon = "Zacui_Loot",
+          keywords = "loot gdkp gargul auction auctions bid bids bidding auto bid autobid "
+              .. "multi auction multiauction roll off rolloff roll rolls ms os soft reserve "
+              .. "softres pot cut gold master looter loot master outbid" },
     } },
 
     { id = "qol", label = "Quality of life", page = "QoL", addon = "Zacui_QoL",

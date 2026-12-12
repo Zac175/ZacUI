@@ -106,7 +106,8 @@ local function AcquireIcon(holder, i)
     icon.tex:SetPoint("BOTTOMRIGHT", -1, 1)
     if NP.MatchOn and NP.MatchOn() then
         -- the match pass's square icons: ZacUI's crop (Core_Look)
-        ns.Look.CropIcon(icon.tex)
+        -- (the plates' edge below is its border: no second one)
+        ns.Look.CropIcon(icon.tex, nil, nil, { border = false })
     else
         icon.tex:SetTexCoord(0.1, 0.9, 0.28, 0.72) -- wide crop for short icons
     end

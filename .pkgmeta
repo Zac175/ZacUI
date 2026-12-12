@@ -23,6 +23,7 @@ move-folders:
   Zacui/Zacui_Clicks: Zacui_Clicks
   Zacui/Zacui_Consumables: Zacui_Consumables
   Zacui/Zacui_HUD: Zacui_HUD
+  Zacui/Zacui_Loot: Zacui_Loot
   Zacui/Zacui_Maps: Zacui_Maps
   Zacui/Zacui_Meter: Zacui_Meter
   Zacui/Zacui_Nameplates: Zacui_Nameplates

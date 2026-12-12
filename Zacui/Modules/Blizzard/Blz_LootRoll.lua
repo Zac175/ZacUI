@@ -49,7 +49,7 @@ end
 --                    along the foot, bigger roll buttons on plates, the
 --                    card fading in and its icon popping.
 -- A new install starts on the cards (Boot_Events writes the style once);
--- an existing one keeps its bars until Screen > Loot rolls > Look says
+-- an existing one keeps its bars until Loot > Loot rolls > Look says
 -- otherwise. Everything else on that page works on both: under a look,
 -- "nothing saved" is that look's own numbers (LR.Defaults).
 LR.STYLES = {
@@ -72,7 +72,7 @@ end
 function LR.Defaults(cfg) return LR.IsCard(cfg) and LR.CARD or LR.D end
 -- EVERY PART IS A SETTING (2026-11-20, Zac: "fully customizable"). A look
 -- is only what its parts are with nothing saved; each can be set on
--- either look (Screen > Loot rolls > Look):
+-- either look (Loot > Loot rolls > Look):
 --   timer       "fill" the whole body / "strip" along the foot / "none"
 --   strip       the strip's height
 --   timerAlpha  how strong the timer's colour is
@@ -666,7 +666,7 @@ Modules.lootroll = function()
     end
 
     -- Sized WAY down from ElvUI's stock 328x28 by request - same
-    -- anatomy, compact bar (LR.D; Screen > Loot rolls changes it).
+    -- anatomy, compact bar (LR.D; Loot > Loot rolls changes it).
     local NUM_BARS = NUM_GROUP_LOOT_FRAMES or 4
 
     local GetItemInfoFn = (C_Item and C_Item.GetItemInfo) or GetItemInfo
@@ -798,7 +798,7 @@ Modules.lootroll = function()
     LR.Place(bars, holder)
     ApplyMover("lootroll")
 
-    -- a change on Screen > Loot rolls, on the bars at once (coalesced)
+    -- a change on Loot > Loot rolls, on the bars at once (coalesced)
     LR.ApplyLive = function()
         local cfg = LR.Cfg()
         for _, bar in ipairs(bars) do
