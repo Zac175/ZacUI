@@ -364,7 +364,8 @@ Comm.On(A.rescheduleGDKPAuction, function(msg)
     if not (a and a.running) then return end
     if not LT.SameName(msg.sender, a.initiator) then return end
     local t = tonumber(msg.content) or 0
-    if t < 1 then return end
+    -- (a real length of time: under a second, or longer than a day, is not one)
+    if t < 1 or t >= 86400 then return end
     a.endsAt = GetTime() + t
     a.duration = max(a.duration, t)
     Changed()

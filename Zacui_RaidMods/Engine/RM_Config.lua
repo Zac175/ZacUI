@@ -818,11 +818,19 @@ local function General(L)
     })
     PreviewCard(L)
     L:Card("Raid mods")
-    L:Desc(((RM.Own and RM.Own.flavor == "tbc")
-            and "Boss mods for Karazhan, Gruul's Lair, Magtheridon's Lair, Serpentshrine Cavern, Tempest Keep, Mount Hyjal, Black Temple, Zul'Aman and the Sunwell, as part of ZacUI: "
-            or "Boss mods for Molten Core, Blackwing Lair, Zul'Gurub, Temple of Ahn'Qiraj and Naxxramas, as part of ZacUI: ")
-        .. "timers, warnings, icons, lists, marks on raid frames and nameplates, driven by the combat log. "
-        .. "All of it is ZacUI's own addon code - nothing here is an aura, and the aura engine can stay off.")
+    local game = RM.Own and RM.Own.flavor
+    if game == "forever" then
+        L:Desc("Boss mods for the Barrow Deeps, Hyjal Summit and Onyxia's Lair, as part of ZacUI: timers, heads-ups, call-outs and cast bars. "
+            .. "WoW Forever gives addons no combat log and hides which spell a boss casts, so these run from the pull and from the boss's "
+            .. "cast bar: how long a cast runs tells which ability it was. Debuff lists, raid-frame marks and health phases are not "
+            .. "possible there. All of it is ZacUI's own addon code - nothing here is an aura, and the aura engine can stay off.")
+    else
+        L:Desc(((game == "tbc")
+                and "Boss mods for Karazhan, Gruul's Lair, Magtheridon's Lair, Serpentshrine Cavern, Tempest Keep, Mount Hyjal, Black Temple, Zul'Aman and the Sunwell, as part of ZacUI: "
+                or "Boss mods for Molten Core, Blackwing Lair, Zul'Gurub, Temple of Ahn'Qiraj and Naxxramas, as part of ZacUI: ")
+            .. "timers, warnings, icons, lists, marks on raid frames and nameplates, driven by the combat log. "
+            .. "All of it is ZacUI's own addon code - nothing here is an aura, and the aura engine can stay off.")
+    end
     Check(L, "Enable raid mods", db.enabled, function(v) db.enabled = v ReloadAll() end)
     Check(L, "Sounds and voice", db.sounds, function(v) db.sounds = v RM.ApplyTTSGlobals() end,
         "Every alert sound and every spoken warning the packs play. Off also silences the text-to-speech lines.")

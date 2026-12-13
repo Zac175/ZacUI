@@ -801,12 +801,30 @@ function NP.UpdateName(f)
         local _
         _, class = UnitClass(unit)
     end
-    NP.FillName(f, nil, isPlayer, class, (not isPlayer) and UnitLevel(unit) or nil)
+    -- AN NPC'S NAME IN THE GAME'S OWN COLOUR FOR IT (npcNameGame; 2026-12-12,
+    -- Zac: "guard names still missing like a black border or shadow"). The
+    -- names the game floats over units are drawn by the game: an addon can
+    -- give them a font file and nothing else - no outline, no shadow. A
+    -- plate's name is ZacUI's text and has its black edge, so a name-only
+    -- plate can stand in for the game's name; with this on it is also the
+    -- colour the game would have used (green, yellow, a guard's blue).
+    local npc
+    if not isPlayer and NP.Cfg(f).npcNameGame and UnitSelectionColor then
+        local r, g, b = UnitSelectionColor(unit)
+        if not (issecretvalue ~= nil and (issecretvalue(r) or issecretvalue(g) or issecretvalue(b)))
+            and type(r) == "number" and type(g) == "number" and type(b) == "number" then
+            npc = f._npNpcRGB or {}
+            f._npNpcRGB = npc
+            npc[1], npc[2], npc[3] = r, g, b
+        end
+    end
+    NP.FillName(f, nil, isPlayer, class, (not isPlayer) and UnitLevel(unit) or nil, npc)
 end
 
 -- The name's colour and the level from the facts (name text: nil keeps
 -- what is there) - live plates above, the preview's samples directly.
-function NP.FillName(f, name, isPlayer, class, lvl)
+-- npcColor: { r, g, b } for an NPC's name (npcNameGame), or nil
+function NP.FillName(f, name, isPlayer, class, lvl, npcColor)
     local cfg = NP.Cfg(f)
     if name then f.name:SetText(name) end
 
@@ -819,7 +837,8 @@ function NP.FillName(f, name, isPlayer, class, lvl)
         local cc = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
         if cc then r, g, b = cc.r, cc.g, cc.b end
     end
-    -- (an effect's name colour for this plate comes over both: NP_Effects)
+    if npcColor and not isPlayer then r, g, b = npcColor[1], npcColor[2], npcColor[3] end
+    -- (an effect's name colour for this plate comes over all of them: NP_Effects)
     local fxName = f._znpFxName
     if fxName then r, g, b = fxName[1], fxName[2], fxName[3] end
     -- kept, so the important state's name colour (d.states) can be taken

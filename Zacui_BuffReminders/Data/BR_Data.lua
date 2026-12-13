@@ -228,8 +228,10 @@ end
 D.RAIDS = { "Molten Core", "Onyxia's Lair", "Blackwing Lair", "Zul'Gurub", "Ruins of Ahn'Qiraj",
     "Temple of Ahn'Qiraj", "Naxxramas" }
 -- (2026-11-10) PER GAME VERSION. TBC keeps Classic's raids and adds its
--- own; WoW Forever's raids are not known yet, so it lists none and the
--- filter is not applied there (every raid counts). A tick is kept by the
+-- own; WoW Forever has its own three (2026-12-12: the Barrow Deeps, its
+-- own Hyjal Summit - another instance than TBC's - and Onyxia's Lair);
+-- Retail lists none, so the filter is not applied there (every raid
+-- counts). A tick is kept by the
 -- raid's English name, as it always was, and matched by the instance id
 -- too (GetInstanceInfo's 8th value), so another client language or
 -- another spelling of the instance's name still counts.
@@ -242,9 +244,18 @@ D.RAID_IDS = {
     ["Tempest Keep"] = 550, ["Hyjal Summit"] = 534, ["Black Temple"] = 564, ["Zul'Aman"] = 568,
     ["Sunwell Plateau"] = 580,
 }
+D.RAIDS_FOREVER = { "The Barrow Deeps", "Hyjal Summit", "Onyxia's Lair" }
+-- (Forever's own instance ids: its Hyjal Summit is not TBC's)
+D.RAID_IDS_FOREVER = { ["The Barrow Deeps"] = 3052, ["Hyjal Summit"] = 2981, ["Onyxia's Lair"] = 249 }
+-- the instance id of a listed raid on this game version
+function D.RaidId(name)
+    if ((ns.Flavor and ns.Flavor()) or "era") == "forever" then return D.RAID_IDS_FOREVER[name] end
+    return D.RAID_IDS[name]
+end
 function D.Raids()
     local fl = (ns.Flavor and ns.Flavor()) or "era"
     if fl == "era" then return D.RAIDS end
+    if fl == "forever" then return D.RAIDS_FOREVER end
     if fl == "tbc" then
         local out = {}
         for _, n in ipairs(D.RAIDS) do out[#out + 1] = n end

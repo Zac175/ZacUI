@@ -1078,12 +1078,15 @@ local function TabLook(L)
     Sliders(L, { label = "Power bar height", min = 1, max = 16, format = PX, get = function() return db.power.height end, set = function(v) db.power.height = v end })
     local pbg, pbs = Arr(db.colors, "powerBg", 0, 0, 0, 0.6)
     Colours(L, { { "Power background", pbg, pbs, true } })
-    -- absorb shields (Elements: buildAbsorb), where the game has them
+    -- absorb shields (Elements: buildAbsorb)
     if ns.HasAbsorbs then
         Checks(L, { { "Show absorb shields", function() return db.absorbs.show end,
-            function(v) db.absorbs.show = v and true or false end,
-            "A shield (Power Word: Shield and the like) shows as a pale bar running on from the health's edge, "
-            .. "cut off at the end of the bar. It shows in combat too, where the game hides the numbers." } }, 1)
+            function(v) db.absorbs.show = v and true or false
+                if ns.Shields then ns.Shields.Listen() end end,
+            ns.NativeAbsorbs and ("A shield (Power Word: Shield and the like) shows as a pale bar running on from the "
+                .. "health's edge, cut off at the end of the bar. It shows in combat too, where the game hides the numbers.")
+            or ("A priest's Power Word: Shield shows as a pale bar running on from the health's edge, shrinking as it "
+                .. "soaks hits, cut off at the end of the bar. Potions and mages' own shields are left out.") } }, 1)
         local abg, abs = Arr(db.colors, "absorb", 0.8, 0.92, 1, 0.55)
         Colours(L, { { "Absorb shields", abg, abs, true } })
     end

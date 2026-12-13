@@ -197,8 +197,9 @@ RegisterPage("Font", function(L)
                 RefreshConfig()
             end)
         L:Row(outline, 17)
-        L:Desc("Outlines keep text legible over the world and over bright bar "
-            .. "textures. Turn it off for a softer look on dark panels only.")
+        L:Desc("Off: softer text on ZacUI's panels and windows. Text that sits over the "
+            .. "world or over an icon (stack counts, key names, timers, the zone name) keeps "
+            .. "its black edge either way.")
         L:EndCard()
     end
 

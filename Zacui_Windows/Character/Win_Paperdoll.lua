@@ -1010,7 +1010,8 @@ local function BuildSlot(slotName, size)
 
     -- Everything below sits on the icon frame, which draws above the
     -- button's own layers.
-    b.ilvl = UI.Font(icon, F.SMALL, { justify = "LEFT" })
+    -- (outlined whatever "Outlined text" says: it is over the item's icon)
+    b.ilvl = UI.Font(icon, F.SMALL, { justify = "LEFT", outline = "OUTLINE" })
     b.ilvl:SetPoint("TOPLEFT", icon, "TOPLEFT", 2, -2)
 
     -- Readycheck's "queued for this slot" marker (UpdateQueueBadges): the

@@ -547,10 +547,120 @@ end
 -- off at the end of the health bar. On WoW Forever the game hands the
 -- numbers over hidden in combat ("secret"): they go straight into the bar
 -- (StatusBar min/max and value take them) and nothing here reads them, so
--- the shield shows in every fight. Only on a client with the absorb API.
-ns.HasAbsorbs = UnitGetTotalAbsorbs ~= nil
+-- the shield shows in every fight.
+--
+-- (2026-12-12, Zac: "absorb shields like if i get shielded by a priest ...
+-- for all versions of the game i dont care about protection pots just
+-- actual heals or absorbs from other healers") Classic Era and TBC have no
+-- absorb API, so there the shield is kept from the combat log: Power Word:
+-- Shield (the healers' shield on those versions) - its full amount when it
+-- lands, less each hit it soaks, gone when it drops or its 30 seconds run
+-- out. Potions, wards and mages' own shields are left out on purpose.
+ns.NativeAbsorbs = UnitGetTotalAbsorbs ~= nil
+ns.HasAbsorbs = ns.NativeAbsorbs or CombatLogGetCurrentEventInfo ~= nil
+local absorbFrames = setmetatable({}, { __mode = "k" })
+
+local Shields = {}
+ns.Shields = Shields
+-- Power Word: Shield, rank by rank: what it absorbs with no bonuses (used
+-- only when the game does not say the real amount)
+local PWS = {
+    [17] = 44, [592] = 88, [600] = 158, [3747] = 234, [6065] = 301, [6066] = 381,
+    [10898] = 484, [10899] = 605, [10900] = 763, [10901] = 942,
+    [25217] = 1144, [25218] = 1265,   -- (TBC)
+}
+Shields.SPELLS = PWS
+local SHIELD_TIME = 30
+local held = {}   -- [unit GUID] = { left, max, expires }
+
+local function UnitFor(guid)
+    if UnitTokenFromGUID then
+        local u = UnitTokenFromGUID(guid)
+        if u then return u end
+    end
+    for frame in pairs(absorbFrames) do
+        if frame.unit and UnitGUID(frame.unit) == guid then return frame.unit end
+    end
+    return nil
+end
+
+-- the amount the shield took on, from the aura itself when the game keeps it
+local function AuraAmount(guid, spellId)
+    local unit = UnitFor(guid)
+    if not (unit and C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName and GetSpellInfo) then return nil end
+    local name = GetSpellInfo(spellId)
+    if not name then return nil end
+    local ok, data = pcall(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HELPFUL")
+    local pts = ok and type(data) == "table" and data.points
+    local n = type(pts) == "table" and tonumber(pts[1])
+    return (n and n > 0) and n or nil
+end
+
+local function Repaint(guid)
+    for frame in pairs(absorbFrames) do
+        if frame.unit and UnitGUID(frame.unit) == guid then ns.UpdateAbsorbs(frame) end
+    end
+end
+
+function Shields.Amount(guid)
+    local h = guid and held[guid]
+    if not h then return 0 end
+    if GetTime() > h.expires then held[guid] = nil return 0 end
+    return h.left
+end
+
+local function Applied(_, _, _, _, _, _, _, dst, _, _, _, spellId, _, _, _, amount)
+    local base = PWS[spellId]
+    if not (base and dst) then return end
+    local n = (type(amount) == "number" and amount > 0) and amount or AuraAmount(dst, spellId) or base
+    held[dst] = { left = n, max = n, expires = GetTime() + SHIELD_TIME }
+    Repaint(dst)
+    -- (a drop the log did not report still ends it on time)
+    C_Timer.After(SHIELD_TIME + 0.5, function() Repaint(dst) end)
+end
+
+local function Removed(_, _, _, _, _, _, _, dst, _, _, _, spellId)
+    if not (PWS[spellId] and dst and held[dst]) then return end
+    held[dst] = nil
+    Repaint(dst)
+end
+
+-- a hit soaked: two shapes (a melee swing has no spell of its own first)
+local function Soaked(_, _, _, _, _, _, _, dst, _, _, _, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11)
+    local h = dst and held[dst]
+    if not h then return end
+    local spellId, amount
+    if type(a8) == "number" and type(a4) == "string" then
+        spellId, amount = a8, a11
+    else
+        spellId, amount = a5, a8
+    end
+    if not (PWS[spellId] and type(amount) == "number") then return end
+    h.left = math.max(0, h.left - amount)
+    Repaint(dst)
+end
+Shields._Applied, Shields._Removed, Shields._Soaked = Applied, Removed, Soaked   -- (tests)
+Shields._held = held
+
+-- listening only while some frame shows shields, and only on a version
+-- without the API
+function Shields.Listen()
+    local log = _G.ZacUI and _G.ZacUI.CLEU
+    if ns.NativeAbsorbs or not log then return end
+    if ns.db and ns.db.absorbs and ns.db.absorbs.show and next(absorbFrames) then
+        log.On("uf.shields", "SPELL_AURA_APPLIED", Applied)
+        log.On("uf.shields.r", "SPELL_AURA_REFRESH", Applied)
+        log.On("uf.shields.x", { "SPELL_AURA_REMOVED", "SPELL_AURA_BROKEN", "SPELL_AURA_BROKEN_SPELL" }, Removed)
+        log.On("uf.shields.a", "SPELL_ABSORBED", Soaked)
+    else
+        for _, k in ipairs({ "uf.shields", "uf.shields.r", "uf.shields.x", "uf.shields.a" }) do log.Off(k) end
+        wipe(held)
+    end
+end
+
 local function buildAbsorb(frame)
     if not ns.HasAbsorbs then return end
+    absorbFrames[frame] = true
     local hb = frame.Health
     local clip = CreateFrame("Frame", nil, hb)
     clip:SetAllPoints(hb)
@@ -809,8 +919,13 @@ function ns.RegisterFrameEvents(frame)
     -- reads them. A per-healer library repaints through ns.Heal.onChanged
     -- (LibHealPredict listens to this event itself).
     -- (absorb shields: buildAbsorb, on a client that has them)
-    if frame.Absorb and ns.db.absorbs.show then frame:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", unit)
-    elseif frame.Absorb then frame:UnregisterEvent("UNIT_ABSORB_AMOUNT_CHANGED") end
+    -- (on Classic Era and TBC the combat log carries them: Shields.Listen)
+    if frame.Absorb and ns.NativeAbsorbs then
+        if ns.db.absorbs.show then frame:RegisterUnitEvent("UNIT_ABSORB_AMOUNT_CHANGED", unit)
+        else frame:UnregisterEvent("UNIT_ABSORB_AMOUNT_CHANGED") end
+    elseif frame.Absorb then
+        Shields.Listen()
+    end
 
     if cfg.healPrediction and not (ns.Heal:Ready() and ns.Heal.perCaster) then
         frame:RegisterUnitEvent("UNIT_HEAL_PREDICTION", unit)
@@ -1278,7 +1393,11 @@ function ns.UpdateAbsorbs(frame)
     if not (ab and unit and ns.db.absorbs.show) then return end
     -- (hidden numbers go straight in: the bar takes them as they are)
     ab:SetMinMaxValues(0, UnitHealthMax(unit))
-    ab:SetValue(UnitGetTotalAbsorbs(unit))
+    if ns.NativeAbsorbs then
+        ab:SetValue(UnitGetTotalAbsorbs(unit))
+    else
+        ab:SetValue(Shields.Amount(UnitGUID(unit)))
+    end
 end
 
 -- The health bar from plain values - the live update above and the

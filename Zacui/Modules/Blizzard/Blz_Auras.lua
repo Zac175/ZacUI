@@ -454,16 +454,14 @@ end
 -- Font: an untouched spec is the exact call this file always made;
 -- anything set goes through the shared font path with today's look as
 -- what the unset fields mean.
-local function HouseOutline()
-    local f = ZacUIDB and ZacUIDB.font
-    return (f and f.outline == "NONE") and "none" or "outline"
-end
 local function Empty(spec)
     return type(spec) ~= "table" or next(spec) == nil
 end
 local function TimerFontDefaults()
     local f = ZacUIDB and ZacUIDB.font
-    return { size = TIMER_SIZE + ((f and f.delta) or 0), outline = HouseOutline(), shadow = true }
+    -- (outlined whatever "Outlined text" says: the time sits across the
+    -- icon's edge, half over the world)
+    return { size = TIMER_SIZE + ((f and f.delta) or 0), outline = "outline", shadow = true }
 end
 
 local function ColorOr(c, cat, key)
@@ -703,7 +701,7 @@ local function StyleButton(b, cfg)
         if Empty(tfont) then
             if b._zTimerCustom then
                 b._zTimerCustom = nil
-                if ns.HouseFont then ns.HouseFont(fs, TIMER_SIZE) end
+                if ns.HouseFont then ns.HouseFont(fs, TIMER_SIZE, "OUTLINE") end
             end
         elseif ns.ApplyFontSpec then
             b._zTimerCustom = true
@@ -939,7 +937,7 @@ local function AddTimer(b)
     local holder = CreateFrame("Frame", nil, b)
     holder:SetAllPoints(b)
     holder:SetFrameLevel(b:GetFrameLevel() + 3)
-    local fs = UIF.Font(holder, TIMER_SIZE, { justify = "CENTER" })
+    local fs = UIF.Font(holder, TIMER_SIZE, { justify = "CENTER", outline = "OUTLINE" })
     fs:SetPoint("CENTER", b._zIconRef or b.Icon, "BOTTOM", 0, 1)
     b._zTimer, b._zTimerHolder = fs, holder
     b.Duration:SetAlpha(0)

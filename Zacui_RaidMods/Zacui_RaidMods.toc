@@ -1,9 +1,9 @@
 ## Interface: 11509, 20506, 16001
 ## AllowLoadGameType: vanilla, tbc, camelot
 ## Title: ZacUI |cff33ff99Raid mods|r
-## Notes: Boss mods for the Classic Era raids (Molten Core to Naxxramas) and, on TBC, Karazhan to the Sunwell, as part of ZacUI: timers, warnings, icons, lists, raid frame and nameplate marks, driven by the combat log. ZacUI's own code - no aura engine needed.
+## Notes: Boss mods for the Classic Era raids (Molten Core to Naxxramas), on TBC Karazhan to the Sunwell, and on WoW Forever the Barrow Deeps, Hyjal Summit and Onyxia's Lair, as part of ZacUI: timers, warnings, icons, lists, raid frame and nameplate marks. ZacUI's own code - no aura engine needed.
 ## Author: Zac
-## Version: 3.0.29
+## Version: 3.0.30
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui, Zacui_RaidTools
@@ -71,5 +71,15 @@ Own\ZA_Data.lua
 Own\ZA.lua
 Own\SWP_Data.lua
 Own\SWP.lua
+# WoW Forever's raids (ZacUI running as Forever only): the same kit, with
+# the bosses' abilities told apart by their cast bars (FV_Casts) since
+# Forever has no combat log for addons
+Own\FV_Casts.lua
+Own\FBD_Data.lua
+Own\FBD.lua
+Own\FHS_Data.lua
+Own\FHS.lua
+Own\FOL_Data.lua
+Own\FOL.lua
 Own\PullTimers_Data.lua
 Own\PullTimers.lua

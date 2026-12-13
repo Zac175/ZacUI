@@ -15,7 +15,7 @@ local M = UI.M
 
 -- the words people type that are not on the page
 ns.AddMenuKeywords("loot", "window windows sound sounds flash taskbar icon open close position "
-    .. "middle reset pass minimum increment")
+    .. "middle reset pass minimum increment gml master loot opt in group loot greed need assign")
 
 local function Check(L, label, value, fn, desc)
     local w = UI.Checkbox(L.current, label, value and true or false, fn)
@@ -86,6 +86,22 @@ ns.RegisterPage("Loot", function(L)
     end)
     L:EndCard()
 
+    -- Gargul Master Loot (LT_MasterLoot): group loot rolled for everyone
+    -- who opted in, the way the master looter set it
+    if LT.MasterLoot then
+        L:Card("Gargul Master Loot")
+        L:Desc("A leader or assistant on Gargul can master loot through group loot: everyone opts in, and from "
+            .. "then on each loot roll is answered for you the way they set it - Greed, pass so they can hand the "
+            .. "item out, or wait for them to pick who gets it. ZacUI asks before you are in, and takes part "
+            .. "exactly as Gargul does. It stays on until they end it or you leave the group. /zui loot gml "
+            .. "prints these lines. Starting one yourself still takes Gargul.")
+        Check(L, "Opt in without asking when the master looter is in my guild", c.gml.autoGuild, function(v)
+            c.gml.autoGuild = v and true or false
+        end, "Off: you are asked every time.")
+        for _, line in ipairs(LT.MasterLoot.Status()) do L:Desc((line:gsub("^%s+", ""))) end
+        L:EndCard()
+    end
+
     L:Card("Running the loot")
     L:Desc("For the master looter, the leader or an assistant: auctions, roll-offs and multi-auctions for raiders "
         .. "on ZacUI and on Gargul alike, handing each item to its winner, the pot, and the soft reserves. "
@@ -130,6 +146,17 @@ ns.RegisterPage("Loot", function(L)
     L:Row(forget, M.BUTTON_H + 8)
     UI.SetEnabled(forget, sr ~= nil, "No soft reserves have been shared with you.")
     L:EndCard()
+
+    -- which Gargul this speaks and whether anything could not be read
+    -- (LT_Comm: Gargul is another author's addon and can change)
+    if LT.Comm and LT.Comm.Status then
+        L:Card("Keeping up with Gargul")
+        L:Desc("Gargul is someone else's addon and its messages can change with an update. ZacUI never shows a "
+            .. "message it is not sure it reads right: it leaves it alone and says so in chat. /zui loot check "
+            .. "prints these lines.")
+        for _, line in ipairs(LT.Comm.Status()) do L:Desc(line) end
+        L:EndCard()
+    end
 
     L:Card("Where the windows open")
     L:Desc("Drag a window by its title to move it; it opens there from then on.")

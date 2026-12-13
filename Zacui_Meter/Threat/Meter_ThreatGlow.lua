@@ -373,8 +373,12 @@ function G.StyleAlert(line, text)
     local src = _G.RaidWarningFrameSlot1 or _G.GameFontNormalHuge
     local face, _, flags
     if src and src.GetFont then face, _, flags = src:GetFont() end
+    -- (always edged: the line is drawn over the world. The raid warning's
+    -- own edge when it has one, a thin one when it has none)
+    local edge = OUTLINE_OF[flags or ""]
+    if edge ~= "outline" and edge ~= "thick" then edge = "outline" end
     local spec = { size = G.ALERT_MIN,
-        outline = OUTLINE_OF[flags or ""] or "none", shadow = true, shadowX = 1, shadowY = -1 }
+        outline = edge, shadow = true, shadowX = 1, shadowY = -1 }
     -- ZacUI's font; the raid warning's face only while none is chosen
     if ns.ApplyFontSpec then ns.ApplyFontSpec(line.text, spec, { face = face or STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF" }) end
     local T2 = Meter and Meter.Threat

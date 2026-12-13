@@ -167,8 +167,12 @@ local RAIDS = {
 -- ids are not confirmed, and this table is keyed by them. The ticked
 -- starting set is the fights whose mechanics are drawn as particles (fire
 -- and void on the floor, beams, clouds).
--- Forever: its raids are not out yet, so there are no bosses to list; the
--- raid and world levels still work, and the Stockades test raid stays.
+-- Forever (raids open since 2026-12-09): the Barrow Deeps, its own Hyjal
+-- Summit and Onyxia's Lair. Encounter ids are the ones the Forever boss
+-- mods run on (Zacui_RaidMods\Own\FBD_Data.lua says where they are
+-- from). No fight is ticked to begin with: which of them draw their
+-- mechanics as particles is not known yet, so the raid level covers
+-- them until the player ticks one.
 local RAIDS_TBC = {
     {
         key = "kara", label = "Karazhan",
@@ -255,6 +259,45 @@ local RAIDS_TBC = {
         },
     },
 }
+local RAIDS_FOREVER = {
+    {
+        key = "barrow", label = "The Barrow Deeps",
+        bosses = {
+            { name = "Chillhowl",                id = 3491 },
+            { name = "Elder Tangleclaw",         id = 3486 },
+            { name = "Khalith the Dreadspinner", id = 3489 },
+            { name = "Well of Sorrow",           id = 3483 },
+            { name = "Amethrax",                 id = 3484 },
+            { name = "Ravus and Darlissa",       id = 3485 },
+            { name = "Del'lynar Songwood",       id = 3487 },
+            { name = "Sonya Darkhallow",         id = 3490 },
+        },
+    },
+    {
+        key = "hyjalsummit", label = "Hyjal Summit",
+        bosses = {
+            { name = "Bandalar, Summit Guardian",  id = 3337 },
+            { name = "Ancient of Decay",           id = 3344 },
+            { name = "Time-Lost Battalion",        id = 3339 },
+            { name = "Sylvestris and Stormwraith", id = 3340 },
+            { name = "Old Gloomlurker",            id = 3338 },
+            { name = "Gharalis the Abyssal",       id = 3345 },
+            { name = "Kathris the Haunted",        id = 3346 },
+            { name = "Priestess of the Eclipse",   id = 3341 },
+            { name = "The Restoration of Ala'ro",  id = 3342 },
+            { name = "Tracker Stillwind",          id = 3343 },
+            { name = "Council of Thorns",          id = 3347 },
+            { name = "Nythus the Dreambound",      id = 3348 },
+            { name = "The Wild King",              id = 3349 },
+        },
+    },
+    {
+        key = "onyxia", label = "Onyxia's Lair",
+        bosses = {
+            { name = "Onyxia", id = 1084 },
+        },
+    },
+}
 do
     local flavor = ns.Flavor and ns.Flavor() or "era"
     if flavor ~= "era" then
@@ -263,6 +306,8 @@ do
         RAIDS = {}
         if flavor == "tbc" then
             for _, raid in ipairs(RAIDS_TBC) do RAIDS[#RAIDS + 1] = raid end
+        elseif flavor == "forever" then
+            for _, raid in ipairs(RAIDS_FOREVER) do RAIDS[#RAIDS + 1] = raid end
         end
         if test then RAIDS[#RAIDS + 1] = test end
     end

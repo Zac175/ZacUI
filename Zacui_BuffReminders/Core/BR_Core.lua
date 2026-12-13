@@ -344,7 +344,7 @@ function BR.InRaidInstance(filter)
         if name and filter[name] then return true end
         if id then
             for n, on in pairs(filter) do
-                if on and D.RAID_IDS[n] == id then return true end
+                if on and D.RaidId(n) == id then return true end
             end
         end
         return false

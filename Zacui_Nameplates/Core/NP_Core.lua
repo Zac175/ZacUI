@@ -115,6 +115,7 @@ local DEFAULTS = {
         namePos = "above", nameJustify = "LEFT",
         markerPos = "centre", markerSize = 0, markerX = 0, markerY = 12,
         nameClassColor = true,             -- actorname_use_class_color
+        npcNameGame = false,               -- an NPC's name in the game's colour for it
         barClassColor = true,
         levelShow = false, levelSize = 9,
         percent = true, percentSize = 8,
@@ -1925,6 +1926,9 @@ driver:SetScript("OnEvent", function(_, event, arg1)
                     dirtyColor[f] = true
                     Arm()
                 end
+                -- (an NPC that changed sides: its name's colour, where
+                -- the name wears the game's colours)
+                if event == "UNIT_FACTION" and NP.Cfg(f).npcNameGame then NP.UpdateName(f) end
             elseif handler == "UpdateAuras" then
                 -- nothing reads a plate's auras unless the aura row is
                 -- on or a user script is (scripts re-check on auras)

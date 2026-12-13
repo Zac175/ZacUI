@@ -652,6 +652,93 @@ LR.SAMPLES = {
       icon = [[Interface\Icons\INV_Potion_54]], bind = nil, time = 16, greed = "4", canNeed = true, canGreed = true },
 }
 
+-- ============================================================
+-- ROLLS ANSWERED OR HELD BY CODE (Loot: Gargul Master Loot)
+-- ============================================================
+-- A roll the Loot part answers for the player must not leave buttons on
+-- screen, and one it is holding for the master looter's choice must show
+-- none until it is let go. These work whichever roll boxes are up: the
+-- bars below (when they are on they add their own two functions),
+-- Blizzard's, and the two other addons' boxes that keep a rollID on
+-- named frames.
+--   LR.Dismiss(rollID)        answered: any box still offering it goes
+--   LR.Hold(rollID)           no box for it, now or if one tries to show
+--   LR.Release(rollID, back)  let go; back = bring its box back when the
+--                             roll is still open -> true if one came back
+LR.held = {}
+local OTHER_BOXES = { { "ElvUI_LootRollFrame", 10 }, { "pfLootRollFrame", 4 } }
+local hooked = {}
+local function EachBox(fn)
+    for i = 1, NUM_GROUP_LOOT_FRAMES or 4 do
+        local f = _G["GroupLootFrame" .. i]
+        if type(f) == "table" then fn(f, true) end
+    end
+    for _, def in ipairs(OTHER_BOXES) do
+        for i = 1, def[2] do
+            local f = _G[def[1] .. i]
+            if type(f) == "table" then fn(f, false) end
+        end
+    end
+end
+local function HideBox(f, blizzard)
+    -- (Blizzard's own way out of its stack, so the others close the gap)
+    if blizzard and GroupLootContainer and GroupLootContainer_RemoveFrame then
+        GroupLootContainer_RemoveFrame(GroupLootContainer, f)
+    else
+        f:Hide()
+    end
+end
+local function HideBoxes(rollID)
+    EachBox(function(f, blizzard)
+        if tonumber(f.rollID) == rollID and f:IsShown() then HideBox(f, blizzard) end
+    end)
+end
+function LR.Dismiss(rollID)
+    rollID = tonumber(rollID)
+    if not rollID then return end
+    if LR._Clear then LR._Clear(rollID) end
+    -- (a frame later: a box cannot be taken down while it is going up)
+    C_Timer.After(0, function() HideBoxes(rollID) end)
+end
+function LR.Hold(rollID)
+    rollID = tonumber(rollID)
+    if not rollID then return end
+    LR.held[rollID] = true
+    -- a held box that is shown again (a reload of its addon, a late
+    -- START_LOOT_ROLL) goes straight back down
+    EachBox(function(f, blizzard)
+        if hooked[f] or type(f.HookScript) ~= "function" then return end
+        hooked[f] = true
+        f:HookScript("OnShow", function(self)
+            local id = tonumber(self.rollID)
+            if not (id and LR.held[id]) then return end
+            C_Timer.After(0, function()
+                if self:IsShown() and LR.held[tonumber(self.rollID) or 0] then HideBox(self, blizzard) end
+            end)
+        end)
+    end)
+    LR.Dismiss(rollID)
+end
+function LR.Release(rollID, back)
+    rollID = tonumber(rollID)
+    if not (rollID and LR.held[rollID]) then return false end
+    LR.held[rollID] = nil
+    if not back then return false end
+    -- still open? (the roll's item is gone once it has ended)
+    local _, name = GetLootRollItemInfo(rollID)
+    local left = GetLootRollTimeLeft and GetLootRollTimeLeft(rollID) or 0
+    if not name or (tonumber(left) or 0) <= 0 then return false end
+    if LR._Start then
+        LR._Start(rollID, left)
+        return true
+    end
+    if GroupLootFrame_OpenNewFrame then
+        GroupLootFrame_OpenNewFrame(rollID, left)
+        return true
+    end
+    return false
+end
+
 -- GROUP LOOT ROLLS - the full ElvUI rebuild. Blizzard's GroupLootFrames
 -- are retired outright (UIParent stops listening for START_LOOT_ROLL)
 -- and replaced with our own bars: item icon flush left, a quality-
@@ -823,6 +910,8 @@ Modules.lootroll = function()
         -- the same START_LOOT_ROLL got there first. A bar now would sit on
         -- screen for the full roll timer offering a choice already made.
         if rolled[rollID] then return end
+        -- held for the master looter's choice (LR.Hold): no buttons
+        if LR.held[rollID] then return end
         local texture, name, count, quality, _, canNeed, canGreed =
             GetLootRollItemInfo(rollID)
         if not name then return end
@@ -888,6 +977,20 @@ Modules.lootroll = function()
         cachedRolls[rollID][rollType] = cachedRolls[rollID][rollType] or {}
         local c = cachedRolls[rollID][rollType]
         c[#c + 1] = info
+    end
+
+    -- (LR.Dismiss and LR.Release, for these bars)
+    LR._Clear = function(rollID)
+        for _, bar in ipairs(bars) do
+            if bar.rollID == rollID then ClearBar(bar) end
+        end
+    end
+    LR._Start = function(rollID, left)
+        for _, bar in ipairs(bars) do
+            if bar.rollID == rollID then return end
+        end
+        rolled[rollID] = nil
+        StartRoll(rollID, left)
     end
 
     local driver = CreateFrame("Frame")

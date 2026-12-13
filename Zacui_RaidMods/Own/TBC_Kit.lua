@@ -29,7 +29,19 @@
 -- gets its call-out and no bar.
 --
 -- Loaded on every game, but only does anything when ZacUI runs as TBC
--- (RM.Own.flavor, the developer override included).
+-- or as WoW Forever (RM.Own.flavor, the developer override included).
+--
+-- WOW FOREVER (2026-12-12, Zac: "the raids are out on forever ... update
+-- raid mods for forever"). Forever gives addons no combat log and hides
+-- which spell a boss casts, so its raids' facts name no log lines. A
+-- timed ability says instead how it can be SEEN (its shape): how long
+-- its cast bar runs, that it is a channel, that the boss yells, or that
+-- new enemies appear. Own\FV_Casts.lua watches the bosses' cast bars
+-- (the bar's id and its start and end are never hidden) and tells the
+-- controllers which ability that was: WA_FV_WENT key, seconds since it
+-- began. Everything on the screen is the same kit as TBC's. What the
+-- game hides stays out: no debuff lists, raid-frame marks, health
+-- phases or "on you" icons on Forever.
 local ns = _G.ZacUI
 local RM = ns and ns.RaidMods
 if not (RM and RM.Own and RM.Own.on and RM.Own.Kit) then return end
@@ -37,8 +49,11 @@ local O, K = RM.Own, RM.Own.Kit
 
 local T = { facts = {}, order = {} }
 O.TBC = T
-T.on = O.flavor == "tbc"
-if not T.on then return end
+T.on = O.flavor == "tbc"       -- TBC Anniversary's raids (their files ask this)
+T.fv = O.flavor == "forever"   -- WoW Forever's raids (FBD / FHS / FOL)
+if not (T.on or T.fv) then return end
+-- Forever: [encounter id] = { the abilities FV_Casts can tell apart }
+T.shapes = {}
 
 local C = O.CODE
 local GetTime, pairs, ipairs, type, tostring, tonumber = GetTime, pairs, ipairs, type, tostring, tonumber
@@ -150,6 +165,7 @@ end
 -- the sub-events a spec listens to
 local function Subs(s, default)
     local subs = {}
+    if T.fv then return subs end   -- (no combat log there: nothing to ask it for)
     if s.spells or s.names then
         for _, sub in ipairs(s.subs or { s.sub or default }) do subs[#subs + 1] = sub end
     end
@@ -168,6 +184,7 @@ local ENDS = { "ENCOUNTER_END", "WA_FJI_ENCOUNTER_END" }
 -- the events a piece's trigger listens to
 local function Events(subs, extra, plates)
     local ev = { "ENCOUNTER_START", "ENCOUNTER_END", "WA_FJI_ENCOUNTER_END" }
+    if T.fv then ev[#ev + 1] = "WA_FV_WENT" end
     local have = K.Set(ev)
     for _, sub in ipairs(subs or {}) do
         local e = "CLEU:" .. sub
@@ -202,10 +219,22 @@ function T.Ability(boss, a)
     -- lines that set this countdown (Shatter ten seconds after a Ground
     -- Slam, the next Ground Slam a minute after the Shatter); they are
     -- not counted as the ability going off.
-    local restarts = {}
+    -- Forever: after = "<another ability of this boss>" in place of a log
+    -- line: that ability going off sets this countdown.
+    local restarts, afters = {}, {}
     for _, r in ipairs(a.restart or {}) do
-        restarts[#restarts + 1] = { m = Matcher(r), subs = K.Set(r.subs or { r.sub or "SPELL_CAST_SUCCESS" }), secs = r.secs, stop = r.stop }
+        if r.after then
+            afters[Key(boss.key, r.after)] = r
+        else
+            restarts[#restarts + 1] = { m = Matcher(r), subs = K.Set(r.subs or { r.sub or "SPELL_CAST_SUCCESS" }), secs = r.secs, stop = r.stop }
+        end
     end
+    -- Forever: a shaped ability whose cast was not seen (the boss out of
+    -- sight, no cast bar handed over) is taken as gone this long after it
+    -- was due, so the bars keep going; seen after all, the count stays
+    -- and the countdown is set by what was seen.
+    local LATE = a.late or 2.5
+    local assume = T.fv and a.shape ~= nil and not a.loop and (a.every ~= nil or a.steps ~= nil)
     -- a restart line with stop = true ends the countdown for the rest of
     -- the fight (M'uru's adds stop when Entropius comes).
     -- loop = true: nothing in the log marks it (waves of adds), so the
@@ -242,7 +271,14 @@ function T.Ability(boss, a)
         if a.loop then
             env.loopTimer = C_Timer.NewTimer(secs, function()
                 env.loopTimer = nil
-                if env.running then Went(env) end
+                -- (Forever: what waits on this one hears it from here, as
+                -- nothing can see an ability that only runs on the clock)
+                if env.running and Went(env) and T.fv then RM.Fire("WA_FV_WENT", key, 0) end
+            end)
+        elseif assume then
+            env.loopTimer = C_Timer.NewTimer(secs + LATE, function()
+                env.loopTimer = nil
+                if env.running and Went(env, nil, LATE) then env.assumed = GetTime() end
             end)
         end
     end
@@ -256,13 +292,27 @@ function T.Ability(boss, a)
         if a.steps then return a.steps[env.count - 1] end
         return env.every or a.every
     end
-    Went = function(env, guid)
+    -- offset (Forever): it began this many seconds ago
+    Went = function(env, guid, offset)
         local now = GetTime()
-        if now - (env.last or 0) < gap then return false end
-        env.last = now
+        offset = offset or 0
+        if env.assumed then
+            -- taken as gone a moment ago and now really seen: same cast
+            local since = now - env.assumed
+            env.assumed = nil
+            if since < 12 and offset < since + LATE + 1 then
+                env.last = now - offset
+                local g = NextGap(env)
+                Schedule(env, g and (g - offset))
+                return true
+            end
+        end
+        if (now - offset) - (env.last or 0) < gap then return false end
+        env.last = now - offset
         Countdown(0, env.count, guid)
         env.count = env.count + 1
-        Schedule(env, NextGap(env))
+        local g = NextGap(env)
+        Schedule(env, g and (g - offset))
         return true
     end
     local map = {}
@@ -278,7 +328,7 @@ function T.Ability(boss, a)
         if event == "ENCOUNTER_START" then
             local encId, encName = ...
             if not T.IsBoss(boss, encId, encName) then return false end
-            env.count, env.last, env.running, env.every = 1, 0, true, nil
+            env.count, env.last, env.running, env.every, env.assumed = 1, 0, true, nil, nil
             wipe(env.known)
             if a.first and not (a.startOn or a.atPhase) then Schedule(env, a.first) end
             return false
@@ -304,6 +354,16 @@ function T.Ability(boss, a)
             return false
         end
         if not env.running then return false end
+        if event == "WA_FV_WENT" then
+            local k, offset = ...
+            if k == key then
+                if not a.loop then Went(env, nil, offset) end
+            elseif afters[k] then
+                local r = afters[k]
+                if r.stop then Stop(env) env.running = true else Schedule(env, r.secs - (offset or 0)) end
+            end
+            return false
+        end
         if event == "NAME_PLATE_UNIT_ADDED" then
             if m.Plate(env, (...)) then Went(env) end
             return false
@@ -477,6 +537,93 @@ function T.Alert(boss, s)
     end
     map["actions.start.custom"] = SayState
     return map, Subs(s, "SPELL_CAST_START"), m.wantsPlates
+end
+
+-- FOREVER'S CALL-OUT: an ability FV_Casts has just seen (WA_FV_SEEN key,
+-- seconds since it began, seconds its cast still runs), or - for one
+-- that cannot be seen and only runs on the clock (loop) - its countdown
+-- running out. a.call is the text, a.say the spoken word.
+function T.FvCall(boss, a)
+    local key = a.key
+    local icon = IconOf(a.spells, a.icon)
+    local text = a.call or a.name:upper()
+    local onClock = a.shape == nil
+    local map = {}
+    map["init"] = function(env)
+        env.running = boss.enc ~= nil and RM.encounterId == boss.enc
+    end
+    map["triggers.1.trigger"] = function(env, allstates, event, k, secs)
+        if event == "OPTIONS" then
+            K.Put(allstates, "", K.Timed(3, { name = text, icon = icon, autoHide = true }))
+            return true
+        end
+        if event == "ENCOUNTER_START" then
+            if T.IsBoss(boss, k, secs) then env.running = true end
+            return false
+        end
+        if event == "ENCOUNTER_END" or event == "WA_FJI_ENCOUNTER_END" then
+            env.running = false
+            return K.Drop(allstates, "")
+        end
+        if not env.running or k ~= key then return false end
+        if (event == "WA_FV_SEEN" and not onClock) or (event == "WA_NUMEN_TIMER" and onClock and secs == 0) then
+            K.Put(allstates, "", K.Timed(a.callDur or 3, { name = text, say = a.say, icon = icon, autoHide = true }))
+            return true
+        end
+        return false
+    end
+    map["actions.start.custom"] = SayState
+    return map, { "ENCOUNTER_START", "ENCOUNTER_END", "WA_FJI_ENCOUNTER_END", onClock and "WA_NUMEN_TIMER" or "WA_FV_SEEN" }
+end
+
+-- FOREVER'S CAST BARS: an ability seen while its cast still runs gets a
+-- bar for the rest of it (a channel: its whole length; castBar = seconds
+-- sets another length, castBar = false shows none);
+-- the bar goes when the cast is cut short (WA_FV_CASTEND key).
+function T.FvCasts(boss, list)
+    local by = {}
+    for _, a in ipairs(list) do by[a.key] = a end
+    local first = list[1]
+    local map = {}
+    map["init"] = function(env)
+        env.running = boss.enc ~= nil and RM.encounterId == boss.enc
+    end
+    local function DropAll(allstates)
+        local any = false
+        for _, st in pairs(allstates) do
+            if st.show then st.show, st.changed = false, true any = true end
+        end
+        return any
+    end
+    map["triggers.1.trigger"] = function(env, allstates, event, k, elapsed, left)
+        if event == "OPTIONS" then
+            K.Put(allstates, "", K.Timed(3, { name = first.castText or first.name, icon = IconOf(first.spells, first.icon), autoHide = true }))
+            return true
+        end
+        if event == "ENCOUNTER_START" then
+            if T.IsBoss(boss, k, elapsed) then env.running = true end
+            return false
+        end
+        if event == "ENCOUNTER_END" or event == "WA_FJI_ENCOUNTER_END" then
+            env.running = false
+            return DropAll(allstates)
+        end
+        local a = by[k]
+        if not (env.running and a) then return false end
+        if event == "WA_FV_CASTEND" then
+            local st = allstates[k]
+            if st and st.show then st.show, st.changed = false, true return true end
+            return false
+        end
+        if event == "WA_FV_SEEN" then
+            local secs = type(a.castBar) == "number" and (a.castBar - (elapsed or 0)) or left
+            if not secs or secs < 0.5 then return false end
+            K.Put(allstates, k, K.Timed(secs, { name = a.castText or a.name, icon = IconOf(a.spells, a.icon), autoHide = true }))
+            return true
+        end
+        return false
+    end
+    return map, { "ENCOUNTER_START", "ENCOUNTER_END", "WA_FJI_ENCOUNTER_END", "WA_FV_SEEN", "WA_FV_CASTEND" }
 end
 
 -- A HEADS-UP: "BLAST NOVA 5.0" for the last seconds before an ability,
@@ -896,7 +1043,7 @@ function T.Build(raidKey, extras)
             allEnc[#allEnc + 1] = boss.enc
         end
     end
-    Dd.raid = { key = raidKey, name = name, short = R.short, zone = zone, encounters = encounters, tbc = true }
+    Dd.raid = { key = raidKey, name = name, short = R.short, zone = zone, encounters = encounters, tbc = T.on or nil, forever = T.fv or nil }
 
     -- groups
     local G = {}
@@ -1006,6 +1153,31 @@ function T.Build(raidKey, extras)
                 local label = (a.heads or a.name):upper()
                 Piece("SW:" .. tag .. a.name .. " PreWarn", "text", gWarn, D.Text("%i " .. label .. " %p", 20, { 1, 0.85, 0.2, 1 }),
                     boss, hev, hm)
+            end
+            -- Forever: how it is seen, its call-out, its cast bar
+            if T.fv then
+                if a.shape and boss.enc then
+                    local list = T.shapes[boss.enc]
+                    if not list then list = {} T.shapes[boss.enc] = list end
+                    list[#list + 1] = { key = a.key, shape = a.shape, every = a.every, gap = a.gap, window = a.window }
+                end
+                if a.call ~= false and (a.call or a.say or a.shape) then
+                    local cm, cev = T.FvCall(boss, a)
+                    Piece("SA:" .. tag .. a.name, "text", gAlert, D.Text("%i %n", 22, a.color or { 1, 0.82, 0, 1 }), boss, cev, cm)
+                end
+            end
+        end
+        if T.fv then
+            local shown = {}
+            for _, a in ipairs(boss.timers or {}) do
+                if a.shape and a.castBar ~= false and (a.shape.cast or a.shape.channel) then
+                    if type(a.shape.channel) == "number" and a.castBar == nil then a.castBar = a.shape.channel end
+                    shown[#shown + 1] = a
+                end
+            end
+            if #shown > 0 then
+                local map, ev = T.FvCasts(boss, shown)
+                Piece("PC:" .. tag .. "Casts", "aurabar", Lazy("casts"), D.Cast(), boss, ev, map)
             end
         end
 
@@ -1218,7 +1390,7 @@ end
 -- (RM_Config publishes the tables; a mode whose piece is missing simply
 -- shows nothing, so only names that exist are handed over - after the
 -- raids are built, from the PullTimers file's turn at the end.)
-function T.Samples()
+function T.Samples(want, names)
     local MP = RM.MODE_PIECES
     if not MP then return end
     local function Have(id) return RM.units[id] ~= nil end
@@ -1227,7 +1399,7 @@ function T.Samples()
         for _, p in ipairs(list) do if Have(p.id) then out[#out + 1] = p end end
         return out
     end
-    local want = {
+    want = want or {
         warnings = { { id = "SW:[Magtheridon] Blast Nova PreWarn", left = 7.5, dur = 10 },
             { id = "SW:[Akil'zon] Electrical Storm PreWarn", left = 3, dur = 5 } },
         callouts = { { id = "SA:[Shade of Aran] Flame Wreath", left = 2, dur = 3 },
@@ -1251,10 +1423,10 @@ function T.Samples()
     -- the overview strip's own samples
     local SB = RM.SAMPLE_BARS
     if SB then
-        local names = { { "Blast Nova", 135735 }, { "Watery Grave", 135861 } }
+        names = names or { { "Blast Nova", 135735, 30616 }, { "Watery Grave", 135861, 38049 }, alert = "Static Charge on YOU!" }
         for i, n in ipairs(names) do
-            if SB[i] then SB[i].name = n[1] SB[i].icon = (GetSpellTexture and GetSpellTexture(i == 1 and 30616 or 38049)) or n[2] end
+            if SB[i] then SB[i].name = n[1] SB[i].icon = (GetSpellTexture and GetSpellTexture(n[3])) or n[2] end
         end
     end
-    if RM.SAMPLE_ALERT then RM.SAMPLE_ALERT.displayText = "Static Charge on YOU!" end
+    if RM.SAMPLE_ALERT then RM.SAMPLE_ALERT.displayText = (names and names.alert) or "Static Charge on YOU!" end
 end

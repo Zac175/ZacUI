@@ -28,6 +28,30 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.30", date = "2026-12-12", title = "WoW Forever's raids, priest shields on health bars, and auction buying that keeps going",
+        titles = { era = "Priest shields on health bars, and auction buying that keeps going",
+                   tbc = "Priest shields on health bars, and auction buying that keeps going",
+                   retail = "Text that keeps its black edge" },
+        sections = {
+            { type = "added", items = {
+                { "Raid mods: WoW Forever's raids - The Barrow Deeps, Hyjal Summit and Onyxia's Lair - with timer bars, call-outs and cast bars.", feature = "raidmods", only = "forever" },
+                { "Consumables: the WoW Forever list is brought up to date with what raids use now.", feature = "consbars", only = "forever" },
+                { "Unit frames: a priest's Power Word: Shield shows on the health bar as a pale bar that shrinks as it soaks hits.", feature = "unitframes", only = { "era", "tbc" } },
+                { "Loot: Gargul's Master Loot. When the loot master turns it on you are asked once whether to join, and ZacUI then passes or rolls on those items the way the loot master set.", feature = "loot" },
+                { "Loot: a note in chat if the loot master's Gargul is newer than this version of ZacUI knows, so you know to update.", feature = "loot" },
+                { "Nameplates: friendly NPC names can take the game's own colours (green, yellow, red). With friendly NPC plates on, that gives guards and other NPCs a name with a black edge.", feature = "nameplates" },
+            } },
+            { type = "changed", items = {
+                { "Auction house: when the row you are buying from runs out, buying carries on into the next row by itself. It stops and asks if the price jumps by a quarter or more.", feature = "auction" },
+            } },
+            { type = "fixed", items = {
+                "Fonts: stack counts, key names, text on health bars and the zone name keep their black edge when Outlined text is off.",
+                "Buff timers, counts on icons and item levels on the character window stay readable on bright icons.",
+                { "Auction house: the buying window showed the wrong icon or a question mark.", feature = "auction" },
+            } },
+        },
+    },
+    {
         version = "3.0.29", date = "2026-12-11", title = "GDKP and loot master",
         sections = {
             { type = "added", items = {

@@ -168,10 +168,18 @@ local function DoRoll(rollID, choice, canNeed, canGreed, link, a)
     Announce(choice, link, a)
 end
 
-local function Handle(rollID, tries)
+-- force: the Loot part handing a roll back (see below)
+local function Handle(rollID, tries, force)
     local a = DB()
     if not a.enabled then return end
     if a.raidsOnly and not InRaidInstance() then return end
+    -- OPTED IN TO GARGUL MASTER LOOT: the master looter's rules answer
+    -- every roll they reach (Zacui_Loot, LT_MasterLoot), so this stands
+    -- aside for those - a roll made here would be one the master looter
+    -- did not expect. A roll that part leaves to the player after all
+    -- (the master looter out of range) comes back through AR.Roll.
+    local ML = ns.Loot and ns.Loot.MasterLoot
+    if not force and ML and ML.Covers and ML.Covers(rollID) then return end
     local texture, name, count, quality, bop, canNeed, canGreed = GetLootRollItemInfo(rollID)
     if not texture then return end   -- roll already gone
     local link = GetLootRollItemLink(rollID)
@@ -180,12 +188,18 @@ local function Handle(rollID, tries)
     -- quality is already here, so only wait while an item rule (custom
     -- or group) could still change the answer.
     if not itemId and tries < 6 then
-        C_Timer.After(0.5, function() Handle(rollID, tries + 1) end)
+        C_Timer.After(0.5, function() Handle(rollID, tries + 1, force) end)
         return
     end
     local choice = Choice(itemId, quality)
     if choice == "ask" then return end
     DoRoll(rollID, choice, canNeed, canGreed, link or name, a)
+end
+
+-- a roll Gargul Master Loot left to the player: this module's own answer
+function AR.Roll(rollID)
+    if not QoL.enabled or not rollID then return end
+    Handle(rollID, 0, true)
 end
 
 -- ============================================================

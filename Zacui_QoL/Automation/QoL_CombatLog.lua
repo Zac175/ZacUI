@@ -14,9 +14,8 @@
 -- another logger is on, this one stands down and its card says so, so the
 -- log is never flipped twice.
 --
--- WoW FOREVER: its raids open on 9 December. Until there is a raid to
--- enter, this runs on Forever only with "dungeons too" ticked; otherwise
--- it stands down (Zac: most quality-of-life things aren't needed there).
+-- WoW FOREVER: the same as everywhere since its raids opened (9 December
+-- 2026: the Barrow Deeps, Hyjal Summit, Onyxia's Lair).
 --
 -- COST: two zone events; no tickers.
 
@@ -74,17 +73,11 @@ function CL.OtherLogger()
     return nil
 end
 
--- on Forever, only with dungeons ticked (no raid to enter until 9 December)
-function CL.ForeverHeld()
-    return ns.Flavor and ns.Flavor() == "forever" and not CL.Dungeons()
-end
-
--- what the feature is doing: "off" | "other" | "held" | "on"
+-- what the feature is doing: "none" | "off" | "other" | "on"
 function CL.Status()
     if not CL.Available() then return "none" end
     if not CL.On() then return "off" end
     if CL.OtherLogger() then return "other" end
-    if CL.ForeverHeld() then return "held" end
     return "on"
 end
 
@@ -111,7 +104,7 @@ end
 -- called on each zone change; the current place decides
 function CL.Check()
     if CL.Status() ~= "on" then
-        -- switched off, held or standing down: a log we started is left
+        -- switched off or standing down: a log we started is left
         -- as it is (the player can /combatlog it off)
         return
     end
@@ -179,10 +172,6 @@ ns.AddPageTab("qol", "auto", "Automation", function(L)
     if st == "other" then
         L:Notice("warn", "Standing down: " .. CL.OtherLogger() .. " already logs combat on its own. "
             .. "Turn that one off to use this.")
-    elseif st == "held" then
-        L:Notice("warn", "Forever's raids open on 9 December: until then this only runs with \"Dungeons too\" ticked.")
-    elseif ns.Flavor and ns.Flavor() == "forever" then
-        L:Desc("On Forever there is no raid to enter yet (9 December); dungeons are logged while \"Dungeons too\" is ticked.")
     end
     L:EndCard()
 end)

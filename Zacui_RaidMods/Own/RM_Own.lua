@@ -26,7 +26,9 @@ RM.Own = O
 O.on = true
 -- Which game's raids load (ns.Flavor, the developer override included):
 -- Classic Era's five on Era, TBC Anniversary's nine on TBC (Own\TBC_Kit
--- and the TBC raid files). The pull and break timers run on both.
+-- and the TBC raid files), WoW Forever's three on Forever (the same kit,
+-- Own\FV_Casts and the F* raid files). The pull and break timers run on
+-- all three.
 O.flavor = ns.Flavor and ns.Flavor() or "era"
 if O.flavor == "era" then
     O.READY = { MC = true, BWL = true, ZG = true, AQ40 = true, NX = true, PullTimers = true, PT = true }

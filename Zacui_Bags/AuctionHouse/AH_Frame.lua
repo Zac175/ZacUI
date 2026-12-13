@@ -367,6 +367,10 @@ local function BuildBuyWindow()
     -- The button is the engine: the window's full inner width.
     win.buy = UI.PopupButton(win, "waiting for the auction house...", {
         kind = "primary", width = IW, height = BUY_H, onClick = function()
+            -- (just moved to another row: no purchase until the new price
+            -- has been on the button for a moment - the button is switched
+            -- off meanwhile, and this holds even if something enables it)
+            if win._zHold and (GetTime and GetTime() or 0) < win._zHold then return end
             -- THE HARDWARE EVENT. This click is the only thing the client
             -- will accept as authority to spend money.
             local ok, why = AH.BuyNext()
@@ -382,6 +386,50 @@ local function BuildBuyWindow()
     -- NEVER an enabled, unlabeled Buy: until the first Refresh names an
     -- exact quantity and price, this button does nothing.
     win.buy:SetDisabled(true)
+
+    -- THE ROW UNDER THIS ONE (2026-12-12, Zac: "start buying the next row
+    -- as well without having to close the popup", then "i dont want a
+    -- button to click for next row i want it done automatically obviously
+    -- if the price jumps a shit ton stop me"). A run buys one row - one
+    -- seller's stack size at one price - and going on to the row under it
+    -- took Done, a click on that row and Buy again. Now, when a row is
+    -- bought out, the run moves to the next row of the same item by
+    -- itself: the window stays, what was bought and spent stays on the
+    -- count, and the Buy button shows the new row's stack and price.
+    -- Clicking any row in the results while this window is up moves the
+    -- run there too.
+    --
+    -- IT STOPS when the next row's price per item jumps (the tab that
+    -- opened the window decides: its NextRow returns why). Then the Buy
+    -- button says so, switched off, and THIS button under it names the
+    -- row and its price and carries on only when clicked. It buys
+    -- nothing, and it is never where Buy was being clicked.
+    --
+    -- After any change of row the Buy button waits a moment (HOLD, longer
+    -- when the stack size changed) with the new price on it before it
+    -- takes a click, so a click meant for the old row can not buy from
+    -- the new one.
+    local NEXT_H, HOLD, HOLD_SIZE = 22, 0.7, 1.2
+    win.next = UI.PopupButton(win, "", { width = IW, height = NEXT_H, onClick = function()
+        local entry = win._nextRow and win._nextRow()
+        if entry and win._retarget then win._retarget(entry) end
+    end })
+    win.next:SetFrameLevel(win:GetFrameLevel() + 20)
+    win.next:Hide()
+    -- the run was just pointed at another row (sized: its auctions are
+    -- another stack size than the row before)
+    function win:Moved(sized)
+        local hold = sized and HOLD_SIZE or HOLD
+        self._zErr = nil
+        self._zRunNote = nil
+        self._zHold = (GetTime and GetTime() or 0) + hold
+        self:Refresh()
+        if C_Timer and C_Timer.After then
+            C_Timer.After(hold + 0.05, function()
+                if buyWindow == self and self:IsShown() then self:Refresh() end
+            end)
+        end
+    end
 
     -- "Done" ends the run; "Search again" restocks without leaving. The
     -- two share the Buy button's width.
@@ -400,6 +448,7 @@ local function BuildBuyWindow()
         win._zErr = nil
         win._zRunH = nil
         win._zRunNote, win._zRunStacks = nil, nil
+        win._zHold = nil
         if AH.PurchaseInProgress and AH.PurchaseInProgress() then
             AH.CancelPurchase()
         end
@@ -507,6 +556,13 @@ local function BuildBuyWindow()
         else
             y = y - GAP
         end
+        -- the row under this one, below the Buy button
+        if self.next:IsShown() then
+            y = y + 5
+            self.next:ClearAllPoints()
+            self.next:SetPoint("TOP", self, "TOP", 0, Y(y))
+            y = y + (self.next:GetHeight() or NEXT_H)
+        end
         -- (2026-11-10) ONE SIZE PER RUN: the window is as tall as the
         -- tallest it has had to be since it opened and never shrinks or
         -- jumps while you click through a purchase (a note that comes and
@@ -521,10 +577,25 @@ local function BuildBuyWindow()
         end
     end
 
-    local function IconOf(name)
-        if not name or name == "" then return nil end
-        local ok, _, _, _, _, _, _, _, _, _, tex = pcall(GetItemInfo, name)
-        return ok and tex or nil
+    -- THE RUN'S OWN ITEM (2026-12-12, Zac: "icon in the buying window can
+    -- also just be wrong or show a question mark"). The picture and the
+    -- quality used to be looked up by the item's NAME, which the game only
+    -- answers for an item it happens to have cached: one it had not gave a
+    -- question mark, and then the picture kept from the LAST purchase was
+    -- shown instead - another item's. They are now the ones the auction
+    -- house gave with the row that was clicked (AH.PurchaseState), the
+    -- same for the whole run. Without those (a plan made some other way):
+    -- the picture by the item's id, which needs no cache.
+    local function IconOf(st)
+        if st.icon then return st.icon end
+        local id = st.itemID or (st.link and tonumber(st.link:match("item:(%d+)")))
+        local get = (C_Item and C_Item.GetItemIconByID) or GetItemIcon
+        return id and get and get(id) or nil
+    end
+    local function QualityOf(st, name)
+        if type(st.quality) == "number" then return st.quality end
+        local okq, _, _, q = pcall(GetItemInfo, st.link or name)
+        return okq and type(q) == "number" and q or nil
     end
 
     function win:Refresh()
@@ -533,21 +604,18 @@ local function BuildBuyWindow()
             UI.CloseWindow(self)
             return
         end
-        local name = st.nextName or self._zLastName or ""
-        if st.nextName then self._zLastName = st.nextName end
+        local name = st.nextName or st.item or ""
         self.item:SetText(name)
         -- the item's quality on its name and its icon's edge
         do
-            local okq, _, _, q = pcall(GetItemInfo, name)
-            local qc = okq and type(q) == "number" and q > 1 and _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[q]
-            self._zQ = qc or (name ~= "" and self._zQ) or nil
-            local c = self._zQ or GetColor("text", "gold")
+            local q = QualityOf(st, name)
+            local qc = q and q > 1 and _G.ITEM_QUALITY_COLORS and _G.ITEM_QUALITY_COLORS[q] or nil
+            local c = qc or GetColor("text", "gold")
             self.item:SetTextColor(c.r, c.g, c.b, 1)
-            local e = self._zQ or GetColor("ui", "border")
-            for _, t in ipairs(self.iconHost._zBorder or {}) do t:SetVertexColor(e.r, e.g, e.b, self._zQ and 0.9 or 0.9) end
+            local e = qc or GetColor("ui", "border")
+            for _, t in ipairs(self.iconHost._zBorder or {}) do t:SetVertexColor(e.r, e.g, e.b, 0.9) end
         end
-        self.icon:SetTexture(IconOf(name) or self._zLastIcon or fallbackIcon)
-        self._zLastIcon = IconOf(name) or self._zLastIcon
+        self.icon:SetTexture(IconOf(st) or fallbackIcon)
         local n = st.nextCount or 1
         -- (2026-11-10, Zac: "clicking buy ... resizes the window for some
         -- reason that shouldnt happen at all") while the auction house
@@ -623,6 +691,20 @@ local function BuildBuyWindow()
         self._zListN = listN
         local note = ""
         local primary = "buy"
+        -- the row under the one being bought (the results' own order),
+        -- and why the run should not move on to it by itself (a price
+        -- jump), if it should not
+        local nx, why
+        if self._nextRow then nx, why = self._nextRow() end
+        -- this row is bought out and the next one is fine: on to it,
+        -- without a click (the retarget comes back here through Moved)
+        if nx and not why and not st.waiting and not st.nextPrice and not self._zMoving
+            and self._autoNext and self._autoNext() and self._retarget then
+            self._zMoving = true
+            local moved = self._retarget(nx, true)
+            self._zMoving = nil
+            if moved then return end
+        end
         if st.waiting then
             self.buy:Show()
             self.buy:SetLabel("waiting for the auction house...")
@@ -642,7 +724,19 @@ local function BuildBuyWindow()
                 self.buy:SetLabel("Buy 1 item for " .. Money(st.nextPrice, true))
             end
             self._zRunNote = note
-            self.buy:SetDisabled(false)
+            -- (just pointed at another row: the new price shows, and the
+            -- button takes no click for a moment)
+            local held = self._zHold ~= nil and (GetTime and GetTime() or 0) < self._zHold
+            self.buy:SetDisabled(held)
+        elseif nx then
+            -- This row is bought out and the run did not move on by
+            -- itself (the price jumps, or moving on is switched off): the
+            -- Buy button keeps its place, switched off and saying why, so
+            -- the button that carries on never sits where Buy was clicked.
+            self.buy:Show()
+            self.buy:SetLabel(why and ("Stopped: the next row " .. why) or "This row is bought out")
+            self.buy:SetDisabled(true)
+            primary = "next"
         else
             -- Nothing left at a price you can afford: the window stays and
             -- says so (vanishing after a purchase reads as a crash).
@@ -650,6 +744,24 @@ local function BuildBuyWindow()
             self.buy:Hide()
             note = "|cffaaaaaaSearch again to look for more.|r"
             primary = "again"
+        end
+        -- (only when the run stopped at a row: while a row is being bought
+        -- there is nothing to click but Buy)
+        if nx and primary == "next" then
+            local c = nx.count or 1
+            local unit = nx.unit or math.floor((nx.buyout or 0) / math.max(1, c) + 0.5)
+            local what = (c > 1) and ("stacks of " .. c) or "singles"
+            self.next:SetLabel("Carry on: " .. what .. ", " .. Money(unit, true) .. " each")
+            self.next:SetDisabled(false)
+            self.next:SetKind("primary")
+            self.next:Show()
+            local nb = self.next
+            if nb._zWrapped and nb._zUnfit then nb:_zUnfit() nb._zWrapped = nil nb:SetHeight(NEXT_H) end
+            nb:SetWidth(IW)
+            local okw, w = pcall(nb._zText.GetStringWidth, nb._zText)
+            if okw and type(w) == "number" and w + 24 > IW and nb._zFit then nb:_zFit(IW) end
+        else
+            self.next:Hide()
         end
         if self._zErr then
             local c = GetColor("text", "red")
@@ -727,9 +839,15 @@ local function DescribePlan(plan)
     return table.concat(lines, "\n")
 end
 
-local function OpenBuyWindow(plan, onFinished, onSearchAgain)
+-- From the tab that opened the window (it owns the results):
+--   nextRow()   the buyable row of the same item under the one the run is
+--               on, or nil; and why the run should stop before it, or nil
+--   retarget(entry, auto)  points the run at that row; true when it did
+--   autoNext()  whether a bought-out row moves on by itself
+local function OpenBuyWindow(plan, onFinished, onSearchAgain, nextRow, retarget, autoNext)
     if not buyWindow then buyWindow = BuildBuyWindow() end
     buyWindow._onSearchAgain = onSearchAgain
+    buyWindow._nextRow, buyWindow._retarget, buyWindow._autoNext = nextRow, retarget, autoNext
     local ok, err = AH.BeginPurchase(plan,
         function() if buyWindow then buyWindow:Refresh() end end,
         function(bought, spent, reason, missed, units)
@@ -957,11 +1075,145 @@ local function BuildSearch(panel)
     -- click shows exactly what it is about to spend before it spends it,
     -- which is a better confirmation than a dialog answered once for a
     -- purchase that had not happened yet.
+    -- ============================================================
+    -- THE NEXT ROW WITHOUT CLOSING THE BUY WINDOW (2026-12-12)
+    -- ============================================================
+    -- Is this results row the one the run is on?
+    local function OnRow(row, st)
+        return row.name == st.item and (row.count or 1) == st.sigCount
+            and row.buyout == st.sigBuyout and row.owner == st.sigOwner
+    end
+    local function PlaceOf(entry)
+        for i, row in ipairs(list.data or {}) do if row == entry then return i end end
+        return nil
+    end
+    -- MOVING ON BY ITSELF, AND WHEN NOT (Bags & maps > Auction house >
+    -- Buy window). On by default; the jump is how much more one item may
+    -- cost in the next row than in the row just bought before the run
+    -- stops and asks. Three times that much above the price the run
+    -- started at stops it too, so small steps can not walk the price up
+    -- unnoticed. A row rated well over the going rate always stops.
+    local function AutoNext()
+        return not (ZacUIDB and ZacUIDB.bags and ZacUIDB.bags.ahAutoNext == false)
+    end
+    local function Jump()
+        local v = ZacUIDB and ZacUIDB.bags and tonumber(ZacUIDB.bags.ahNextJump)
+        return (v and v >= 0) and v or 25
+    end
+    local function UnitOf(row)
+        local c = math.max(1, row.count or 1)
+        return row.unit or math.floor((row.buyout or 0) / c + 0.5)
+    end
+    -- The buyable row OF THE SAME ITEM under the run's row, in the order
+    -- the results are shown, and - second - why the run should stop
+    -- before it (nil: it may move on). A row that was bought out is gone
+    -- from the next page of results and what was under it has moved up
+    -- into its place, so the place the row had is kept (panel._buyPlace)
+    -- for when it is. Another item is never moved on to.
+    local function NextRow()
+        local st = AH.PurchaseState()
+        if not st then return nil end
+        local data = list.data or {}
+        local me = UnitName and UnitName("player")
+        local money = GetMoney and GetMoney() or 0
+        local at
+        for i, row in ipairs(data) do
+            if OnRow(row, st) then at = i break end
+        end
+        -- (the row's place as these results have it: rows above it get
+        -- bought out and it moves up)
+        if at then panel._buyPlace = at end
+        local nx
+        for i = at and (at + 1) or (panel._buyPlace or 1), #data do
+            local row = data[i]
+            if row.name == st.item and row.buyout and row.buyout > 0 and row.buyout <= money
+                and row.owner ~= me and not OnRow(row, st) then
+                nx = row
+                break
+            end
+        end
+        if not nx then return nil end
+        local unit = UnitOf(nx)
+        local last = math.floor((st.sigBuyout or 0) / math.max(1, st.sigCount or 1) + 0.5)
+        local start = panel._buyStart or last
+        local jump = Jump()
+        local why
+        if nx.severity == "bad" then
+            why = "is " .. string.format("%.1f", nx.ratio or 0) .. "x the going rate"
+        elseif last > 0 and unit > last * (1 + jump / 100) then
+            why = "costs " .. math.floor((unit / last - 1) * 100 + 0.5) .. "% more per item"
+        elseif start > 0 and unit > start * (1 + 3 * jump / 100) then
+            why = "costs " .. math.floor((unit / start - 1) * 100 + 0.5) .. "% more per item than where you started"
+        end
+        return nx, why
+    end
+    -- Points the running purchase at another row: by itself when a row
+    -- is bought out (auto), by a click on a row, or by the buy window's
+    -- "Carry on" button after it stopped. A row the player chose gets the
+    -- same check a first Buy gets: one well over the going rate asks
+    -- before it is taken (by itself the run never moves on to such a
+    -- row: NextRow stops it). True when the run is on the row.
+    local function Retarget(entry, auto)
+        local st = AH.PurchaseState()
+        if not (st and entry) or OnRow(entry, st) then return false end
+        if st.waiting then
+            if not auto then Print("waiting for the auction house to answer the last click - pick the row again in a moment.") end
+            return false
+        end
+        local units = entry.totalUnits or ((entry.count or 1) * (entry.listings or 1))
+        local plan, err = AH.PlanPurchase(list.data, entry, units)
+        if not plan then
+            if not auto then Print(tostring(err)) end
+            return false
+        end
+        local sized = (entry.count or 1) ~= (st.sigCount or 1)
+        local function go()
+            local ok, why = AH.RetargetPurchase(plan)
+            if not ok then
+                if not auto then Print(tostring(why)) end
+                return false
+            end
+            panel._buyPlace = PlaceOf(entry) or panel._buyPlace
+            -- (a row the player chose is where the price is measured
+            -- from, from here on)
+            if not auto then panel._buyStart = UnitOf(entry) end
+            list.selected = entry
+            list:Refresh()
+            if buyWindow and buyWindow.Moved then buyWindow:Moved(sized) end
+            return true
+        end
+        if auto then return go() end
+        if plan.worst == "bad" then
+            UI.Confirm({
+                title = "Buy " .. (plan.item or "item"),
+                text = DescribePlan(plan)
+                    .. "\n\n|cffff3333This includes a listing at "
+                    .. string.format("%.1f", plan.worstRatio or 0)
+                    .. "x the going rate.|r",
+                acceptText = "Buy anyway",
+                destructive = true,
+                onAccept = go,
+            })
+            return false
+        end
+        return go()
+    end
+    panel._NextRow, panel._Retarget = NextRow, Retarget   -- (tests)
+    -- a click on a row while the buy window is up carries the run there
+    list.onClick = function(entry)
+        if buyWindow and buyWindow:IsShown() and AH.PurchaseInProgress and AH.PurchaseInProgress() then
+            Retarget(entry)
+        end
+    end
+
     local buyAll = UI.Button(panel, "Buy", { width = 120,
         tooltip = "Buys THE LISTING YOU PICKED - exact stack size, exact "
             .. "price. Press Buy again for the next identical one; a "
             .. "different stack size or price is never bought without "
-            .. "you clicking its row.",
+            .. "you seeing it on the button first. When a row is bought "
+            .. "out the buy window moves on to the next row of the same "
+            .. "item by itself, and stops if the price per item jumps. "
+            .. "Clicking another row while it is open moves it there.",
         onClick = function()
             local entry = list.selected
             if not entry then
@@ -978,13 +1230,16 @@ local function BuildSearch(panel)
             end
 
             local function go()
+                panel._buyPlace = PlaceOf(entry)
+                panel._buyStart = UnitOf(entry)
                 OpenBuyWindow(plan,
                     function()
                         if panel.term then AH.Search(panel.term, 0, panel.curExact) end
                     end,
                     function()
                         if panel.term then AH.Search(panel.term, 0, panel.curExact) end
-                    end)
+                    end,
+                    NextRow, Retarget, AutoNext)
             end
 
             -- THE ONLY SURVIVING DIALOG, and only for the one case worth
@@ -1071,6 +1326,11 @@ local function BuildSearch(panel)
         panel.awaiting = nil
         panel.rowCount = #grouped
         list:SetData(grouped)
+        -- (a purchase is running: its window names the row under the one
+        -- being bought, and that is read from these results)
+        if buyWindow and buyWindow:IsShown() and AH.PurchaseInProgress and AH.PurchaseInProgress() then
+            buyWindow:Refresh()
+        end
 
         local collapsed = shown - #grouped
         local exact = 0

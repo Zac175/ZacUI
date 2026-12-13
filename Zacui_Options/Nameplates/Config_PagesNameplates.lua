@@ -46,7 +46,7 @@ local NP_SECTIONS = {
         "castWidth", "castHeight" } },
     { label = "Texts", hint = "sizes, fonts, colours, places", keys = { "castTextSize", "nameSize", "namePos",
         "nameJustify", "levelShow", "levelSize", "percent", "percentSize", "nameFont", "levelFont", "percentFont",
-        "castFont", "nameColor", "percentColor", "nameClassColor", "anchors" } },
+        "castFont", "nameColor", "percentColor", "nameClassColor", "npcNameGame", "anchors" } },
     { label = "Raid marker", hint = "where and how big", keys = { "markerPos", "markerSize", "markerX", "markerY" } },
 }
 
@@ -880,7 +880,11 @@ RegisterPage("Nameplates", function(L)
     local function Tab_general(L)
         L:Card("Plates")
         BindCheck(L, d, "friendlyNpcPlates", "Friendly NPC plates",
-            "Uses the game's own setting, so it applies out of combat.")
+            "Guards, vendors and other friendly NPCs get a plate too, drawn as the Friendly plates "
+            .. "below say. The game draws the names floating over units itself, with no outline and "
+            .. "no shadow, and no addon can add one: a name-only plate is how an NPC's name gets "
+            .. "ZacUI's black edge. Only within plate distance; further away it is the game's name "
+            .. "again. Uses the game's own setting, so it applies out of combat.")
         BindCheck(L, d, "stacking", "Stacking plates",
             "Plates push each other apart instead of overlapping.")
         BindSlider(L, d, "maxDistance", "Plate distance", { min = 20, max = 41,
@@ -908,6 +912,10 @@ RegisterPage("Nameplates", function(L)
         BindCheck(L, d.friendly, "percent", "Show the health percent")
         BindCheck(L, d.friendly, "barClassColor", "Class colour player bars")
         BindCheck(L, d.friendly, "nameClassColor", "Class colour player names")
+        BindCheck(L, d.friendly, "npcNameGame", "NPC names in the game's colours",
+            "A friendly NPC's name in the colour the game gives it (green, a guard's blue) instead of "
+            .. "the name colour: with Friendly NPC plates and Name only, it reads as the game's own "
+            .. "name, outlined.")
         L:EndCard()
 
         L:Card("Your target")

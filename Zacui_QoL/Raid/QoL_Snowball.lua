@@ -144,7 +144,8 @@ function SB.StyleFace(f, c, locked, n)
         local delta = ZacUIDB and ZacUIDB.font and tonumber(ZacUIDB.font.delta) or 0
         ns.ApplyFontSpec(f.count, spec, { size = 12 + delta, outline = "outline" })
     elseif ns.HouseFont then
-        ns.HouseFont(f.count, 12, nil, STANDARD_TEXT_FONT)
+        -- (outlined whatever "Outlined text" says: it sits on the icon)
+        ns.HouseFont(f.count, 12, "OUTLINE", STANDARD_TEXT_FONT)
     end
     f.count:SetShown(c.showCount ~= false)
     -- where the count sits (snowball.anchors.count, ZacUI's anchor shape;

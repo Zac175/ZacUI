@@ -11,6 +11,10 @@
 -- here counts there. Nothing of Gargul's code is used: only how its
 -- messages look on the wire (claude/gargul-wire-facts-2026-12-11.md).
 --
+-- GARGUL MASTER LOOT (Gargul rolling on group loot for everyone who
+-- opted in) is taken part in by LT_MasterLoot: opting in, passing,
+-- greeding and waiting for an assignment exactly as a raider on Gargul.
+--
 -- WHILE GARGUL IS TURNED ON this part stands down: both would put up a
 -- window for the same auction. The Loot page offers to switch Gargul off.
 
@@ -47,6 +51,9 @@ local DEFAULTS = {
         sound = true,
     },
     flash = true,           -- flash the game's taskbar icon on a start
+    gml = {
+        autoGuild = false,  -- Gargul Master Loot: opt in without asking for a guild master looter
+    },
     pos = {},               -- [window key] = { point, x, y }
 }
 LT.DEFAULTS = DEFAULTS
@@ -311,12 +318,14 @@ function LT.Start()
     running = true
     if LT.Comm then LT.Comm.Start() end
     if LT.Multi and LT.Multi.Rejoin then LT.Multi.Rejoin() end
+    if LT.MasterLoot then LT.MasterLoot.Start() end
     if LT.SoftRes then LT.SoftRes.HookTooltips() end
 end
 
 function LT.Stop()
     if not running then return end
     running = false
+    if LT.MasterLoot then LT.MasterLoot.Stop() end
     if LT.Comm then LT.Comm.Stop() end
     if LT.Auction then LT.Auction.End(true) end
     if LT.Multi then LT.Multi.Clear() end
@@ -345,6 +354,16 @@ local function OpenRunning(rest)
     rest = type(rest) == "string" and rest:lower() or ""
     if LT.standDown then
         LT.Print("Gargul is turned on, so ZacUI's loot windows are standing down. Settings > Loot can switch Gargul off.")
+        return
+    end
+    -- which Gargul this speaks, the newest one seen, and anything not read
+    if (rest == "check" or rest == "gargul" or rest == "version") and LT.Comm then
+        for _, line in ipairs(LT.Comm.Status()) do LT.Print(line) end
+        return
+    end
+    -- Gargul Master Loot: the session you are opted in to and its rules
+    if (rest == "gml" or rest == "masterloot" or rest == "master loot") and LT.MasterLoot then
+        for _, line in ipairs(LT.MasterLoot.Status()) do LT.Print(line) end
         return
     end
     if (rest == "run" or rest == "lead" or rest == "ml") and LT.LeadWindow then return LT.LeadWindow.Open() end

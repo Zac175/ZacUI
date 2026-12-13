@@ -61,7 +61,9 @@ end
 -- site: { name, count, minBid, buyout, owner, quality, itemID, unit }
 local function BrowseEntry(index)
     if not GetAuctionItemInfo then return nil end
-    local name, _, count, quality, _, level, _, minBid, _, buyout,
+    -- (the texture is the auction's own picture: there whether or not the
+    -- game has the item in its cache, which a lookup by name is not)
+    local name, texture, count, quality, _, level, _, minBid, _, buyout,
           _, _, _, owner = GetAuctionItemInfo("list", index)
     if not name then return nil end
     count = (count and count > 0) and count or 1
@@ -73,6 +75,7 @@ local function BrowseEntry(index)
         minBid = minBid or 0, buyout = buyout or 0,
         unit = (buyout and buyout > 0) and math.floor(buyout / count) or nil,
         owner = owner, link = link, itemID = itemID, index = index,
+        icon = texture,
     }
 end
 
@@ -86,7 +89,7 @@ end
 
 local function OwnedEntry(index)
     if not GetAuctionItemInfo then return nil end
-    local name, _, count, quality, _, _, _, minBid, _, buyout,
+    local name, texture, count, quality, _, _, _, minBid, _, buyout,
           _, _, _, _, saleStatus = GetAuctionItemInfo("owner", index)
     if not name then return nil end
     count = (count and count > 0) and count or 1
@@ -95,7 +98,7 @@ local function OwnedEntry(index)
         name = name, count = count, quality = quality,
         minBid = minBid or 0, buyout = buyout or 0,
         unit = (buyout and buyout > 0) and math.floor(buyout / count) or nil,
-        link = link, index = index,
+        link = link, index = index, icon = texture,
         sold = (saleStatus == 1),
     }
 end
@@ -594,7 +597,10 @@ local function PlanPurchase(grouped, entry, wantUnits)
     table.sort(candidates, function(a, b) return a.index < b.index end)
 
     local money = GetMoney and GetMoney() or 0
-    local plan = { picks = {}, units = 0, total = 0, worst = nil, item = entry.name }
+    -- (the row's own picture, quality and link go with the plan: the buy
+    -- window shows them as the auction house gave them)
+    local plan = { picks = {}, units = 0, total = 0, worst = nil, item = entry.name,
+        icon = entry.icon, quality = entry.quality, link = entry.link, itemID = entry.itemID }
 
     for _, c in ipairs(candidates) do
         if plan.units >= wantUnits then break end
@@ -961,6 +967,27 @@ local function OnMoneyChanged()
     end
 end
 
+-- Points the run at a plan's row: the run's identity (the item, and the
+-- stack size, price and seller of what was clicked) and its queue.
+local function Aim(plan)
+    local first = plan.picks[1]
+    buying.item = plan.item
+    buying.icon, buying.quality, buying.link, buying.itemID = plan.icon, plan.quality, plan.link, plan.itemID
+    buying.sigCount = first and (first.count or 1) or nil
+    buying.sigBuyout = first and first.buyout or nil
+    buying.sigOwner = first and first.owner or nil
+    -- Cheapest first, so a run stopped part way has still bought the best
+    -- of what was asked for.
+    local picks = {}
+    for _, pick in ipairs(plan.picks) do picks[#picks + 1] = pick end
+    table.sort(picks, function(a, b)
+        return (a.unit or a.buyout or 0) < (b.unit or b.buyout or 0)
+    end)
+    for _, pick in ipairs(picks) do
+        buying.queue[#buying.queue + 1] = TargetOf(pick)
+    end
+end
+
 -- Prepares a run. Buys NOTHING - the first purchase, like every one after
 -- it, has to come from a click.
 local function BeginPurchase(plan, onChange, onDone, onConfirmed)
@@ -976,20 +1003,34 @@ local function BeginPurchase(plan, onChange, onDone, onConfirmed)
                total = #plan.picks,
                item = plan.item, onChange = onChange, onDone = onDone,
                onConfirmed = onConfirmed }
-    -- the run's identity: stack size and price of what was clicked
-    local first = plan.picks[1]
-    buying.sigCount = first and (first.count or 1) or nil
-    buying.sigBuyout = first and first.buyout or nil
-    -- Cheapest first, so a run stopped part way has still bought the best
-    -- of what was asked for.
-    local picks = {}
-    for _, pick in ipairs(plan.picks) do picks[#picks + 1] = pick end
-    table.sort(picks, function(a, b)
-        return (a.unit or a.buyout or 0) < (b.unit or b.buyout or 0)
-    end)
-    for _, pick in ipairs(picks) do
-        buying.queue[#buying.queue + 1] = TargetOf(pick)
-    end
+    Aim(plan)
+    return true
+end
+
+-- THE NEXT ROW, IN THE SAME RUN (2026-12-12, Zac: "start buying the next
+-- row as well without having to close the popup"). A run was one row -
+-- one seller's stack size at one price - and carrying on with the row
+-- under it meant Done, a click on that row and Buy again. Now a run can
+-- be pointed at another row while its window stays open: the queue and
+-- the run's identity become the new row's, and what was bought and spent
+-- so far stays on the count.
+--
+-- It is still never a purchase: it buys nothing, and it is only ever
+-- called from the player's own click on that row (or on the window's
+-- "Next row" button, which names the row). The rule that a different
+-- stack size or price is never bought without you choosing it holds.
+-- Not while a click waits for the auction house's answer: that purchase
+-- belongs to the old row and has to land there first.
+local function RetargetPurchase(plan)
+    if not buying then return false, "nothing is being bought" end
+    if buying.pending then return false, "waiting for the last one" end
+    if not plan or not plan.picks or #plan.picks == 0 then return false, "nothing to buy" end
+    wipe(buying.queue)
+    Aim(plan)
+    -- (the progress bar: what is settled, and this row's auctions to go)
+    buying.total = buying.bought + buying.missed + #buying.queue
+    buying.rows = (buying.rows or 1) + 1
+    if buying.onChange then pcall(buying.onChange) end
     return true
 end
 
@@ -1007,6 +1048,12 @@ local function PurchaseState()
         -- every auction of the run (bought ones leave the queue), the
         -- queue itself and what was bought, for the window's bar and list
         total = buying.total, queue = buying.queue, done = buying.done,
+        -- the row the run is on (for finding it, and the one under it, in
+        -- the results), and how many rows it has been through
+        item = buying.item, sigCount = buying.sigCount, sigBuyout = buying.sigBuyout, sigOwner = buying.sigOwner,
+        rows = buying.rows or 1,
+        -- the item as the auction house showed it (the whole run is one item)
+        icon = buying.icon, quality = buying.quality, link = buying.link, itemID = buying.itemID,
     }
 end
 
@@ -1344,6 +1391,7 @@ AH.Group = Group
 AH.Harvest = Harvest
 AH.BeginPurchase = BeginPurchase
 AH.BuyNext = BuyNext
+AH.RetargetPurchase = RetargetPurchase
 AH.CancelPurchase = CancelPurchase
 AH.PurchaseState = PurchaseState
 AH.MAX_BULK_LISTINGS = MAX_BULK_LISTINGS

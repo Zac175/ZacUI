@@ -50,6 +50,47 @@ local FONT_OBJECTS = {
     "FriendsFont_Normal", "FriendsFont_Small", "FriendsFont_Large",
 }
 
+-- ============================================================
+-- TEXT OVER ART KEEPS ITS BLACK EDGE (2026-12-12, Zac: "some text needs a
+-- black border": the zone name over the world and a stack count over a
+-- white icon, both drawn with no edge at all).
+-- "Outlined text" (Fonts & Textures) is about ZacUI's panels: off, text on
+-- a dark panel is softer. It used to be handed to every one of the game's
+-- font objects as it stood - off took the edge from the texts the game
+-- itself outlines BECAUSE they sit over the world or an icon (stack
+-- counts, key names, the zone name, text on a health bar), and on thinned
+-- the zone name's thick edge to a hairline. The rule now, for an object:
+--   not chosen   the game's own flags
+--   on           outlined; an edge the game made thick stays thick
+--   off          no edge, except where the game put one
+-- and the objects named below never go without their edge, whatever the
+-- setting and whatever flags they arrived with: that text is always over
+-- art. (ZacUI's own texts over icons ask for their outline themselves.)
+-- ============================================================
+local EDGE_MIN = {
+    NumberFontNormal = "OUTLINE", NumberFontNormalSmall = "OUTLINE",
+    NumberFontNormalLarge = "OUTLINE", NumberFontNormalHuge = "OUTLINE",
+    TextStatusBarText = "OUTLINE", SystemFont_Outline_Small = "OUTLINE",
+    ZoneTextFont = "THICKOUTLINE", SubZoneTextFont = "THICKOUTLINE", PVPInfoTextFont = "THICKOUTLINE",
+    SystemFont_OutlineThick_Huge2 = "THICKOUTLINE",
+}
+local function HasEdge(flags) return type(flags) == "string" and flags:find("OUTLINE", 1, true) ~= nil end
+local function ThickEdge(flags) return type(flags) == "string" and flags:find("THICKOUTLINE", 1, true) ~= nil end
+-- the flags one of the game's font objects wears: `stock` as the game made
+-- it, `choice` the Outlined text setting ("OUTLINE", "NONE" or nil)
+local function ObjectFlags(objName, stock, choice)
+    local flags = stock or ""
+    if choice == "OUTLINE" then
+        if not ThickEdge(flags) then flags = "OUTLINE" end
+    elseif choice == "NONE" then
+        if not HasEdge(flags) then flags = "" end
+    end
+    local least = EDGE_MIN[objName]
+    if least and not ThickEdge(flags) and (least == "THICKOUTLINE" or not HasEdge(flags)) then flags = least end
+    return flags
+end
+ns.FontObjectFlags = ObjectFlags
+
 -- A SharedMedia name LSM knows -> its file; a file path -> itself.
 -- Anything else is nil: a font name whose addon is gone (an imported
 -- profile naming "Merfin Font 1", say) used to come back unchanged, and
@@ -234,14 +275,10 @@ local function ApplyFonts()
     -- and outline still follow the sliders)
     if LookGameFont(nil) then path = nil end
     local delta = cfg.delta or 0
-    -- Deliberately NO early-out once anything has been applied: returning
-    -- to defaults has to be able to walk the objects and put them back.
-    if not path and delta == 0 and not cfg.outline and not next(fontBase) then
-        houseEpoch = houseEpoch or FontEpoch()
-        DressChatWindows()
-        return
-    end
-
+    -- Deliberately NO early-out, even with nothing chosen: returning to
+    -- defaults has to be able to walk the objects and put them back, and
+    -- the texts over art get their edge whatever is chosen (EDGE_MIN). An
+    -- object that already wears what it should is not touched.
     for _, objName in ipairs(FONT_OBJECTS) do
         local obj = _G[objName]
         if obj and obj.GetFont then
@@ -251,23 +288,25 @@ local function ApplyFonts()
                 base = { path = curPath, size = curSize or 12, flags = curFlags }
                 fontBase[objName] = base
             end
-            local newFlags = base.flags
+            local newFlags
             -- (2026-11-08, Zac: "why the super black text on 2004 style")
             -- the parchment's quest text never takes an outline under a
             -- game look: dark ink with a black rim read as a blob
             local parchment = objName:find("^Quest") and ns.Look and ns.Look.For
                 and (function() local ok, lk = pcall(ns.Look.For, "blizzard") return ok and lk and lk.id ~= "zacui" end)()
             if parchment then
-                newFlags = base.flags
-            elseif cfg.outline == "OUTLINE" then
-                newFlags = "OUTLINE"
-            elseif cfg.outline == "NONE" then
-                newFlags = ""
+                newFlags = base.flags or ""
+            else
+                newFlags = ObjectFlags(objName, base.flags, cfg.outline)
             end
             -- SetFont refuses a nil path and silently keeps the old font,
             -- so a font object we somehow have no baseline for is skipped
             -- rather than half-applied.
             local usePath = path or base.path or curPath
+            if usePath and SameFile(usePath, curPath) and curSize == base.size + delta
+                and (newFlags or "") == (curFlags or "") then
+                usePath = nil   -- (already as it should be)
+            end
             if usePath then
                 -- a face whose file will not load returns false and leaves
                 -- the object with no font - and every string the game made
@@ -364,6 +403,8 @@ ns.OneFace = OneFace
 ns.OneFaceOr = OneFaceOr
 ns.FollowFont = FollowFont
 ns.ApplyFonts = ApplyFonts
+-- (tests: the objects' faces, sizes and flags are read as stock again)
+ns._ResetFontBase = function() for k in pairs(fontBase) do fontBase[k] = nil end end
 ns.ResolveFontPath = ResolveFontPath
 ns.HouseFont = HouseFont
 ns.HouseOrig = HouseOrig

@@ -51,10 +51,20 @@ local LAST = {
             ["Illidan Stormrage"] = true, ["Zul'jin"] = true, ["Kil'jaeden"] = true,
         },
     },
-    -- Forever: its raids (Barrow Deeps, its own Hyjal Summit, Onyxia's
-    -- Lair) are not out yet and their last bosses are not known; it ends
-    -- a raid by the lockout instead (BY_LOCKOUT below). Retail (Midnight's
-    -- raids): no last-boss list yet either, the lockout rule too.
+    -- Forever (raids open since 2026-12-09): the Wild King ends Hyjal
+    -- Summit, Sonya Darkhallow the Barrow Deeps, Onyxia her lair. The
+    -- encounter ids are the ones the Forever boss mods run on (see
+    -- Zacui_RaidMods\Own\FBD_Data.lua for the source). The lockout rule
+    -- (BY_LOCKOUT below) stays as the second way a raid ends there.
+    -- Retail (Midnight's raids): no last-boss list yet, the lockout rule.
+    forever = {
+        ids = {
+            [3349] = true,   -- The Wild King (Hyjal Summit)
+            [3490] = true,   -- Sonya Darkhallow (Barrow Deeps)
+            [1084] = true,   -- Onyxia (Onyxia's Lair)
+        },
+        names = { ["The Wild King"] = true, ["Sonya Darkhallow"] = true, ["Onyxia"] = true },
+    },
 }
 ns.RAID_LAST_BOSSES = LAST
 

@@ -1500,7 +1500,12 @@ local function FlashLabel(win, text)
     local h = win.flash
     local Motion = ns.Motion
     if Motion then Motion.Stop(h) end
-    ns.ApplyFontSpec(h.text, d.titleFont, Meter.TitleFontDefaults(d))
+    -- (the title's font, but edged unless the title font says otherwise:
+    -- the label floats above the window, over the world, where the title
+    -- sits on its own strip)
+    local def = Meter.TitleFontDefaults(d)
+    def.outline = "outline"
+    ns.ApplyFontSpec(h.text, d.titleFont, def)
     local over = (win.title and win.title:IsShown()) and win.title or win.frame
     h:ClearAllPoints()
     h:SetPoint("BOTTOM", over, "TOP", 0, 4)

@@ -2201,6 +2201,26 @@ RegisterPage("Auction", function(L)
         L:Add(lay, 6)
         L:Desc("The window that buys what you clicked. Card: the item, a bar of how far along it is, and the "
             .. "totals. List: each auction it will buy - seller, stack and price each - ticking off as you go.")
+        -- (2026-12-12, Zac: "i dont want a button to click for next row i want it done automatically
+        -- obviously if the price jumps a shit ton stop me")
+        ZacUIDB.bags = ZacUIDB.bags or {}
+        local jump
+        local auto = UI.Checkbox(L.current, "Move on to the next row by itself", ZacUIDB.bags.ahAutoNext ~= false, function(v)
+            ZacUIDB.bags.ahAutoNext = (not v) and false or nil
+            if jump and jump.SetEnabled then jump:SetEnabled(v and true or false) end
+        end)
+        L:Row(auto, 17)
+        jump = UI.Slider(L.current, { width = 240, min = 5, max = 200, step = 5,
+            value = tonumber(ZacUIDB.bags.ahNextJump) or 25, label = "Stop when the next row costs this much more per item",
+            format = function(v) return v .. "%" end,
+            onChange = function(v) ZacUIDB.bags.ahNextJump = (v ~= 25) and v or nil end })
+        L:Row(jump, 40)
+        if jump.SetEnabled then jump:SetEnabled(ZacUIDB.bags.ahAutoNext ~= false) end
+        L:Desc("When the row you are buying runs out, the window carries on with the next row of the same item and "
+            .. "the Buy button shows its stack size and price - every purchase is still your own click. It stops "
+            .. "and asks when one item in the next row costs that much more than in the row you just bought, when "
+            .. "the price has crept up three times that much since you started, or when the row is well over the "
+            .. "going rate. Clicking another row in the results moves the window there at any time.")
         L:EndCard()
     end
 

@@ -234,7 +234,12 @@ Comm.On(A.startGDKPMultiAuction, function(msg)
         LT.Print(LT.Show(msg.sender) .. " tried to start a multi-auction but is not the loot master or an assistant.")
         return
     end
-    Decode(c.ItemDetails, function(auctions) Begin(msg.sender, c, auctions) end)
+    Decode(c.ItemDetails, function(auctions)
+        -- (a session with no item this part could read is not a session:
+        -- Gargul's rows are not the ones known here. LT_Comm says so.)
+        if next(auctions) == nil then return Comm.Unreadable(msg) end
+        Begin(msg.sender, c, auctions)
+    end)
 end)
 
 Comm.On(A.announceChangesForGDKPMultiAuction, function(msg)
@@ -299,6 +304,8 @@ local function AskDetails(from)
             if Multi.session then return end
             if not LT.InGroup(r.initiator) then return end
             Decode(r.Auctions, function(auctions)
+                -- (no row this part could read: no session, as on a start)
+                if next(auctions) == nil then return Comm.Unreadable(reply) end
                 if not Multi.session then Begin(LT.Fqn(r.initiator), r, auctions, true) end
             end)
         end })
