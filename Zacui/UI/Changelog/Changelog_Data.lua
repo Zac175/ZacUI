@@ -28,6 +28,17 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.31", date = "2026-12-12", title = "Loot lists that scroll and resize",
+        sections = {
+            { type = "changed", items = {
+                { "Loot: the multi-auction window and the Loot this raid window can be pulled bigger or smaller by the bottom right corner, and remember their size.", feature = "loot" },
+            } },
+            { type = "fixed", items = {
+                { "Loot: the multi-auction list and the Loot this raid list could not be scrolled, so in a big sale only the first few items could be reached.", feature = "loot" },
+            } },
+        },
+    },
+    {
         version = "3.0.30", date = "2026-12-12", title = "WoW Forever's raids, priest shields on health bars, and auction buying that keeps going",
         titles = { era = "Priest shields on health bars, and auction buying that keeps going",
                    tbc = "Priest shields on health bars, and auction buying that keeps going",

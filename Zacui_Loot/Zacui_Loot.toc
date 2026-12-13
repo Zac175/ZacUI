@@ -3,7 +3,7 @@
 ## Title: ZacUI |cff33ff99Loot|r
 ## Notes: ZacUI loot: GDKP auctions, multi-auctions, roll-offs and Gargul Master Loot, working with loot masters and raiders on Gargul. Replaces Gargul for raiders.
 ## Author: Zac
-## Version: 3.0.30
+## Version: 3.0.31
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui

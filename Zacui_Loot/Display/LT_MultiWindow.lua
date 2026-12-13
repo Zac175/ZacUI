@@ -85,11 +85,11 @@ local function Row(list, i)
     row.icon = W.ItemIcon(row, 32)
     row.icon:SetPoint("LEFT", 6, 0)
 
-    row.name = UI.Font(row, F.LABEL, { width = 250 })
+    row.name = UI.Font(row, F.LABEL)
     row.name:SetPoint("TOPLEFT", row.icon, "TOPRIGHT", 8, -1)
     row.name:SetJustifyH("LEFT")
     row.name:SetWordWrap(false)
-    row.lead = UI.Font(row, F.DESC, { width = 250 })
+    row.lead = UI.Font(row, F.DESC)
     row.lead:SetPoint("BOTTOMLEFT", row.icon, "BOTTOMRIGHT", 8, 1)
     row.lead:SetJustifyH("LEFT")
     row.lead:SetWordWrap(false)
@@ -130,6 +130,10 @@ local function Row(list, i)
     row.time = UI.Font(row, F.LABEL, { width = 54 })
     row.time:SetPoint("RIGHT", row.min, "LEFT", -6, 0)
     row.time:SetJustifyH("RIGHT")
+    -- (the name and the line under it take what the window's width leaves:
+    -- each a second corner at its own height, 15 off the row's middle)
+    row.name:SetPoint("TOPRIGHT", row.time, "LEFT", -6, 15)
+    row.lead:SetPoint("BOTTOMRIGHT", row.time, "LEFT", -6, -15)
 
     list.rows[i] = row
     return row
@@ -158,8 +162,7 @@ local function Paint()
     local list = Visible()
     for i, a in ipairs(list) do PaintRow(Row(f.list, i), a, now) end
     for i = #list + 1, #f.list.rows do f.list.rows[i]:Hide() f.list.rows[i].auction = nil end
-    f.list.child:SetHeight(math.max(1, #list * ROW_H))
-    f.list.child:SetWidth(f.list.scroll:GetWidth() or (WIDTH - PAD * 2 - 18))
+    W.FitList(f.list, #list, ROW_H)
     f.empty:SetShown(#list == 0)
 
     local s = Multi.session
@@ -219,9 +222,12 @@ local function Build()
     f.empty:SetPoint("CENTER")
     W.Tint(f.empty, "gray")
 
-    f.footer = UI.Font(f, F.DESC, { width = WIDTH - PAD * 2 })
+    f.footer = UI.Font(f, F.DESC)
     f.footer:SetPoint("BOTTOMLEFT", PAD, 13)
+    f.footer:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(PAD + 12), 13)
     f.footer:SetJustifyH("LEFT")
+    f.footer:SetWordWrap(false)
+    W.Sizable(f, "multi", 560, 220)
 
     local acc = 0
     f:SetScript("OnUpdate", function(_, dt)

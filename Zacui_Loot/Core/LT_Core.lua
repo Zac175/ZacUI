@@ -55,6 +55,7 @@ local DEFAULTS = {
         autoGuild = false,  -- Gargul Master Loot: opt in without asking for a guild master looter
     },
     pos = {},               -- [window key] = { point, x, y }
+    size = {},              -- [window key] = { width, height }: a list window pulled to another size
 }
 LT.DEFAULTS = DEFAULTS
 

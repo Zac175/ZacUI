@@ -63,8 +63,7 @@ local function Paint()
         row:Show()
     end
     for i = #list + 1, #f.list.rows do f.list.rows[i]:Hide() end
-    f.list.child:SetHeight(math.max(1, #list * ROW_H))
-    f.list.child:SetWidth(f.list.scroll:GetWidth() or (WIDTH - PAD * 2 - 18))
+    W.FitList(f.list, #list, ROW_H)
     f.empty:SetShown(#list == 0)
 
     -- your soft reserves
@@ -119,20 +118,23 @@ local function Build()
     f.empty:SetPoint("CENTER")
     W.Tint(f.empty, "gray")
 
-    f.footer = UI.Font(f, F.DESC, { width = WIDTH - PAD * 2 })
+    f.footer = UI.Font(f, F.DESC)
     f.footer:SetPoint("TOPLEFT", holder, "BOTTOMLEFT", 0, -8)
+    f.footer:SetPoint("TOPRIGHT", holder, "BOTTOMRIGHT", 0, -8)
     f.footer:SetJustifyH("LEFT")
 
-    local note = UI.Font(f, F.DESC, { width = WIDTH - PAD * 2 - 110,
+    local note = UI.Font(f, F.DESC, {
         text = "The pot is the prices added up. The organiser's cut and how it is split are the loot master's call." })
     note:SetPoint("BOTTOMLEFT", PAD, 12)
+    note:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -(PAD + 120), 12)
     note:SetJustifyH("LEFT")
     W.Tint(note, "gray")
 
     local clear = UI.Button(f, "Clear", { width = 90,
         tooltip = "Empties this list (a new raid starts its own after 12 hours anyway).",
         onClick = function() Awards.Clear() end })
-    clear:SetPoint("BOTTOMRIGHT", -PAD, 10)
+    clear:SetPoint("BOTTOMRIGHT", -(PAD + 10), 10)      -- (clear of the size grip in the corner)
+    W.Sizable(f, "awards", 420, 260)
     return f
 end
 

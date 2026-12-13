@@ -3,7 +3,7 @@
 ## Title: ZacUI |cff33ff99Raid mods|r
 ## Notes: Boss mods for the Classic Era raids (Molten Core to Naxxramas), on TBC Karazhan to the Sunwell, and on WoW Forever the Barrow Deeps, Hyjal Summit and Onyxia's Lair, as part of ZacUI: timers, warnings, icons, lists, raid frame and nameplate marks. ZacUI's own code - no aura engine needed.
 ## Author: Zac
-## Version: 3.0.30
+## Version: 3.0.31
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui, Zacui_RaidTools

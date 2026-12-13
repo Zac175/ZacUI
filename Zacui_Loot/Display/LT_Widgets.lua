@@ -104,6 +104,38 @@ function W.Place(f, key, point, x, y)
     end
 end
 
+-- A LIST WINDOW (2026-12-12, Zac, on a 34-item multi-auction: "cant scroll on this window and then no
+-- resize handler"). The list's scroll range was never worked out - the scroll area asks to be told
+-- when its content changes (scroll:Recalculate) and neither list window did - so the wheel and the
+-- bar had nowhere to go. And the windows were one fixed size.
+--   W.FitList(list, rowsShown, rowH)   the content's width and the scroll range; after every paint,
+--                                      and by itself whenever the list's box changes size
+--   W.Sizable(f, key, minW, minH)      a grip in the corner; the size is kept (ZacUIDB.loot.size[key])
+function W.FitList(list, shown, rowH)
+    if shown then list.shown, list.rowH = shown, rowH end
+    local h = math.max(1, (list.shown or 0) * (list.rowH or 0))
+    list.child:SetHeight(h)
+    local w = list.scroll:GetWidth()
+    if w and w > 0 then list.child:SetWidth(w) end
+    list.scroll:Recalculate(h)
+    if not list.fitHooked then
+        list.fitHooked = true
+        list.scroll:HookScript("OnSizeChanged", function() W.FitList(list) end)
+    end
+end
+function W.Sizable(f, key, minW, minH)
+    local c = LT.Cfg()
+    local s = c and c.size[key]
+    if type(s) == "table" and tonumber(s[1]) and tonumber(s[2]) then
+        f:SetSize(math.max(minW, tonumber(s[1])), math.max(minH, tonumber(s[2])))
+    end
+    return UI.AttachResizeGrip(f, { minW = minW, minH = minH, maxW = 1200, maxH = 1000,
+        onResizeStopped = function()
+            local cfg = LT.Cfg()
+            if cfg then cfg.size[key] = { floor(f:GetWidth() + 0.5), floor(f:GetHeight() + 0.5) } end
+        end })
+end
+
 -- an amount typed in a box ("1500", "1.5k", "2k") -> gold
 function W.Amount(text, precision)
     if type(text) ~= "string" then return nil end
