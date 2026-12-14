@@ -28,6 +28,15 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.32", date = "2026-12-13", title = "WoW Forever: fights, and stones with Windfury",
+        sections = {
+            { type = "fixed", items = {
+                { "Unit frames: an error in fights on WoW Forever, when the game hides a buff or debuff update.", only = "forever" },
+                { "Consumable bars: with Windfury on your weapon the bars treated it as already done and never offered a stone or oil. On WoW Forever the two go together, so they are offered again.", only = "forever" },
+            } },
+        },
+    },
+    {
         version = "3.0.31", date = "2026-12-12", title = "Loot lists that scroll and resize",
         sections = {
             { type = "changed", items = {

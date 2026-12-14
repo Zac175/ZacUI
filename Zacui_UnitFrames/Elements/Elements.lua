@@ -3185,15 +3185,22 @@ end
 -- or a missing payload (older client, or a call from UpdateAll) always
 -- counts. A removal or a stack change could be either kind, so both count
 -- for both; only the added list says which side it is on.
+-- WoW Forever, in a fight: the payload's own fields can be hidden (whether
+-- it is a full update, each of its lists, an aura's side). A hidden value
+-- cannot be tested or walked, so such a payload counts as touching the frame.
 local function auraPayloadMatters(updateInfo, wantHarmful, wantHelpful)
-    if type(updateInfo) ~= "table" or updateInfo.isFullUpdate then return true end
+    if type(updateInfo) ~= "table" then return true end
+    local secret = issecretvalue
+    local rem, upd, added = updateInfo.removedAuraInstanceIDs, updateInfo.updatedAuraInstanceIDs, updateInfo.addedAuras
+    if secret ~= nil and (secret(updateInfo.isFullUpdate) or secret(rem) or secret(upd) or secret(added)) then return true end
+    if updateInfo.isFullUpdate then return true end
     if not wantHarmful and not wantHelpful then return false end
-    local rem, upd = updateInfo.removedAuraInstanceIDs, updateInfo.updatedAuraInstanceIDs
-    if (rem and rem[1] ~= nil) or (upd and upd[1] ~= nil) then return true end
-    local added = updateInfo.addedAuras
+    -- (next: an id in these lists can be hidden too, and is not compared)
+    if (rem and next(rem) ~= nil) or (upd and next(upd) ~= nil) then return true end
     if added then
         for i = 1, #added do
             local a = added[i]
+            if secret ~= nil and (secret(a) or secret(a.isHarmful) or secret(a.isHelpful)) then return true end
             if (wantHarmful and a.isHarmful) or (wantHelpful and a.isHelpful) then return true end
         end
     end

@@ -377,7 +377,11 @@ function W.Enchant(slot)
     if now - ench.t >= 0.5 then
         ench.t = now
         local mh, mhe, mhc, mhid, oh, ohe, ohc, ohid
-        if GetWeaponEnchantInfo then mh, mhe, mhc, mhid, oh, ohe, ohc, ohid = GetWeaponEnchantInfo() end
+        -- (WoW Forever keeps Windfury and a stone or oil on one weapon side
+        -- by side: what a consumable put there is asked for on its own, so
+        -- an imbue alone does not read as "stone on" - Core_Forever)
+        local read = GetWeaponConsumableEnchantInfo or GetWeaponEnchantInfo
+        if read then mh, mhe, mhc, mhid, oh, ohe, ohc, ohid = read() end
         ench.mainhand, ench.offhand = Slot(mh, mhe, mhc, mhid), Slot(oh, ohe, ohc, ohid)
     end
     local e = ench[slot]
