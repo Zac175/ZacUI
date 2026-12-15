@@ -43,12 +43,24 @@ local function Hotkey(fs, key, hidden)
     end
 end
 
--- Keys on a Blizzard binding name are taken onto our button by override.
+-- Keys on a Blizzard binding name are taken onto our button by override
+-- (the mouse wheel onto its own click: AB.TakeKey, AB_ActionBars).
 local function OverrideKeys(header, blizzName, buttonName)
     for k = 1, select("#", GetBindingKey(blizzName)) do
         local key = select(k, GetBindingKey(blizzName))
-        if key then SetOverrideBindingClick(header, false, key, buttonName, "LeftButton") end
+        if key then AB.TakeKey(header, key, buttonName) end
     end
+end
+-- The first key on a pet or stance button: its Blizzard name, else its own
+-- CLICK name (where keybind mode puts a wheel).
+local function KeyOn(blizzName, buttonName)
+    return GetBindingKey(blizzName) or GetBindingKey("CLICK " .. buttonName .. ":LeftButton")
+end
+-- A pet or stance button that takes the wheel: its stock click runs on a
+-- release only, and the wheel has none (AB.WheelReady).
+local function WheelReady(header, btn)
+    btn:RegisterForClicks("AnyUp", AB.WHEEL .. "Down")
+    AB.WheelReady(header, btn, false)
 end
 
 local function SmallBarCommon(header, cfg, buttons, size, count, initial)
@@ -116,7 +128,7 @@ local function PetUpdate()
         end
         local start, duration, enable = GetPetActionCooldown(i)
         CooldownSet(AB.Region(btn, "cooldown", "Cooldown"), start, duration, enable)
-        Hotkey(btn.zHotkey, GetBindingKey("BONUSACTIONBUTTON" .. i), cfg.hideHotkey and not AB.keyMode)
+        Hotkey(btn.zHotkey, KeyOn("BONUSACTIONBUTTON" .. i, "ZacUIPetButton" .. i), cfg.hideHotkey and not AB.keyMode)
     end
 end
 
@@ -141,6 +153,7 @@ local function CreatePetBar()
         btn:SetAttribute("type", "pet")
         btn:SetAttribute("action", i)
         btn.commandName = "BONUSACTIONBUTTON" .. i      -- Quick Keybind Mode binds this
+        WheelReady(pet, btn)
         btn.zHotkey = AB.Region(btn, "HotKey", "HotKey")
         if AB.KitCapture then AB.KitCapture(btn) end      -- (a game look's kit: AB_Core)
         SkinSecureIcon(btn)
@@ -188,6 +201,7 @@ local function ApplyPet(profile)
         for i = 1, 10 do OverrideKeys(header, "BONUSACTIONBUTTON" .. i, "ZacUIPetButton" .. i) end
         PetUpdate()
     end
+    for i = 1, 10 do AB.TakeWheelKeys(header, "ZacUIPetButton" .. i) end
 end
 AB.RegisterApplier(ApplyPet)
 
@@ -210,7 +224,7 @@ local function StanceUpdate()
             btn:SetChecked(isActive and true or false)
             local start, duration, enable = GetShapeshiftFormCooldown(i)
             CooldownSet(AB.Region(btn, "cooldown", "Cooldown"), start, duration, enable)
-            Hotkey(btn.zHotkey, GetBindingKey("SHAPESHIFTBUTTON" .. i), cfg.hideHotkey and not AB.keyMode)
+            Hotkey(btn.zHotkey, KeyOn("SHAPESHIFTBUTTON" .. i, "ZacUIStanceButton" .. i), cfg.hideHotkey and not AB.keyMode)
         end
     end
 end
@@ -226,6 +240,7 @@ local function CreateStanceBar()
         btn:UnregisterAllEvents()
         btn:SetScript("OnEvent", nil)
         btn.commandName = "SHAPESHIFTBUTTON" .. i       -- Quick Keybind Mode binds this
+        WheelReady(stance, btn)
         btn.zHotkey = AB.Region(btn, "HotKey", "HotKey")
         if AB.KitCapture then AB.KitCapture(btn) end      -- (a game look's kit: AB_Core)
         SkinSecureIcon(btn)
@@ -280,6 +295,7 @@ local function ApplyStance(profile)
         for i = 1, num do OverrideKeys(header, "SHAPESHIFTBUTTON" .. i, "ZacUIStanceButton" .. i) end
         StanceUpdate()
     end
+    for i = 1, 10 do AB.TakeWheelKeys(header, "ZacUIStanceButton" .. i) end
 end
 AB.RegisterApplier(ApplyStance)
 
@@ -296,6 +312,7 @@ function AB.RebindSmallBars()
         if pet.cfg and pet.cfg.enabled then
             for i = 1, 10 do OverrideKeys(pet, "BONUSACTIONBUTTON" .. i, "ZacUIPetButton" .. i) end
         end
+        for i = 1, 10 do AB.TakeWheelKeys(pet, "ZacUIPetButton" .. i) end
     end
     if stance then
         ClearOverrideBindings(stance)
@@ -303,6 +320,7 @@ function AB.RebindSmallBars()
         if stance.cfg and stance.cfg.enabled and num > 0 then
             for i = 1, num do OverrideKeys(stance, "SHAPESHIFTBUTTON" .. i, "ZacUIStanceButton" .. i) end
         end
+        for i = 1, 10 do AB.TakeWheelKeys(stance, "ZacUIStanceButton" .. i) end
     end
 end
 

@@ -537,6 +537,11 @@ local function Tab_items(L)
     Drop(L, "Category", cats, function() return addCat end, function(v) addCat = v end)
     local add = UI.Button(L.current, "Add item", { width = 120, onClick = function()
         if not addId or addId <= 0 then if ns.Print then ns.Print("Enter an item ID first.") end return end
+        -- a stone or oil never gets a button of its own: say where it goes
+        if D.ENHANCE_RAW[addId] or D.OILS[addId] then
+            if ns.Print then ns.Print("A stone or oil goes on with the weapon buttons. Pick it on the Weapons tab, under \"The stone or oil\".") end
+            return
+        end
         if type(c.customItems) ~= "table" then c.customItems = {} end
         c.customItems[addId] = { name = (GetItemInfo and GetItemInfo(addId)) or ("Item #" .. addId), category = addCat }
         Changed() Rebuild()
@@ -562,7 +567,10 @@ local function Tab_items(L)
         L:Card("Items that clash")
         local groups = {}
         for _, g in ipairs(D.GROUP_LABELS) do
-            if D.PRIORITY[g.key] and #D.PRIORITY[g.key] > 1 then groups[#groups + 1] = { value = g.key, text = g.label } end
+            -- (not a group of stones or oils: it has no button to pick for)
+            if D.PRIORITY[g.key] and #D.PRIORITY[g.key] > 1 and not CB.GroupOnWeaponButtons(g.key) then
+                groups[#groups + 1] = { value = g.key, text = g.label }
+            end
         end
         local g = Cfg().consGroup
         local okG = false

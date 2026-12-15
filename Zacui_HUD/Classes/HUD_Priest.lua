@@ -59,10 +59,11 @@ local DEFAULTS = {
         x = 0, y = -120, iconSize = 26, spacing = 4,
         hidden = {},
     },
-    -- the self-buff row (2026-11-09; the class HUDs' auraRow)
+    -- the self-buff row (2026-11-09; the class HUDs' auraRow). Its spot is
+    -- not a default of its own: it is the grid's, raised (SeatBuffRow)
     auraRow = {
         enabled = true,
-        x = 0, y = -150, iconSize = 25, spacing = 4,
+        iconSize = 25, spacing = 4,
         hidden = {},
     },
     -- (shadowform has no default here: nil follows the spec - on for
@@ -969,12 +970,28 @@ local function Freeze(cfg)
     if cfg.reminders.shadowform == nil then cfg.reminders.shadowform = false end
 end
 
+-- THE BUFF ROW SITS OVER THE GRID (2026-12-14, Zac: "active buff row that
+-- was overlapped under abilities"). The row came after the rest of the HUD
+-- with a spot of its own (0, -150: just over the grid where the grid starts,
+-- at -208), so a HUD whose pieces stand anywhere else - every priest HUD
+-- brought over from Readycheck has them all 58 higher, the grid at -150 -
+-- got the row right on top of its grid. Its spot is the grid's, 58 higher,
+-- as it is on a new HUD; nothing else writes it (a drag is the mover's).
+local BUFF_ROW_ABOVE = 58
+local function SeatBuffRow(cfg)
+    local a, m = cfg and cfg.auraRow, cfg and cfg.mainRow
+    if type(a) ~= "table" or type(m) ~= "table" then return end
+    a.x, a.y = m.x or 0, (m.y or -208) + BUFF_ROW_ABOVE
+end
+
 function PR.Store()
     local root = type(ZacUIDB) == "table" and ZacUIDB.hud or nil
     local raw = type(root) == "table" and root.priest or nil
     if type(raw) == "table" and raw.presets then
         slot2WithSpec = raw.presets == 1
-        return HUD.Store("priest", DEFAULTS)
+        local cfg = HUD.Store("priest", DEFAULTS)
+        SeatBuffRow(cfg)
+        return cfg
     end
     local inUse = InUse(raw)
     local cfg = HUD.Store("priest", DEFAULTS)
@@ -982,6 +999,7 @@ function PR.Store()
         if inUse then Freeze(cfg) end
         cfg.presets = 2
     end
+    SeatBuffRow(cfg)
     slot2WithSpec = false
     return cfg
 end

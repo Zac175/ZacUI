@@ -449,23 +449,19 @@ function W.BagEnchant(bag, slot)
 end
 
 -- an equipped weapon: its icon, id, link, name, and whether a stone goes on it
-local function Takes(sub, list)
-    sub = sub and sub:lower() or ""
-    for _, w in ipairs(list) do if sub:find(w, 1, true) then return true end end
-    return false
+-- (asked of the weapon's type number - D.STONE_MAIN / D.STONE_OFF - by item
+-- id or link)
+local function Takes(item, set)
+    if not (item and GetItemInfoInstant) then return false end
+    local _, _, _, _, _, classId, subId = GetItemInfoInstant(item)
+    return classId == 2 and subId ~= nil and set[subId] == true
 end
 function W.Equipped(inv)
     local tex = GetInventoryItemTexture and GetInventoryItemTexture("player", inv)
     if not tex then return nil end
     local id = GetInventoryItemID and GetInventoryItemID("player", inv)
     local link = GetInventoryItemLink and GetInventoryItemLink("player", inv)
-    local ok = false
-    if link and GetItemInfo then
-        local _, _, _, _, _, _, sub, _, loc, _, _, classId = GetItemInfo(link)
-        if classId == 2 and (inv == 16 or loc ~= "INVTYPE_SHIELD") then
-            ok = Takes(sub, inv == 16 and D.SHARPEN_MH or D.SHARPEN_OH)
-        end
-    end
+    local ok = Takes(link, inv == 16 and D.STONE_MAIN or D.STONE_OFF)
     return { texture = tex, itemId = id, link = link, name = link and link:match("%[(.-)%]"), sharpenable = ok }
 end
 
@@ -476,9 +472,9 @@ function W.BagWeapons()
     if bagWeapons and bagWeaponsVer == Bags.version then return bagWeapons end
     local out = {}
     Bags.Each(function(bag, slot, id)
-        local _, _, sub, loc, icon, classId
-        if GetItemInfoInstant then _, _, sub, loc, icon, classId = GetItemInfoInstant(id) end
-        if classId ~= 2 or not D.WEAPON_SLOTS[loc] or not sub or not Takes(sub, D.SHARPEN_BAG) then return end
+        local _, _, _, loc, icon, classId
+        if GetItemInfoInstant then _, _, _, loc, icon, classId = GetItemInfoInstant(id) end
+        if classId ~= 2 or not D.WEAPON_SLOTS[loc] or not Takes(id, D.STONE_MAIN) then return end
         local link = CC and CC.GetContainerItemLink and CC.GetContainerItemLink(bag, slot)
         if not link then return end
         out[#out + 1] = { bag = bag, slot = slot, link = link, itemId = id,
@@ -680,6 +676,18 @@ local function NotAButton(id, it)
     return D.ENHANCE_RAW[id] or D.OILS[id] or D.STONE_VARIANT[id] or (it and it.noBar)
 end
 CB.NotAButton = NotAButton
+-- A clash group made up only of stones and oils has no button of its own
+-- (the hand buttons put them on), so nothing the settings pick for such a
+-- group is ever used: the settings do not offer it. Which stone or oil the
+-- hand buttons use is "The stone or oil" on the Weapons tab.
+function CB.GroupOnWeaponButtons(key)
+    local list = D.PRIORITY[key]
+    if not list or #list == 0 then return false end
+    for _, id in ipairs(list) do
+        if not (D.ENHANCE_RAW[id] or D.OILS[id]) then return false end
+    end
+    return true
+end
 
 -- every item a bar can carry, before the state rules
 function CB.Catalogue(key, cfg)

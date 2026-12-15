@@ -28,6 +28,22 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.33", date = "2026-12-14", title = "Everyone's buffs on your raid frames, and the mouse wheel on your bars",
+        sections = {
+            { type = "added", items = {
+                { "Missing buffs on party and raid frames can show everyone's buffs, not only yours: a buff counts when someone in the group gives it, talent buffs once someone has them, group-only buffs in that group only. Tick each buff on or off, and pick when they show, which way they grow, the gap and a nudge.", feature = "uf_missing_buffs" },
+            } },
+            { type = "fixed", items = {
+                { "Action bars: binding the mouse wheel did nothing, and a wheel bind could not be made on most bars.", feature = "bars" },
+                { "Click casting: a mouse-over key now does its action bar job when you are not over a unit frame, instead of nothing.", feature = "clicks" },
+                { "Priest HUD: the buff row could sit on top of the abilities.", feature = "hud_classes" },
+                { "Consumable bars: a staff got no Main Hand button, and no weapon got one on game clients in languages other than English.", feature = "consbars" },
+                { "Consumable bars: stones and oils had picks in the item settings that changed nothing; the Weapons tab is where you pick them.", feature = "consbars" },
+                "Profiles: the page would not open.",
+            } },
+        },
+    },
+    {
         version = "3.0.32", date = "2026-12-13", title = "WoW Forever: fights, and stones with Windfury",
         sections = {
             { type = "fixed", items = {

@@ -8,10 +8,12 @@
 -- rule show, empty slots show - and every key is written on its button.
 -- Hovering a button lays a catcher over it: a plain frame of ours, not a
 -- secure one, so the button underneath never casts and Blizzard's own
--- binding input is never driven from addon code. A key, a mouse button
--- or the wheel binds to that button's command (the Blizzard name on bars
--- 1 and 3-6 and on the pet and stance bars, the CLICK name on bars 2 and
--- 7-10 - the same command the hotkey corner reads); Escape clears it;
+-- binding input is never driven from addon code. A key or a mouse button
+-- binds to that button's command (the Blizzard name on bars 1 and 3-6 and
+-- on the pet and stance bars, the CLICK name on bars 2 and 7-10 - the same
+-- command the hotkey corner reads); the wheel binds to the button's own
+-- CLICK name on every bar (the game refuses it on the Blizzard names:
+-- THE MOUSE WHEEL, AB_ActionBars); Escape clears it;
 -- right-click, the strip's X or /zui kb again finishes. Keys are saved
 -- once, when the mode ends. Nothing here runs in combat: SetBinding is
 -- refused there, so the mode ends the moment a fight starts (before the
@@ -68,6 +70,33 @@ local function KeysOf(cmd)
     return { GetBindingKey(cmd) }
 end
 
+-- The button's own CLICK name (where a wheel goes), or nil.
+local function ClickOf(btn)
+    local name = btn and btn.GetName and btn:GetName()
+    return name and ("CLICK " .. name .. ":LeftButton") or nil, name
+end
+
+-- Every key on the button, by either name it answers to:
+-- { { key = k, cmd = the name it is on }, ... }
+local function BoundTo(btn)
+    local out, seen = {}, {}
+    local cmd = CommandOf(btn)
+    local click = ClickOf(btn)
+    for _, c in ipairs({ cmd, click }) do
+        if c and not seen[c] then
+            seen[c] = true
+            for _, k in ipairs(KeysOf(c)) do out[#out + 1] = { key = k, cmd = c } end
+        end
+    end
+    return out
+end
+local function KeyList(bound)
+    local t = {}
+    for _, b in ipairs(bound) do t[#t + 1] = b.key end
+    return t
+end
+KM.BoundTo = BoundTo
+
 -- ============================================================
 -- BINDING
 -- ============================================================
@@ -93,30 +122,36 @@ end
 
 KM.changed = false
 
--- Binds `chord` to the hovered button's command (its old keys come off,
--- so one button carries the one key it was just given), or clears the
--- button when chord is "ESCAPE". Out of combat only.
+-- Binds `chord` to the hovered button (its old keys come off, by either
+-- name, so one button carries the one key it was just given), or clears
+-- the button when chord is "ESCAPE". A wheel goes on the button's CLICK
+-- name, every other key on its command. Out of combat only.
 function KM.Bind(btn, chord)
     if not (btn and chord) or InCombatLockdown() then return false end
     local cmd, label = CommandOf(btn)
     if not cmd then return false end
-    local old = KeysOf(cmd)
+    local old = BoundTo(btn)
     if chord == "ESCAPE" then
         if #old == 0 then Print(label .. ": nothing bound.") return false end
-        for _, k in ipairs(old) do SetBinding(k) end
+        for _, b in ipairs(old) do SetBinding(b.key) end
         KM.changed = true
-        Print(label .. ": unbound " .. table.concat(old, ", ") .. ".")
+        Print(label .. ": unbound " .. table.concat(KeyList(old), ", ") .. ".")
         return true
     end
+    local click, name = ClickOf(btn)
+    local onClick = click and AB.IsWheelKey and AB.IsWheelKey(chord)
+    local target = onClick and click or cmd
     local was = GetBindingAction and GetBindingAction(chord) or ""
-    for _, k in ipairs(old) do if k ~= chord then SetBinding(k) end end
-    if not SetBinding(chord, cmd) then
-        for _, k in ipairs(old) do SetBinding(k, cmd) end
+    for _, b in ipairs(old) do if b.key ~= chord then SetBinding(b.key) end end
+    local bound
+    if onClick then bound = SetBindingClick(chord, name, "LeftButton") else bound = SetBinding(chord, target) end
+    if not bound then
+        for _, b in ipairs(old) do SetBinding(b.key, b.cmd) end
         Print(label .. ": " .. chord .. " could not be bound.")
         return false
     end
     KM.changed = true
-    local note = (was ~= "" and was ~= cmd) and (" (it was on " .. tostring(was) .. ")") or ""
+    local note = (was ~= "" and was ~= cmd and was ~= click) and (" (it was on " .. tostring(was) .. ")") or ""
     Print(label .. ": " .. chord .. note .. ".")
     return true
 end
@@ -133,16 +168,16 @@ end
 
 local function Tip(btn)
     if not GameTooltip then return end
-    local cmd, label = CommandOf(btn)
+    local _, label = CommandOf(btn)
     GameTooltip:SetOwner(catcher, "ANCHOR_RIGHT")
     GameTooltip:AddLine(label, 1, 1, 1)
-    local keys = KeysOf(cmd)
+    local keys = KeyList(BoundTo(btn))
     if #keys > 0 then
         GameTooltip:AddLine("Key: " .. table.concat(keys, ", "), 0.45, 0.85, 0.45)
     else
         GameTooltip:AddLine("Not bound", 0.9, 0.3, 0.3)
     end
-    GameTooltip:AddLine("Press a key to bind it, Esc to clear", 0.65, 0.65, 0.65)
+    GameTooltip:AddLine("Press a key, a mouse button or scroll to bind it, Esc to clear", 0.65, 0.65, 0.65)
     GameTooltip:Show()
 end
 

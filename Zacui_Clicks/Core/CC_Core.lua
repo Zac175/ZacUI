@@ -28,7 +28,9 @@
 -- button "zcc<n>". Keys over a frame are bindings the frame takes while
 -- the mouse is on it: a secure OnEnter sets them, OnLeave / OnHide clear
 -- them, so that works in combat. Hovercast and global bindings are
--- override bindings to one hidden secure button. Attributes and override
+-- override bindings to one hidden secure button; a hovercast key with no
+-- unit under the mouse does what the key does without click casting (THE
+-- KEY'S OWN JOB, below). Attributes and override
 -- bindings are only ever written out of combat - and once more as a
 -- fight starts (PLAYER_REGEN_DISABLED, the last moment it is allowed),
 -- to drop the out-of-combat ones.
@@ -270,7 +272,7 @@ function CC.Build(inCombat)
                 else
                     local vb = NewVB()
                     if Action(worldAttrs, Virtual(vb), b, sets.hovercast and "mouseover" or nil) then
-                        world[#world + 1] = { bindKey, vb }
+                        world[#world + 1] = { bindKey, vb, hover = sets.hovercast and true or nil }
                     end
                 end
             end
@@ -388,6 +390,77 @@ function CC.Unregister(f)
     end
 end
 
+-- ============================================================
+-- THE KEY'S OWN JOB (2026-12-14, Zac: "the clique keybinds in zui
+-- completely overwrite the action bar keybinds so all of my clique stuff
+-- is set to mouse over and if im not mousing over it should use the
+-- action bar stuff no?")
+-- ============================================================
+-- A hovercast key is an override binding: it took the key everywhere, and
+-- with nothing under the mouse it cast at nobody while the action bar
+-- button on that key never fired. Now the world button looks at the press:
+-- a unit under the mouse (a frame or the world) - the click cast; none -
+-- the key does its own job, the button it is bound to clicked as the key
+-- would click it ("cast on key down" kept). A key bound to something that
+-- is not a button (a movement key, a binding of the game's own) does
+-- nothing with nothing under the mouse, as before.
+-- The wheel sends a press and never a release, so a wheel key here runs
+-- on its press (a secure button would wait for the release with "cast on
+-- key down" off: THE MOUSE WHEEL, AB_ActionBars).
+local WHEEL = "Button31"     -- (the bar buttons' own wheel click: AB.WHEEL)
+local function IsWheel(key)
+    return type(key) == "string" and (key:find("MOUSEWHEELUP$") or key:find("MOUSEWHEELDOWN$")) and true or false
+end
+CC.IsWheel = IsWheel
+
+-- the game's own bar buttons by binding name (bars it shows itself)
+local STOCK = {
+    ACTIONBUTTON = "ActionButton", MULTIACTIONBAR1BUTTON = "MultiBarBottomLeftButton",
+    MULTIACTIONBAR2BUTTON = "MultiBarBottomRightButton", MULTIACTIONBAR3BUTTON = "MultiBarRightButton",
+    MULTIACTIONBAR4BUTTON = "MultiBarLeftButton", BONUSACTIONBUTTON = "PetActionButton",
+    SHAPESHIFTBUTTON = "StanceButton",
+}
+-- What `key` clicks without click casting: button name and mouse button,
+-- or nil. Out of combat (it reads the bindings).
+function CC.NormalClick(key)
+    local action = GetBindingAction and GetBindingAction(key) or ""
+    if type(action) ~= "string" or action == "" then return nil end
+    local name, mb = action:match("^CLICK ([^:]+):(.+)$")
+    if not name then
+        local AB = ns.Bars
+        name = AB and AB.ButtonForBinding and AB.ButtonForBinding(action)
+        mb = "LeftButton"
+        if not name then
+            local base, i = action:match("^(.-BUTTON)(%d+)$")
+            name = base and STOCK[base] and (STOCK[base] .. i) or nil
+        end
+    end
+    local f = name and _G[name]
+    if not (f and f.IsObjectType and f:IsObjectType("Button")) then return nil end
+    -- the wheel on a ZacUI button: its own wheel click
+    if IsWheel(key) and rawget(f, "_zWheel") then mb = WHEEL end
+    return name, mb
+end
+
+-- (button: the virtual button pressed. "zcch-<vb>": a hovercast key;
+-- "zccf-<vb>": the virtual button that passes it on; "zccw-<vb>": a wheel)
+local WORLD_PRE = [[
+    local pass
+    if self:GetAttribute("zcch-" .. button) and not UnitExists("mouseover") then
+        pass = self:GetAttribute("zccf-" .. button)
+        if not pass then return false end
+    end
+    if self:GetAttribute("zccw-" .. button) then
+        if not down then return false end
+        self:SetAttribute("useOnKeyDown", true)
+        return pass or button, "wheel"
+    end
+    return pass
+]]
+local WORLD_POST = [[
+    self:SetAttribute("useOnKeyDown", nil)
+]]
+
 local function BuildHeader()
     if header then return end
     header = CreateFrame("Frame", "ClickCastHeader", UIParent, "SecureHandlerBaseTemplate")
@@ -409,6 +482,7 @@ local function BuildHeader()
     -- hear both
     worldButton:RegisterForClicks("AnyUp", "AnyDown")
     worldButton:Hide()
+    header:WrapScript(worldButton, "OnClick", WORLD_PRE, WORLD_POST)
 end
 
 -- the ClickCastFrames table every unit-frame addon writes into
@@ -505,9 +579,59 @@ function CC.Apply(inCombat)
         worldButton:SetAttribute(a[1], a[2])
         worldButton.__zccSet[a[1]] = true
     end
+    -- what each hovercast key passes on to (read with ours off: above)
+    local keyDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") and true or false
+    local sig = {}
+    local function Set(name, value)
+        worldButton:SetAttribute(name, value)
+        worldButton.__zccSet[name] = true
+    end
+    for _, e in ipairs(world) do
+        local key, vb = e[1], e[2]
+        local wheel = IsWheel(key)
+        if wheel then Set("zccw-" .. vb, true) end
+        if e.hover then
+            Set("zcch-" .. vb, true)
+            local name, mb = CC.NormalClick(key)
+            if name then
+                -- (a /click goes in the phase the world button acts in: the
+                -- press with "cast on key down" on or for a wheel, else the
+                -- release)
+                local fb = "f" .. vb
+                local text = "/click " .. name .. " " .. mb .. " " .. ((wheel or keyDown) and "1" or "0")
+                Set("*type-" .. fb, "macro")
+                Set("*macrotext-" .. fb, text)
+                Set("zccf-" .. vb, fb)
+                sig[#sig + 1] = key .. "=" .. text
+            end
+        end
+    end
+    CC._passSig = table.concat(sig, ";")
     for _, e in ipairs(world) do
         SetOverrideBindingClick(worldButton, true, e[1], "ZacUIClickCastWorld", e[2])
     end
+end
+
+-- The keys' own jobs move (a key rebound, a bar switched on or off, "cast
+-- on key down" changed): Apply again when what a hovercast key passes on
+-- to is not what it was. (Our own override bindings raise the same event:
+-- the check stops there.)
+function CC.CheckPassOn()
+    if CC.standDown or not CC.running or not worldButton then return end
+    if InCombatLockdown() then pendingApply = true return end
+    local keyDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") and true or false
+    local _, _, world = CC.Build(false)
+    local sig = {}
+    for _, e in ipairs(world) do
+        if e.hover then
+            local name, mb = CC.NormalClick(e[1])
+            if name then
+                sig[#sig + 1] = e[1] .. "=/click " .. name .. " " .. mb .. " "
+                    .. ((IsWheel(e[1]) or keyDown) and "1" or "0")
+            end
+        end
+    end
+    if table.concat(sig, ";") ~= (CC._passSig or "") then CC.Apply(false) end
 end
 
 -- after any change on the page
@@ -552,6 +676,11 @@ events:SetScript("OnEvent", function(_, event)
             for _, b in ipairs(Bindings()) do if b.sets and b.sets.ooc then again = true break end end
         end
         if again then CC.Apply(false) end
+    elseif event == "UPDATE_BINDINGS" or event == "CVAR_UPDATE" then
+        -- (after the bars have taken their keys: AB_ActionBars waits 0.1 s)
+        if CC._passQueued then return end
+        CC._passQueued = true
+        C_Timer.After(0.3, function() CC._passQueued = nil CC.CheckPassOn() end)
     elseif event == "PLAYER_LOGIN" then
         local c = Cfg()
         if not (c and c.enabled) then return end
@@ -560,8 +689,12 @@ events:SetScript("OnEvent", function(_, event)
         -- ZacUF registers its frames in its own PLAYER_LOGIN; one frame
         -- later everything that wants click casting is in the table
         C_Timer.After(0, function() CC.Apply(false) end)
+        -- and once the bars have settled (their loadout lands at 4 s)
+        C_Timer.After(6, function() CC.CheckPassOn() end)
         events:RegisterEvent("PLAYER_REGEN_DISABLED")
         events:RegisterEvent("PLAYER_REGEN_ENABLED")
+        events:RegisterEvent("UPDATE_BINDINGS")
+        events:RegisterEvent("CVAR_UPDATE")
     end
 end)
 
@@ -583,6 +716,8 @@ function CC.SetEnabled(on)
             RegisterBlizzard()
             events:RegisterEvent("PLAYER_REGEN_DISABLED")
             events:RegisterEvent("PLAYER_REGEN_ENABLED")
+            events:RegisterEvent("UPDATE_BINDINGS")
+            events:RegisterEvent("CVAR_UPDATE")
         end
         CC.Changed()
     else

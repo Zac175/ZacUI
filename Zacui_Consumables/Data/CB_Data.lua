@@ -345,11 +345,17 @@ D.SCHOOL_COLORS = {
     [16] = { r = 0.5, g = 1, b = 1 }, [32] = { r = 0.5, g = 0.5, b = 1 }, [64] = { r = 1, g = 0.5, b = 1 },
 }
 
--- weapon item subtypes a stone goes on (main hand also takes staves and
--- polearms)
-D.SHARPEN_MH = { "sword", "axe", "mace", "dagger", "polearm", "fist", "staff" }
-D.SHARPEN_OH = { "sword", "axe", "mace", "dagger", "fist" }
-D.SHARPEN_BAG = { "sword", "axe", "mace", "dagger", "polearm", "fist" }
+-- THE WEAPON TYPES A STONE OR OIL GOES ON, by the game's own weapon-type
+-- number (2026-12-14). They were the types' names: a name is in the
+-- client's language, so "sword" found nothing on a German or French
+-- client, and a staff's type is named "Staves", which "staff" never
+-- matched - a caster with a staff got no weapon button, so no way to put
+-- an oil on. Main hand (and a weapon in the bags): axes, maces and swords
+-- of either size, polearms, staves, fist weapons, daggers. Off hand: the
+-- one-handed ones.
+D.STONE_MAIN = { [0] = true, [1] = true, [4] = true, [5] = true, [6] = true, [7] = true, [8] = true,
+    [10] = true, [13] = true, [15] = true }
+D.STONE_OFF = { [0] = true, [4] = true, [7] = true, [13] = true, [15] = true }
 D.WEAPON_SLOTS = { INVTYPE_WEAPON = true, INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true,
     INVTYPE_2HWEAPON = true }
 

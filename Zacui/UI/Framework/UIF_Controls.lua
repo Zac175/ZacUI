@@ -2723,7 +2723,8 @@ local function LongBox(host, eb, scroll, opts, width)
     local mode = opts.long
     eb:SetMultiLine(false)
     eb:ClearAllPoints()
-    scroll:SetScrollChild(nil)
+    -- (the box was never made the scroll's child: the game takes no nil
+    -- there - "bad argument #1 to 'SetScrollChild'" broke the Profiles page)
     scroll:Hide()
     eb:SetParent(host)
     eb:SetPoint("TOPLEFT", host, "TOPLEFT", 6, -5)
@@ -2860,7 +2861,8 @@ function UI.TextBox(parent, opts)
             if user then opts.onChange(self:GetText()) end
         end)
     end
-    scroll:SetScrollChild(eb)
+    local long = opts.long == "copy" or opts.long == "paste"
+    if not long then scroll:SetScrollChild(eb) end
 
     scroll:EnableMouseWheel(true)
     scroll:SetScript("OnMouseWheel", function(self, delta)
@@ -2877,7 +2879,7 @@ function UI.TextBox(parent, opts)
     end
     function host:Focus() eb:SetFocus() end
     function host:_zUnfit() eb:SetWidth(width - 14) end
-    if opts.long == "copy" or opts.long == "paste" then
+    if long then
         LongBox(host, eb, scroll, opts, width)
         function host:_zFit(w)
             self:SetWidth(math.max(120, w))

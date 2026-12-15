@@ -95,6 +95,106 @@ function AB.KeyFor(n, i)
     return key
 end
 
+-- ============================================================
+-- THE MOUSE WHEEL (2026-12-14, Zac: "in zui cant bind things with scroll
+-- wheel etc.")
+-- ============================================================
+-- Two rules of the game's keys were in the way (read in the Classic Era
+-- client's own interface files):
+--  * the game will not put the wheel on a binding that also runs when the
+--    key is let go. ACTIONBUTTON*, MULTIACTIONBAR*BUTTON* and
+--    BONUSACTIONBUTTON* are such bindings, so on bars 1 and 3-6 and on the
+--    pet bar a wheel "could not be bound";
+--  * the wheel sends a press and never a release. A secure action button
+--    runs its action on the press only with "Cast on key down" on, else on
+--    the release - so with it off a wheel bound to a button's CLICK name
+--    (which the game does take: bars 2 and 7-10) did nothing; the pet and
+--    stance buttons run on a release only, so never.
+-- Now a wheel is bound to the button's own CLICK name (keybind mode does
+-- that, AB_Keys), and every wheel key on a ZacUI button is taken by
+-- override onto a click of its own, AB.WHEEL. The button turns the press
+-- of that click into a left click that runs at once, whatever "Cast on key
+-- down" is set to. Keys and mouse buttons go as they always did, and no
+-- saved binding is changed: a wheel bound before this fires now.
+AB.WHEEL = "Button31"
+function AB.IsWheelKey(key)
+    return type(key) == "string" and (key:find("MOUSEWHEELUP$") or key:find("MOUSEWHEELDOWN$")) and true or false
+end
+-- (the press runs the button's left-click action at once; nothing else of
+-- this click runs. An action button runs its action on a press only while
+-- useOnKeyDown is set on it: set for this one click, taken off after.)
+local WHEEL_PRE_ACTION = [[
+    if button ~= "Button31" then return end
+    if not down then return false end
+    self:SetAttribute("useOnKeyDown", true)
+    return "LeftButton", "wheel"
+]]
+local WHEEL_POST_ACTION = [[
+    self:SetAttribute("useOnKeyDown", nil)
+]]
+local WHEEL_PRE = [[
+    if button ~= "Button31" then return end
+    if not down then return false end
+    return "LeftButton"
+]]
+-- Makes `btn` take the WHEEL click (out of combat, once). secureAction: a
+-- secure action button (the bar buttons); else the pet and stance
+-- buttons, whose stock click runs whenever it is sent. The caller has
+-- registered the button for "Button31Down".
+function AB.WheelReady(header, btn, secureAction)
+    if btn._zWheel or not (header and header.WrapScript) then return end
+    header:WrapScript(btn, "OnClick", secureAction and WHEEL_PRE_ACTION or WHEEL_PRE,
+        secureAction and WHEEL_POST_ACTION or nil)
+    btn._zWheel = true
+end
+-- One key onto one of our buttons by override on its header: the wheel
+-- onto the WHEEL click when the button takes it.
+function AB.TakeKey(header, key, buttonName)
+    local b = _G[buttonName]
+    local click = (b and b._zWheel and AB.IsWheelKey(key)) and AB.WHEEL or "LeftButton"
+    SetOverrideBindingClick(header, false, key, buttonName, click)
+end
+-- A wheel bound straight to the button's CLICK name is taken onto the
+-- WHEEL click too (its other keys need nothing: they click the button).
+function AB.TakeWheelKeys(header, buttonName)
+    local b = _G[buttonName]
+    if not (b and b._zWheel) then return end
+    local cmd = "CLICK " .. buttonName .. ":LeftButton"
+    for k = 1, select("#", GetBindingKey(cmd)) do
+        local key = select(k, GetBindingKey(cmd))
+        if AB.IsWheelKey(key) then SetOverrideBindingClick(header, false, key, buttonName, AB.WHEEL) end
+    end
+end
+
+-- The ZacUI button a Blizzard binding name fires right now (its keys are
+-- taken onto it by override), or nil: bars 1 and 3-6 while on and the
+-- button within the bar's count, the pet bar while on, the stance bar's
+-- forms. Click casting asks, to pass a key on (CC_Core).
+function AB.ButtonForBinding(action)
+    if type(action) ~= "string" or not AB.active then return nil end
+    local base, i = action:match("^(.-BUTTON)(%d+)$")
+    i = tonumber(i)
+    if not i then return nil end
+    for n, tmpl in pairs(BLIZZ_BINDS) do
+        if tmpl:format(i) == action then
+            local h = bars[n]
+            if h and h.cfg and h.cfg.enabled and i <= math.min(h.cfg.buttons or 12, AB.PER_BAR) then
+                return ButtonName((n - 1) * AB.PER_BAR + i)
+            end
+            return nil
+        end
+    end
+    local hs = AB.headers or {}
+    if base == "BONUSACTIONBUTTON" then
+        local h = hs.pet
+        if h and h.cfg and h.cfg.enabled and i <= 10 then return "ZacUIPetButton" .. i end
+    elseif base == "SHAPESHIFTBUTTON" then
+        local h = hs.stance
+        if h and h.cfg and h.cfg.enabled and i <= (h.appliedForms or 0) then return "ZacUIStanceButton" .. i end
+    end
+    return nil
+end
+
 local function UpdateAction(btn)
     if btn.UpdateAction then btn:UpdateAction(true)
     elseif ActionButton_UpdateAction then ActionButton_UpdateAction(btn, true) end
@@ -657,7 +757,8 @@ local function CreateButton(header, n, i)
         btn:SetAttribute("useparent-actionpage", true)
         btn:SetAttribute("pressAndHoldAction", false)
         btn:RegisterForDrag("LeftButton", "RightButton")
-        btn:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown")
+        btn:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown", AB.WHEEL .. "Down")
+        AB.WheelReady(header, btn, true)        -- (the mouse wheel: above)
 
         -- the stock template's script wiring, OnClick excepted: that one
         -- stays the secure handler SecureActionButtonTemplate installed
@@ -770,10 +871,13 @@ function AB.ReassignBindings()
                 local blizz = tmpl:format(i)
                 for k = 1, select("#", GetBindingKey(blizz)) do
                     local key = select(k, GetBindingKey(blizz))
-                    if key then SetOverrideBindingClick(header, false, key, bname, "LeftButton") end
+                    if key then AB.TakeKey(header, key, bname) end
                 end
             end
         end
+        -- a wheel on a button's own CLICK name, on every bar: that binding
+        -- clicks our button whether the bar shows or not
+        for i = 1, AB.PER_BAR do AB.TakeWheelKeys(header, ButtonName((n - 1) * AB.PER_BAR + i)) end
         for _, btn in ipairs(header.buttons) do AB.RefreshHotkey(btn) end
     end
     -- the pet and stance bars' keys too (AB_Extras): taken only when those

@@ -28,6 +28,21 @@
 -- SECRET-SAFE (WoW Forever): the buffs are read through UnitBuff, or the
 -- shared reader ns.ReadAura where UnitBuff is gone; a hidden name or
 -- field means the answer is not known, and a cell shows nothing then.
+--
+-- EVERYONE'S BUFFS (2026-12-14, Zac: "class buff icons for people missing
+-- that classes buffs if the class is specced into it etc on raid and party
+-- frames with the option to customize it"). "Whose buffs" picks between
+-- yours (as before, the default) and every buff someone in the group can
+-- give: a priest in the raid - Fortitude on whoever lacks it; a warrior in
+-- your subgroup - Battle Shout on that subgroup's melee. A buff a talent
+-- gives (Divine Spirit, Trueshot Aura) counts once it has been seen on
+-- anyone in the group (talents cannot be read without inspecting), or when
+-- it is yours. Buffs given to chosen people only (Thorns, Soulstone, Fear
+-- Ward) are not part of it. Each buff can be ticked off; buffs off by
+-- default in the reminders (Shadow Protection) start off here too.
+-- More to set: when they show (always, out of combat, in combat), which
+-- way they grow, the gap between them, and a nudge off the corner.
+-- Nothing saved = exactly as before.
 -- ============================================================================
 local _, ns = ...
 
@@ -37,7 +52,26 @@ local ICON_FALLBACK = "Interface\\Icons\\INV_Misc_QuestionMark"
 local MB = {}
 ns.MissingBuffs = MB
 
-MB.DEFAULTS = { size = 14, limit = 3, point = "TOPRIGHT" }
+MB.DEFAULTS = { size = 14, limit = 3, point = "TOPRIGHT", spacing = 1 }
+MB.WHOSE = {
+    { value = "mine", text = "Mine (the buffs I give)" },
+    { value = "all", text = "Everyone's in the group" },
+}
+MB.WHEN = {
+    { value = "always", text = "Always" },
+    { value = "ooc", text = "Out of combat only" },
+    { value = "combat", text = "In combat only" },
+}
+MB.GROW = {
+    { value = "auto", text = "Away from the corner" },
+    { value = "left", text = "Left" },
+    { value = "right", text = "Right" },
+    { value = "up", text = "Up" },
+    { value = "down", text = "Down" },
+}
+local WHEN_OK, GROW_OK = {}, {}
+for _, w in ipairs(MB.WHEN) do WHEN_OK[w.value] = true end
+for _, g in ipairs(MB.GROW) do GROW_OK[g.value] = true end
 MB.POINTS = {
     { value = "TOPRIGHT", text = "Top right" },
     { value = "TOPLEFT", text = "Top left" },
@@ -76,6 +110,24 @@ MB.Settings = Settings
 function MB.Size(s) return math.max(8, math.min(28, tonumber(s and s.size) or MB.DEFAULTS.size)) end
 function MB.Limit(s) return math.max(1, math.min(8, math.floor(tonumber(s and s.limit) or MB.DEFAULTS.limit))) end
 function MB.Point(s) local p = s and s.point return POINT_OK[p] and p or MB.DEFAULTS.point end
+function MB.Whose(s) return (s and s.whose == "all") and "all" or "mine" end
+function MB.When(s) local w = s and s.when return WHEN_OK[w] and w or "always" end
+function MB.Grow(s) local g = s and s.grow return GROW_OK[g] and g or "auto" end
+function MB.Spacing(s) return math.max(0, math.min(10, math.floor(tonumber(s and s.spacing) or MB.DEFAULTS.spacing))) end
+function MB.Offset(s)
+    local function C(v) return math.max(-40, math.min(40, math.floor(tonumber(v) or 0))) end
+    return C(s and s.x), C(s and s.y)
+end
+-- one buff ticked on or off (nothing saved: on, but with everyone's buffs
+-- a buff the reminders keep off by default starts off)
+function MB.Wanted(s, def)
+    local skip = s and s.skip
+    local v
+    if type(skip) == "table" then v = skip[def.key] end
+    if v ~= nil then return not v end
+    if MB.Whose(s) == "all" then return def.on ~= false end
+    return true
+end
 
 -- ----------------------------------------------------------------------------
 -- What is missing
@@ -108,6 +160,63 @@ local function Candidates(unit, sample)
 end
 MB.Candidates = Candidates
 
+-- ----------------------------------------------------------------------------
+-- Everyone's buffs: who in the group gives what
+-- ----------------------------------------------------------------------------
+local seen = {}             -- [key] = true: a talent buff seen on someone in the group
+local roster = { at = -1 }  -- the givers, worked out once a tick
+MB._seen = seen
+local function Data()
+    local z = Z()
+    return z and z.BuffRemData
+end
+local function EachMember(fn)
+    if IsInRaid and IsInRaid() then
+        for i = 1, (GetNumGroupMembers and GetNumGroupMembers() or 0) do fn("raid" .. i) end
+    else
+        fn("player")
+        for i = 1, 4 do fn("party" .. i) end
+    end
+end
+local ClassOf
+-- { { def = family, subs = { [subgroup] = true } }, ... }: the buffs someone
+-- here can give, and in which subgroups a giver stands (the party-only ones)
+function MB.Givers()
+    local now = GetTime and GetTime() or 0
+    if roster.at == now and roster.list then return roster.list end
+    local br, D = BR(), Data()
+    local list = {}
+    if not (br and D and D.BUFFS) then roster.at, roster.list = now, list return list end
+    local byClass = {}
+    EachMember(function(u)
+        if not (UnitExists and UnitExists(u)) then return end
+        if UnitIsConnected then
+            local okC, on = pcall(UnitIsConnected, u)
+            if not okC or Hidden(on) or not on then return end
+        end
+        local cls = ClassOf(u)
+        if not cls then return end
+        local subs = byClass[cls] or {}
+        byClass[cls] = subs
+        local okS, sub = pcall(br.Subgroup or function() return 1 end, u)
+        subs[(okS and sub) or 1] = true
+    end)
+    local me = br.PlayerClass and br.PlayerClass()
+    for _, def in ipairs(D.BUFFS) do
+        local subs = byClass[def.class]
+        if not subs then seen[def.key] = nil end
+        if subs and (def.reach == "raid" or def.reach == "party") and not def.item then
+            local mine = (def.class == me) and br.Gives and br.Gives(def)
+            if (not def.talent) or seen[def.key] or mine then
+                list[#list + 1] = { def = def, subs = subs }
+            end
+        end
+    end
+    roster.at, roster.list = now, list
+    return list
+end
+function MB.ForgetRoster() roster.at = -1 end
+
 -- the names of a unit's buffs (a set), or nil when the game hides them
 local function UnitBuffNames(unit)
     local names = {}
@@ -135,7 +244,7 @@ local function UnitBuffNames(unit)
 end
 MB.UnitBuffNames = UnitBuffNames
 
-local function ClassOf(unit)
+ClassOf = function(unit)
     if not UnitClass then return nil end
     local ok, _, cls = pcall(UnitClass, unit)
     if not ok or Hidden(cls) then return nil end
@@ -156,15 +265,37 @@ function MB.Missing(unit, s)
     local cls = ClassOf(unit)
     local names = UnitBuffNames(unit)
     if not names then return nil end
-    local out, limit = {}, MB.Limit(s)
-    for _, def in ipairs(Candidates(unit, false)) do
-        if (not def.classes) or (cls and def.classes[cls]) then
-            local has = false
-            for n in pairs(br.BuffNames(def)) do if names[n] then has = true break end end
-            if not has then
-                out[#out + 1] = (br.Icon_ and br.Icon_(def)) or def.icon or ICON_FALLBACK
-                if #out >= limit then break end
+    local function Has(def)
+        for n in pairs(br.BuffNames(def)) do if names[n] then return true end end
+        return false
+    end
+    -- a talent buff on anyone here: someone in the group has the talent
+    local D = Data()
+    for _, def in ipairs(D and D.BUFFS or {}) do
+        if def.talent and not seen[def.key] and Has(def) then seen[def.key] = true MB.ForgetRoster() end
+    end
+    local defs = {}
+    if MB.Whose(s) == "all" then
+        local sub
+        for _, g in ipairs(MB.Givers()) do
+            local reach = true
+            if g.def.reach == "party" then
+                if sub == nil then
+                    local okS, v = pcall(br.Subgroup or function() return 1 end, unit)
+                    sub = (okS and v) or 1
+                end
+                reach = g.subs[sub] and true or false
             end
+            if reach then defs[#defs + 1] = g.def end
+        end
+    else
+        defs = Candidates(unit, false)
+    end
+    local out, limit = {}, MB.Limit(s)
+    for _, def in ipairs(defs) do
+        if MB.Wanted(s, def) and ((not def.classes) or (cls and def.classes[cls])) and not Has(def) then
+            out[#out + 1] = (br.Icon_ and br.Icon_(def)) or def.icon or ICON_FALLBACK
+            if #out >= limit then break end
         end
     end
     return out
@@ -178,8 +309,17 @@ function MB.MissingSample(d, s)
     local names = {}
     for _, a in ipairs(d.buffs or {}) do if a.name then names[a.name] = true end end
     local out, limit = {}, MB.Limit(s)
-    for _, def in ipairs(Candidates(nil, true)) do
-        if (not def.classes) or (d.class and def.classes[d.class]) then
+    local defs = Candidates(nil, true)
+    if MB.Whose(s) == "all" then
+        -- (the samples: every buff a group could give, talents included)
+        defs = {}
+        local D = Data()
+        for _, def in ipairs(D and D.BUFFS or {}) do
+            if (def.reach == "raid" or def.reach == "party") and not def.item then defs[#defs + 1] = def end
+        end
+    end
+    for _, def in ipairs(defs) do
+        if MB.Wanted(s, def) and ((not def.classes) or (d.class and def.classes[d.class])) then
             local has = false
             for n in pairs(br.BuffNames(def)) do if names[n] then has = true break end end
             if not has then
@@ -212,14 +352,24 @@ local function Layout(frame, s)
     if not s then h:Hide() return end
     local size, point = MB.Size(s), MB.Point(s)
     local limit = MB.Limit(s)
-    -- right-hand corners grow to the left, the rest to the right
-    local dir = point:find("RIGHT") and -1 or 1
+    local step = size + MB.Spacing(s)
+    -- which way they grow: "auto" - right-hand corners to the left, the
+    -- rest to the right (as it always was)
+    local grow = MB.Grow(s)
+    local dx, dy = 0, 0
+    if grow == "auto" then dx = point:find("RIGHT") and -1 or 1
+    elseif grow == "left" then dx = -1
+    elseif grow == "right" then dx = 1
+    elseif grow == "up" then dy = 1
+    else dy = -1 end
     local inset = 2
     h:ClearAllPoints()
-    h:SetSize(limit * (size + 1), size)
-    local ox = (point == "CENTER") and 0 or (dir < 0 and -inset or inset)
+    h:SetSize(dx ~= 0 and limit * step or size, dy ~= 0 and limit * step or size)
+    local ox = (point == "CENTER") and 0 or (point:find("RIGHT") and -inset or inset)
     local oy = point:find("TOP") and -inset or (point:find("BOTTOM") and inset or 0)
-    h:SetPoint(point, frame, point, ox, oy)
+    local nx, ny = MB.Offset(s)
+    h:SetPoint(point, frame, point, ox + nx, oy + ny)
+    local anchor = (dx < 0 and "RIGHT") or (dx > 0 and "LEFT") or (dy > 0 and "BOTTOM") or "TOP"
     for i = 1, limit do
         local t = h.icons[i]
         if not t then
@@ -229,8 +379,7 @@ local function Layout(frame, s)
         end
         t:SetSize(size, size)
         t:ClearAllPoints()
-        local anchor = (dir < 0) and "RIGHT" or "LEFT"
-        t:SetPoint(anchor, h, anchor, dir * (i - 1) * (size + 1), 0)
+        t:SetPoint(anchor, h, anchor, dx * (i - 1) * step, dy * (i - 1) * step)
     end
     for i = limit + 1, #h.icons do h.icons[i]:Hide() end
     h._limit = limit
@@ -275,6 +424,11 @@ function MB.RefreshCell(f)
     if not rawget(f, "MissingBuffs") then Layout(f, s) end
     local unit = f.unit
     if not (unit and f.IsVisible and f:IsVisible()) then Paint(f, nil) return end
+    local when = MB.When(s)
+    if when ~= "always" then
+        local fighting = (InCombatLockdown and InCombatLockdown()) and true or false
+        if (when == "ooc") == fighting then Paint(f, nil) return end
+    end
     local ok, list = pcall(MB.Missing, unit, s)
     Paint(f, ok and list or nil)
 end
@@ -308,7 +462,9 @@ function MB.Apply()
                 if event == "UNIT_AURA" then
                     if unit then dirty[unit] = true end
                 else
-                    sweepAt = 0   -- the roster or the spellbook changed: all of them next tick
+                    -- the roster, the spellbook or the fight changed: all of them next tick
+                    sweepAt = 0
+                    MB.ForgetRoster()
                 end
             end)
         end
@@ -316,6 +472,7 @@ function MB.Apply()
         ev:RegisterEvent("GROUP_ROSTER_UPDATE")
         pcall(ev.RegisterEvent, ev, "SPELLS_CHANGED")
         pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
+        pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_DISABLED")
         if not ticker then
             ticker = C_Timer.NewTicker(0.5, Tick)
             local z = Z()
@@ -385,21 +542,23 @@ end
 -- ----------------------------------------------------------------------------
 -- The setting: Unit frames > Look, with Party or Raid picked
 -- ----------------------------------------------------------------------------
+-- which group the card sets: the preview's Party / Raid when it shows one,
+-- else the one picked in the card (a window state, not a setting)
 local function CurrentKind()
     local z = Z()
     local st = z and z.ConfigState and z.ConfigState()
     local m = st and st.preview and st.preview.modes
     local v = m and m["unitframes.frames"]
-    if v == "party" or v == "raid" then return v end
-    return nil
+    if v == "party" or v == "raid" then return v, true end
+    local pick = st and st.ufMissingKind
+    return (pick == "party") and "party" or "raid", false
 end
 
 do
     local z = Z()
     z.AddPageTab("unitframes", "look", "Look", function(L)
         if not FeatureOn() or not ns.db then return end
-        local kind = CurrentKind()
-        if not kind then return end
+        local kind, fromPreview = CurrentKind()
         local UI = z.UI
         local cfg = ns.db[kind]
         if type(cfg) ~= "table" then return end
@@ -409,51 +568,115 @@ do
             return cfg.missingBuffs
         end
         local function Changed()
+            MB.ForgetRoster()
             pcall(MB.Apply)
             if z.RefreshConfig then z.RefreshConfig() end
         end
-        L:Card("Buffs you can give that are missing")
+        local function Drop(label, items, get, set, width)
+            return UI.Field(L.current, label, function(h)
+                return UI.Dropdown(h, { width = width or 200,
+                    items = function() return items end,
+                    selectedValue = get,
+                    selected = function()
+                        local v = get()
+                        for _, it in ipairs(items) do if it.value == v then return it.text end end
+                        return items[1].text
+                    end,
+                    onSelect = function(v) set(v) Changed() end })
+            end, { width = width or 200 })
+        end
+        L:Card("Missing buffs on the party and raid frames")
         local br = BR()
         if not br then
             L:Desc("Needs ZacUI's buff reminders part (Zacui_BuffReminders): it knows who gives which buff.")
             L:EndCard()
             return
         end
+        if not fromPreview then
+            local st = z.ConfigState and z.ConfigState()
+            L:Add(Drop("Frames", { { value = "raid", text = "Raid frames" }, { value = "party", text = "Party frames" } },
+                function() return kind end,
+                function(v) if st then st.ufMissingKind = v end end, 160), 8)
+        end
         local on = UI.Checkbox(L.current, "Show them on each " .. (kind == "raid" and "raid" or "party") .. " frame",
             s.enabled == true, function(v)
                 W().enabled = v or nil
                 Changed()
-            end, { tooltip = "A small icon for each of your buffs a member lacks (the ones your class gives: "
-                .. "Fortitude, Arcane Intellect, the Mark, Battle Shout on your own party...). "
-                .. "Thorns and Soulstones only on the people you picked for them." })
+            end, { tooltip = "A small icon on a member for each group buff they lack: yours (Fortitude, "
+                .. "Arcane Intellect, the Mark, Battle Shout on your own party...) or, with everyone's buffs, "
+                .. "any buff someone in the group gives." })
         L:Row(on, 17)
+        local enabled = s.enabled == true
+        local why = "Show them on each " .. (kind == "raid" and "raid" or "party") .. " frame"
         local kids = {}
+        kids[#kids + 1] = Drop("Whose buffs", MB.WHOSE, function() return MB.Whose(s) end,
+            function(v) W().whose = (v == "all") and "all" or nil end, 220)
+        kids[#kids + 1] = Drop("Show", MB.WHEN, function() return MB.When(s) end,
+            function(v) W().when = (v ~= "always") and v or nil end, 220)
+        L:Dependent(kids, enabled, 2, nil, why)
+        kids = {}
         kids[#kids + 1] = UI.Slider(L.current, { width = 220, min = 8, max = 28, step = 1,
             value = MB.Size(s), label = "Icon size", format = function(v) return v .. " px" end,
             onChange = function(v) W().size = (v ~= MB.DEFAULTS.size) and v or nil Changed() end })
         kids[#kids + 1] = UI.Slider(L.current, { width = 220, min = 1, max = 8, step = 1,
             value = MB.Limit(s), label = "Icons at most",
             onChange = function(v) W().limit = (v ~= MB.DEFAULTS.limit) and v or nil Changed() end })
-        kids[#kids + 1] = UI.Field(L.current, "Corner", function(h)
-            return UI.Dropdown(h, { width = 160,
-                items = function() return MB.POINTS end,
-                selectedValue = function() return MB.Point(s) end,
-                selected = function()
-                    for _, p in ipairs(MB.POINTS) do if p.value == MB.Point(s) then return p.text end end
-                    return MB.POINTS[1].text
-                end,
-                onSelect = function(v) W().point = (v ~= MB.DEFAULTS.point) and v or nil Changed() end })
-        end, { width = 160 })
-        L:Dependent(kids, s.enabled == true, 1, nil, "Show them on each " .. (kind == "raid" and "raid" or "party") .. " frame")
-        local mine = br.MyBuffs and br.MyBuffs() or {}
-        if #mine == 0 then
-            L:Desc("This character gives no group buffs, so there is nothing to show.")
+        kids[#kids + 1] = UI.Slider(L.current, { width = 220, min = 0, max = 10, step = 1,
+            value = MB.Spacing(s), label = "Gap between icons", format = function(v) return v .. " px" end,
+            onChange = function(v) W().spacing = (v ~= MB.DEFAULTS.spacing) and v or nil Changed() end })
+        kids[#kids + 1] = Drop("Corner", MB.POINTS, function() return MB.Point(s) end,
+            function(v) W().point = (v ~= MB.DEFAULTS.point) and v or nil end, 160)
+        kids[#kids + 1] = Drop("Grow", MB.GROW, function() return MB.Grow(s) end,
+            function(v) W().grow = (v ~= "auto") and v or nil end, 180)
+        local nx, ny = MB.Offset(s)
+        kids[#kids + 1] = UI.Slider(L.current, { width = 220, min = -40, max = 40, step = 1,
+            value = nx, label = "Nudge across", format = function(v) return v .. " px" end,
+            onChange = function(v) W().x = (v ~= 0) and v or nil Changed() end })
+        kids[#kids + 1] = UI.Slider(L.current, { width = 220, min = -40, max = 40, step = 1,
+            value = ny, label = "Nudge up / down", format = function(v) return v .. " px" end,
+            onChange = function(v) W().y = (v ~= 0) and v or nil Changed() end })
+        L:Dependent(kids, enabled, 2, nil, why)
+        -- each buff on or off
+        local list = {}
+        if MB.Whose(s) == "all" then
+            local D = Data()
+            for _, def in ipairs(D and D.BUFFS or {}) do
+                if (def.reach == "raid" or def.reach == "party") and not def.item then list[#list + 1] = def end
+            end
         else
-            local labels = {}
-            for _, def in ipairs(mine) do labels[#labels + 1] = def.label end
-            L:Desc("Yours: " .. table.concat(labels, ", ") .. ". The preview's samples show them.")
+            list = br.MyBuffs and br.MyBuffs() or {}
         end
+        if #list == 0 then
+            L:Desc("This character gives no group buffs, so there is nothing to show. Everyone's buffs shows the group's.")
+        else
+            local boxes = {}
+            for _, d in ipairs(list) do
+                local def = d
+                boxes[#boxes + 1] = UI.Checkbox(L.current, def.label .. (def.talent and " (talent)" or ""),
+                    MB.Wanted(s, def), function(v)
+                        local w = W()
+                        if type(w.skip) ~= "table" then w.skip = {} end
+                        -- (saved only where it differs from the buff's own default)
+                        local dflt = true
+                        if MB.Whose(w) == "all" then dflt = def.on ~= false end
+                        if v == dflt then w.skip[def.key] = nil else w.skip[def.key] = not v end
+                        if next(w.skip) == nil then w.skip = nil end
+                        Changed()
+                    end)
+            end
+            L:Dependent(boxes, enabled, 2, nil, why)
+            if MB.Whose(s) == "all" then
+                L:Desc("A buff counts when someone in the group can give it: Battle Shout and Trueshot Aura only "
+                    .. "in that player's own subgroup. A talent's buff counts once it has been seen on anyone here "
+                    .. "(or when it is yours). Buffs for chosen people only (Thorns, Soulstone, Fear Ward) are not listed.")
+            else
+                L:Desc("The buffs your class gives that you know - a talent's buff once you have the talent. "
+                    .. "Thorns and Soulstones only on the people you picked for them.")
+            end
+        end
+        if not fromPreview then L:Desc("Pick Party or Raid in the preview above to see them on the samples.") end
         L:EndCard()
     end)
-    z.AddMenuKeywords("unitframes", "missing buffs buff icons raid party fortitude intellect mark shout")
+    z.AddMenuKeywords("unitframes", "missing buffs buff icons raid party fortitude intellect mark shout "
+        .. "spirit trueshot everyone class buffs talent specced")
 end

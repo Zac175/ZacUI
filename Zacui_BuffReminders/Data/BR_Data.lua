@@ -23,6 +23,8 @@
 --             you pick).
 -- classes: who the buff matters to (nil = everyone). Battle Shout keeps
 -- Readycheck's list (warriors and rogues).
+-- talent: a talent gives it, so a member of the class may not have it
+-- (the frames' missing-buff icons, everyone's buffs: Zacui_UnitFrames).
 
 local ADDON_NAME = ...
 local ns = _G.ZacUI
@@ -63,7 +65,7 @@ D.BUFFS = {
     { key = "trueshot", class = "HUNTER", label = "Trueshot Aura",
       icon = "Interface\\Icons\\Ability_TrueShot",
       ids = { 19506, 20905, 20906 }, duration = 1800,
-      reach = "party", classes = PHYSICAL, on = true, threshold = 60 },
+      reach = "party", classes = PHYSICAL, on = true, threshold = 60, talent = true },
 
     { key = "intellect", class = "MAGE", label = "Arcane Intellect",
       icon = "Interface\\Icons\\Spell_Holy_MagicalSentry",
@@ -82,7 +84,7 @@ D.BUFFS = {
     { key = "spirit", class = "PRIEST", label = "Divine Spirit",
       icon = "Interface\\Icons\\Spell_Holy_DivineSpirit",
       ids = { 14752, 14818, 14819, 27841 }, duration = 1800,
-      reach = "raid", classes = MANA, on = true, threshold = 120,
+      reach = "raid", classes = MANA, on = true, threshold = 120, talent = true,
       group = { label = "Prayer of Spirit", icon = "Interface\\Icons\\Spell_Holy_PrayerofSpirit",
                 ids = { 27681 }, duration = 3600, reagents = { 17029 } } },
 
@@ -161,7 +163,7 @@ D.TBC_BUFFS = {
     { after = "thorns", key = "earthshield", class = "SHAMAN", label = "Earth Shield",
       icon = "Interface\\Icons\\Spell_Nature_SkinofEarth",
       ids = { 974, 32593, 32594 }, duration = 600,
-      reach = "chosen", tanks = true, on = false, threshold = 0 },
+      reach = "chosen", tanks = true, on = false, threshold = 0, talent = true },
 }
 if ns.Flavor and ns.Flavor() == "tbc" then
     for _, b in ipairs(D.BUFFS) do
