@@ -256,6 +256,14 @@ Modules.castbar = function()
         if text then
             local c = Col("text")
             text:SetTextColor(c.r, c.g, c.b, 1)
+            -- on the bar: the game hangs the word from the frame's top, where
+            -- its own art had room for it; with that art gone it rode up over
+            -- the bar's top edge ("Breath" across the border, 2026-12-16).
+            -- A font string is a region, safe to place on any frame.
+            if bar and text.ClearAllPoints then
+                text:ClearAllPoints()
+                text:SetPoint("CENTER", bar, "CENTER", 0, 0)
+            end
         end
     end)
 

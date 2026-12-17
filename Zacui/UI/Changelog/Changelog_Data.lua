@@ -28,6 +28,16 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.34", date = "2026-12-16", title = "Borders on the very edge",
+        sections = {
+            { type = "fixed", items = {
+                "Classic WoW UI style: borders sit on the very edge of bars, buttons, slots, menus and windows instead of across them.",
+                "Classic WoW UI style: player, target and other unit frames show their border again instead of a dark rim under the bars.",
+                "Breath and fatigue bars: the word sits in the middle of the bar instead of over its top edge.",
+            } },
+        },
+    },
+    {
         version = "3.0.33", date = "2026-12-14", title = "Everyone's buffs on your raid frames, and the mouse wheel on your bars",
         sections = {
             { type = "added", items = {

@@ -1764,7 +1764,10 @@ if ns.Look and type(ns.Look.dressers) == "table" then
         local spec = look.border
         if type(spec) == "table" and spec.style == "edge" and ns.Look.AddEdge then
             for i = 1, 4 do win.edges[i]:Hide() end
-            ns.Look.AddEdge(frame, spec, 1, 1, 1, 1)
+            -- (wrapped round the window: its line on the window's edge,
+            -- not across its rows, where the client's frame is too small
+            -- for its own nine-slice)
+            ns.Look.AddEdge(frame, spec, 1, 1, 1, 1, true)
         end
         local t = win.title
         if t and t:IsShown() and not d.titleTexture and look.bgSmall then

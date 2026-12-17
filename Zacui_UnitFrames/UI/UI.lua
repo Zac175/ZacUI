@@ -116,6 +116,7 @@ function UI:FrameBackdrop(frame, bg, border)
     local edge = look and look.border and look.border.style == "edge" and look.border or nil
     if not edge then
         frame._zuiEdge = nil
+        if frame._zuiEdgeFrame then frame._zuiEdgeFrame:Hide() end
         -- HD polish (2026-11-07): under ZacUI's look the edge is exactly one
         -- physical pixel (Core_Pixel), measured on every restyle; one unit
         -- wherever ns.Pixel is off, exactly as before
@@ -134,11 +135,38 @@ function UI:FrameBackdrop(frame, bg, border)
     local size = edge.edgeSize or 16
     local m = math.min(h > 0 and h or 9999, w > 0 and w or 9999)
     if m < 9999 and m < size * 2 then size = math.max(4, math.floor(m / 2)) end
-    local inset = edge.inset or 4
-    if size < (edge.edgeSize or 16) then inset = math.max(1, math.floor(inset * size / (edge.edgeSize or 16))) end
-    frame:SetBackdrop({ bgFile = WHITE, edgeFile = edge.file, edgeSize = size,
-        insets = { left = inset, right = inset, top = inset, bottom = inset } })
+    -- THE EDGE ON THE FRAME'S EDGE (2026-12-16, Zac on the Classic look:
+    -- "some of the borders are still not fully on the edge of things").
+    -- The edge used to be the frame's own backdrop: drawn under the health
+    -- and power bars (children, a level up), its line - the art's inset in
+    -- from the edge file's outer side - ran under the bars, so the frame
+    -- showed a dark rim and no border. Now the frame keeps only its fill,
+    -- and the edge is a child above the bars and under the texts (health
+    -- +1, power +2, texts +5), grown out by the art's inset so its line lies
+    -- on the frame's very edge - the measure every Classic border uses
+    -- (Core_Look.AddEdge's wrap). Recolours (dispel, target, move mode) go
+    -- to it through the frame's own SetBackdropBorderColor.
+    frame:SetBackdrop({ bgFile = WHITE })
     frame:SetBackdropColor(unpackc(bg or C.panel))
+    local e = frame._zuiEdgeFrame
+    if not e then
+        e = CreateFrame("Frame", nil, frame, "BackdropTemplate")
+        if e.EnableMouse then e:EnableMouse(false) end
+        frame._zuiEdgeFrame = e
+        local raw = frame.SetBackdropBorderColor
+        frame.SetBackdropBorderColor = function(self, r, g, b, a)
+            local ef = self._zuiEdge and self._zuiEdgeFrame
+            if ef then return ef:SetBackdropBorderColor(r, g, b, a) end
+            if raw then return raw(self, r, g, b, a) end
+        end
+    end
+    e:SetFrameLevel((frame.GetFrameLevel and frame:GetFrameLevel() or 0) + 3)
+    local o = (edge.inset or 4) * size / (edge.edgeSize or 16)
+    e:ClearAllPoints()
+    e:SetPoint("TOPLEFT", frame, "TOPLEFT", -o, o)
+    e:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)
+    e:SetBackdrop({ edgeFile = edge.file, edgeSize = size })
+    e:Show()
     frame._zuiEdge = true
     frame:SetBackdropBorderColor(1, 1, 1, 1)
 end

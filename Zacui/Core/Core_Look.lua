@@ -1223,7 +1223,21 @@ function Proxy:SetDrawLayer() end
 -- The edge on `frame`: a BackdropTemplate child wearing spec.file at the
 -- edge size, white (the art's own gold); `r,g,b,a` tint it (quality,
 -- selection, the accent). Re-calling re-tints. Returns the edge frame.
-function Look.AddEdge(frame, spec, r, g, b, a)
+-- wrap: a BORDER round the frame (AddPixelBorder's Classic branch), not a
+-- box's rim. The art's line is drawn its inset in from the edge file's
+-- outer side, so an edge laid on the frame's own box put the line across
+-- the frame - over a bar's fill and an icon's picture, a gap of dark rim
+-- showing outside it. Grown out by that inset, the line lies on the
+-- frame's very edge (2026-12-16, Zac on Classic, the breath bar: "some of
+-- the borders are still not fully on the edge of things"; the on-screen
+-- pieces had it since 12-10, Look.Piece). A box (AddFill) keeps its rim on
+-- its own box.
+local function WrapOut(frame, spec)
+    local size = EdgeSizeFor(frame, spec)
+    return (spec.inset or 4) * size / (spec.edgeSize or 16)
+end
+
+function Look.AddEdge(frame, spec, r, g, b, a, wrap)
     local edge = frame._zui_edge
     if not edge then
         edge = CreateFrame("Frame", nil, frame, "BackdropTemplate")
@@ -1270,6 +1284,13 @@ function Look.AddEdge(frame, spec, r, g, b, a)
         edge:SetPoint("TOPLEFT", frame, "TOPLEFT", -spec.out, spec.out)
         edge:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", spec.out, -spec.out)
     end
+    if wrap and not spec.out and not rawget(edge, "_zFillOn") then
+        local o = WrapOut(frame, spec)
+        edge:ClearAllPoints()
+        edge:SetPoint("TOPLEFT", frame, "TOPLEFT", -o, o)
+        edge:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)
+        rawset(edge, "_zWrap", o)
+    end
     if edge.SetBackdrop then
         edge:SetBackdrop({ edgeFile = spec.file, edgeSize = size,
             insets = { left = inset, right = inset, top = inset, bottom = inset } })
@@ -1315,6 +1336,15 @@ function Look.AddFill(frame, spec, file, alpha)
     local size = EdgeSizeFor(frame, spec)
     local inset = spec.inset or 4
     if size < (spec.edgeSize or 16) then inset = math.max(1, math.floor(inset * size / (spec.edgeSize or 16))) end
+    -- (a box's rim is on its own box, even where a border was wrapped round it first)
+    if rawget(edge, "_zWrap") then
+        rawset(edge, "_zWrap", nil)
+        if not spec.out and edge.ClearAllPoints then
+            edge:ClearAllPoints()
+            edge:SetAllPoints(frame)
+        end
+    end
+    rawset(edge, "_zFillOn", true)
     if edge.SetBackdrop then
         edge:SetBackdrop({ bgFile = file, edgeFile = spec.file, edgeSize = size, tile = true, tileSize = 32,
             insets = { left = inset, right = inset, top = inset, bottom = inset } })
@@ -1399,8 +1429,7 @@ function Look.Piece(frame, part, opts)
                 -- (2026-12-10, Zac on Classic: "the borders were nice they
                 -- just needed to be on the actual edge of the icons")
                 if not rawget(edge, "_zNine") and edge.ClearAllPoints then
-                    local size = EdgeSizeFor(frame, spec)
-                    local o = (spec.inset or 4) * size / (spec.edgeSize or 16)
+                    local o = WrapOut(frame, spec)
                     edge:ClearAllPoints()
                     edge:SetPoint("TOPLEFT", frame, "TOPLEFT", -o, o)
                     edge:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", o, -o)

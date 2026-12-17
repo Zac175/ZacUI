@@ -72,14 +72,14 @@ local function AddPixelBorder(frame, colorKey, alpha, look)
     -- Classic: a Blizzard edge instead of the strips; the four handles are
     -- proxies onto it (Core_Look.AddEdge), so every retint below still
     -- lands. Untinted (white) unless a colour was asked for: the gold is
-    -- the art's own.
+    -- the art's own. Wrapped round the frame, its line on the frame's edge.
     local lk = LookOf(look)
     if lk.border.style == "edge" then
         if colorKey then
             local bd = Col(colorKey)
-            Look.AddEdge(frame, lk.border, bd.r, bd.g, bd.b, alpha or bd.a or 1)
+            Look.AddEdge(frame, lk.border, bd.r, bd.g, bd.b, alpha or bd.a or 1, true)
         else
-            Look.AddEdge(frame, lk.border, 1, 1, 1, alpha or 1)
+            Look.AddEdge(frame, lk.border, 1, 1, 1, alpha or 1, true)
         end
         return
     end
