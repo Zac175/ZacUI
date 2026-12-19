@@ -28,6 +28,20 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.35", date = "2026-12-18", title = "Heroic Strike or Cleave",
+        sections = {
+            { type = "added", items = {
+                { "Warrior Hesitation alerts: from 2 mobs in reach Cleave is the swing to queue, below that Heroic Strike, counted the same way as for Whirlwind. The wrong one left queued is called out, and the Warrior HUD's queued-swing icon shows the one to queue instead.", feature = "hesitation" },
+            } },
+            { type = "changed", items = {
+                { "Party and raid frames: their buffs and debuffs, effects, buff spots and missing buffs share one read of each person's auras, so big raids cost less.", feature = "unitframes" },
+            } },
+            { type = "fixed", items = {
+                { "Unit frame effects: switched off and back on, an effect could show for an aura that was already gone.", feature = "unitframes" },
+            } },
+        },
+    },
+    {
         version = "3.0.34", date = "2026-12-16", title = "Borders on the very edge",
         sections = {
             { type = "fixed", items = {

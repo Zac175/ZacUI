@@ -2815,54 +2815,14 @@ local function auraListMatch(list, name, spellID)
     return false
 end
 
--- Aura scanning compat. 1.15.7 exposes the classic UnitAura(unit, index,
--- filter) multi-return; the 1.15.9 client (2.5.6-era shared UI code) removes
--- it in favor of C_UnitAuras.GetAuraDataByIndex, which returns a table. Both
--- paths are normalized to the six values the renderer needs. The modern path
--- is preferred whenever it exists so the exact code that will run on 1.15.9
--- is the code being exercised today.
---
--- WoW Forever hands addons "secret" aura values in combat, which may not be
--- compared or used as a table key. An aura with a secret name, type or ID
--- reads as "no aura" here (the same answer ZacUI's Core_Forever stand-ins
--- give), so on Forever the icons, the tint and the dispel glow go quiet in
--- combat instead of throwing. issecretvalue does not exist on Era or TBC.
---
--- On the Forever client itself an aura like that is no longer dropped:
--- scanAura answers false plus the aura's table, and the icon grid shows
--- its icon and stacks straight from it (the game takes hidden values as
--- they are; see showHiddenAura). A read the game refuses answers false
--- with no table and the walk goes past it. The filters that need its
--- name, caster or type can't see it; "only mine" asks the game's
--- never-hidden "from you" flag.
-local GetAuraDataByIndex = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
-local isSecret = issecretvalue
-local hiddenClient = _G.ZACUI_MODERN and true or false
-local scanAura
-if GetAuraDataByIndex then
-    scanAura = function(unit, index, filter)
-        local a
-        if hiddenClient then
-            local ok, r = pcall(GetAuraDataByIndex, unit, index, filter)
-            if not ok then return false, nil end
-            a = r
-        else
-            a = GetAuraDataByIndex(unit, index, filter)
-        end
-        if not a then return nil end
-        if isSecret and (isSecret(a.name) or isSecret(a.dispelName) or isSecret(a.spellId)
-            or (hiddenClient and (isSecret(a.applications) or isSecret(a.sourceUnit)))) then
-            if hiddenClient then return false, a end
-            return nil
-        end
-        return a.name, a.icon, a.applications, a.sourceUnit, a.spellId, a.dispelName, a.duration, a.expirationTime
-    end
-elseif UnitAura then
-    scanAura = function(unit, index, filter)
-        local name, icon, count, dispelType, duration, expires, source, _, _, spellID = UnitAura(unit, index, filter)
-        return name, icon, count, source, spellID, dispelType, duration, expires
-    end
-end
+-- The auras themselves come from the one aura read the unit frames share
+-- (UnitAuras.lua): a hidden aura (WoW Forever, in a fight) is a record with
+-- .hidden set and the game's table in .data - the icon grid shows its icon
+-- and stacks straight from it (the game takes hidden values as they are; see
+-- showHiddenAura). A read the game refuses has no table and is passed over.
+-- The filters that need its name, caster or type can't see it; "only mine"
+-- asks the game's never-hidden "from you" flag.
+local UA = ns.UnitAuras
 
 -- ----------------------------------------------------------------------------
 -- Dispellable debuffs (what this character can remove right now)
@@ -3247,7 +3207,7 @@ function ns.UpdateAuras(frame, updateInfo)
     local unit = frame.unit
     setPlaces(frame)
     afCtx.sample = nil
-    if not unit or not UnitExists(unit) or not scanAura then
+    if not unit or not UnitExists(unit) then
         for _, b in ipairs(frame.auraIcons) do b:Hide() end
         setDispelHighlight(frame, nil)
         if ns.DispelGlowSet then ns.DispelGlowSet(frame, nil) end
@@ -3270,10 +3230,10 @@ function ns.UpdateAuras(frame, updateInfo)
 
     if not wantBuffs and not wantDebuffs then
         if checkDispel then
-            for index = 1, 40 do
-                local name, _, _, _, _, dispelType = scanAura(unit, index, "HARMFUL")
-                if name == nil then break end
-                if name and dispelType and playerDispels[dispelType] then foundDispel = dispelType; break end
+            local list = UA.List(unit, true)
+            for index = 1, list.n do
+                local r = list[index]
+                if not r.hidden and r.dispelType and playerDispels[r.dispelType] then foundDispel = r.dispelType; break end
             end
         end
         setDispelHighlight(frame, tintOn and foundDispel or nil)
@@ -3293,9 +3253,16 @@ function ns.UpdateAuras(frame, updateInfo)
         local dmax = auraMax(cfg, plD)
         local iconsDone = not wantDebuffs
         local oy = (fcfg.debuffY or 0) - (da.below and cbGap or 0)
-        for index = 1, 40 do
-            local name, icon, count, source, spellID, dispelType, duration, expires = scanAura(unit, index, "HARMFUL")
-            if name == nil then break end
+        local list = UA.List(unit, true)
+        for index = 1, list.n do
+            local r = list[index]
+            local name, icon, count, source, spellID, dispelType, duration, expires
+            if r.hidden then
+                name, icon = false, r.data
+            else
+                name, icon, count, source, spellID, dispelType, duration, expires =
+                    r.name, r.icon, r.count, r.source, r.spellId, r.dispelType, r.duration, r.expires
+            end
             if name == false then
                 -- (WoW Forever: a debuff the game hides; icon = its table)
                 if not iconsDone and hiddenDebuffShown(cfg, icon) then
@@ -3331,9 +3298,16 @@ function ns.UpdateAuras(frame, updateInfo)
         local n  = 0
         local oy = (fcfg.buffY or 0) - (ba.below and cbGap or 0)
         local bmax = auraMax(cfg, plB)
-        for index = 1, 40 do
-            local name, icon, count, source, spellID, _, duration, expires = scanAura(unit, index, "HELPFUL")
-            if name == nil then break end
+        local list = UA.List(unit, false)
+        for index = 1, list.n do
+            local r = list[index]
+            local name, icon, count, source, spellID, duration, expires
+            if r.hidden then
+                name, icon = false, r.data
+            else
+                name, icon, count, source, spellID, duration, expires =
+                    r.name, r.icon, r.count, r.source, r.spellId, r.duration, r.expires
+            end
             if name == false then
                 -- (WoW Forever: a buff the game hides; icon = its table)
                 if icon and hiddenBuffShown(cfg, icon) then

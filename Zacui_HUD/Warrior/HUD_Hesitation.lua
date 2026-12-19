@@ -130,6 +130,7 @@ local DEFAULTS = {
     execWW = true,               -- in execute range, Whirlwind still goes first with the mobs for it (2026-11-12)
     wwFirstAt = 3,               -- from this many mobs in reach Whirlwind goes before Bloodthirst (0 = always BT first)
     wwAuto = true,               -- ...worked out from attack power and the main hand instead (2026-10-28)
+    cleaveAt = 2,                -- from this many mobs in reach the swing to queue is Cleave, Heroic Strike below it (0 = off; 2026-12-18)
     shortfall = true,            -- "-6" on BT / WW when they are (nearly) back and the rage is short
     practice = false,            -- on a training dummy: your reaction time after each press (a popup over the plate)
     -- 2026-10-28, Zac: "a blatant identification of what button i should
@@ -351,6 +352,15 @@ function H:Rebuild()
         local known, _, _, _, _, _, id = GetSpellInfo(name)
         if known and id then self.swing[#self.swing + 1] = id end
     end
+    -- Heroic Strike and Cleave, for which of the two to queue (HEROIC
+    -- STRIKE OR CLEAVE, in the tick): both known, or the call is off
+    local function Swing(spellId)
+        local n = GetSpellInfo(spellId)
+        local known, _, icon, _, _, _, id = GetSpellInfo(n or "")
+        if not (known and id) then return nil end
+        return { name = known, icon = icon, id = id, short = self:ShortName(known), isSwing = true }
+    end
+    self.hsEntry, self.cleaveEntry = Swing(78), Swing(845)
     if self.RebuildCds then self:RebuildCds() end
 end
 
@@ -1650,6 +1660,13 @@ function H.HudDumping()
     return e and e.dumped and true or false
 end
 
+-- For the Warrior HUD's queued-swing icon: the short name of the swing to
+-- queue instead of the one queued (HEROIC STRIKE OR CLEAVE), or nil
+function H.HudSwingWrong()
+    local e = H.ticker and H.swingWrong
+    return e and e.short or nil
+end
+
 -- For the Warrior HUD's Whirlwind icon: the mob count the Whirlwind call
 -- is using right now (the pack before a pull, the call's own count in a
 -- fight) and whether the NEXT mark is what lights the HUD's icons - then
@@ -1928,7 +1945,15 @@ function H:Fill(f, e, wait)
     f.iconW:SetIconTexture(icon or "Interface\\Icons\\INV_Misc_QuestionMark")
     f.text:SetText(self:Callout(name))
     -- the icon already says which ability: just how long it has sat ready
-    if f.sub then f.sub:SetText(string_format("ready %.1fs", wait or 0)) end
+    -- (the swing to queue instead: how many mobs are in reach)
+    if f.sub then
+        if e and e.isSwing then
+            local n = self.mobsShown or 0
+            f.sub:SetText(n == 1 and "1 mob in reach" or string_format("%d mobs in reach", n))
+        else
+            f.sub:SetText(string_format("ready %.1fs", wait or 0))
+        end
+    end
 end
 
 local function LSM() return LibStub and LibStub("LibSharedMedia-3.0", true) end
@@ -2290,6 +2315,35 @@ local function Tick()
     end
     H.prioName = wwFirst and WW_NAME or BT_NAME
     H.wwFirst = wwFirst
+    -- HEROIC STRIKE OR CLEAVE (2026-12-18, Zac: "can we do the same thing
+    -- with cleave vs hs obv you want to cleave if there is 2 mobs you are
+    -- going to hit and 1 for hs"). The same mob count as Whirlwind's call,
+    -- with the same 0.6 s hold against a mob stepping in and out of reach:
+    -- from cleaveAt mobs the swing to queue is Cleave, Heroic Strike below
+    -- it. The wrong one queued is called out past the grace (the one to
+    -- queue instead: "CLV NOOB" with Heroic Strike queued on two mobs), and
+    -- the Warrior HUD's queued-swing icon names the one to queue instead.
+    local swingWrong
+    local hsE, clE = H.hsEntry, H.cleaveEntry
+    local cleaveAt = db.cleaveAt or 0
+    if hsE and clE and cleaveAt > 0 then
+        local cleave = mobs >= cleaveAt
+        if H.cleaveWant ~= nil and cleave ~= H.cleaveWant then
+            H._clFlipAt = H._clFlipAt or now
+            if now - H._clFlipAt < 0.6 then cleave = H.cleaveWant else H._clFlipAt = nil end
+        else
+            H._clFlipAt = nil
+        end
+        H.cleaveWant = cleave
+        if cleave then
+            if IsCurrentSpell(hsE.id) then swingWrong = clE end
+        elseif IsCurrentSpell(clE.id) then
+            swingWrong = hsE
+        end
+    else
+        H.cleaveWant, H._clFlipAt = nil, nil
+    end
+    H.swingWrong = swingWrong
     -- in execute range Whirlwind still goes first with the mobs for it
     -- (the same count, after the same 0.6 s hold)
     local wwOverExe = exeUp and wwFirst and db.execWW ~= false and H.byName[WW_NAME] ~= nil
@@ -2301,6 +2355,13 @@ local function Tick()
         if not H.execSince then H.execSince = now end
     else
         H.execSince = nil
+    end
+    -- the wrong swing's clock: while it sits queued on a target in reach
+    -- that is worth it, and you are in control
+    if swingWrong and target and inMelee and not noControl and not dying then
+        if H.swingWrongFor ~= swingWrong then H.swingWrongFor, H.swingWrongSince = swingWrong, now end
+    else
+        H.swingWrongFor, H.swingWrongSince = nil, nil
     end
     if target and H.fight then
         local tn = UnitName("target")
@@ -2429,6 +2490,9 @@ local function Tick()
             end
         end
     end
+    -- (a wrong swing still queued keeps its call-out through the global
+    -- cooldown: queueing the other one is off it)
+    if H.showing and H.showing.isSwing and H.showing == H.swingWrongFor then showingStillReady = true end
     if onGCD then
         -- nothing new while a button is going down; drop an alert whose
         -- ability stopped being pressable (target died, rage gone)
@@ -2460,6 +2524,11 @@ local function Tick()
             worst, worstWait = H.execEntry, wait
         end
     end
+    -- the wrong swing queued, last: a ready button sat on comes first
+    if not worst and H.swingWrongSince then
+        local wait = now - H.swingWrongSince
+        if wait >= (db.grace or 1) then worst, worstWait = H.swingWrongFor, wait end
+    end
     if worst then
         H:Show(worst, worstWait)
     elseif H.showing then
@@ -2490,6 +2559,7 @@ function H:StopTicker()
     if self.showing then self:Hide() end
     self.nextE = nil
     self.mobsShown = nil
+    self.cleaveWant, self._clFlipAt, self.swingWrong, self.swingWrongFor, self.swingWrongSince = nil, nil, nil, nil, nil
     for _, e in ipairs(self.cds) do
         e.since, e.ignored, e.want, e.plateRem, e.plateUsable = nil, false, false, nil, nil
     end
@@ -3255,6 +3325,12 @@ local function Tab_General(L, cfg)
         desc = "With both up, only the one to press first wears the gold. Whirlwind pressed on "
             .. "fewer mobs while Bloodthirst sat ready is noted on the scorecard and in the raid "
             .. "summary." })
+    HUD.Slider(L, "Cleave instead of Heroic Strike from", 0, 4, cfg.cleaveAt or 2, function(v)
+        cfg.cleaveAt = v Changed()
+    end, { step = 1, format = function(v) return v > 0 and (v .. " mobs") or "never" end,
+        desc = "The same mob count as Whirlwind's: from this many in reach the swing to queue is "
+            .. "Cleave, below it Heroic Strike. The wrong one left queued is called out after the "
+            .. "grace, and the Warrior HUD's queued-swing icon names the one to queue instead." })
     HUD.Check(L, "Mark the button to press first", cfg.nextMark ~= false, function(v)
         cfg.nextMark = v and true or false Changed() HUD.RefreshPage()
     end, "Of everything up and pressable, exactly one keeps the gold and comes up a size on the "

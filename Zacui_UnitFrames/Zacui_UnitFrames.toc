@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Unit frames|r
 ## Notes: ZacUI's unit frames: player, target, pet, party and raid frames with incoming heals. The addon that used to be ZacUF.
 ## Author: Zac
-## Version: 3.0.34
+## Version: 3.0.35
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Unit Frames
 ## Dependencies: Zacui
@@ -48,6 +48,8 @@ Elements\HealColors.lua
 Elements\Heal.lua
 
 # --- Frame building blocks + frames ---
+# The one aura read every part of the frames shares; before Elements.lua
+Elements\UnitAuras.lua
 Elements\Elements.lua
 # The optional portrait (off by default); wraps Elements.lua's constructors, so it loads right after it
 Elements\Portrait.lua

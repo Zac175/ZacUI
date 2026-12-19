@@ -20,14 +20,14 @@
 -- frame made out of combat the first time a cell is styled with the
 -- feature on; in combat only its textures are shown or hidden.
 --
--- COST: nothing per aura. UNIT_AURA only marks the unit; a half-second
--- ticker (only while the feature is on somewhere) repaints the marked
--- cells, and every few seconds all of them (raid tokens move). Each
--- repaint is one buff loop for the unit.
+-- COST: nothing per aura. A half-second ticker (only while the feature is
+-- on somewhere) repaints the cells whose unit's auras changed since it last
+-- painted them (the frames' one aura read counts the changes and reads each
+-- unit's buffs once for every part of the frames: UnitAuras.lua), and every
+-- few seconds all of them (raid tokens move).
 --
--- SECRET-SAFE (WoW Forever): the buffs are read through UnitBuff, or the
--- shared reader ns.ReadAura where UnitBuff is gone; a hidden name or
--- field means the answer is not known, and a cell shows nothing then.
+-- SECRET-SAFE (WoW Forever): a hidden name or field among the buffs means
+-- the answer is not known, and a cell shows nothing then.
 --
 -- EVERYONE'S BUFFS (2026-12-14, Zac: "class buff icons for people missing
 -- that classes buffs if the class is specced into it etc on raid and party
@@ -217,28 +217,16 @@ function MB.Givers()
 end
 function MB.ForgetRoster() roster.at = -1 end
 
--- the names of a unit's buffs (a set), or nil when the game hides them
+-- the names of a unit's buffs (a set), or nil when the game hides them;
+-- from the one aura read the frames share (UnitAuras.lua)
+local UA = ns.UnitAuras
 local function UnitBuffNames(unit)
     local names = {}
-    local fn = _G.UnitBuff
-    if fn then
-        for i = 1, 40 do
-            local ok, name = pcall(fn, unit, i)
-            if not ok then return nil end
-            if name == nil then break end
-            if Hidden(name) then return nil end
-            names[name] = true
-        end
-        return names
-    end
-    local z = Z()
-    if not (z and z.ReadAura) then return nil end
-    for i = 1, 40 do
-        local a = z.ReadAura(unit, i, "HELPFUL")
-        if a == false then return nil end
-        if not a then break end
-        if (z.AuraFieldsHidden and z.AuraFieldsHidden(a)) or Hidden(a.name) then return nil end
-        if a.name then names[a.name] = true end
+    local list = UA.List(unit, false)
+    for i = 1, list.n do
+        local r = list[i]
+        if r.refused or r.anyHidden then return nil end
+        if r.name then names[r.name] = true end
     end
     return names
 end
@@ -405,7 +393,7 @@ MB.Paint = Paint
 -- ----------------------------------------------------------------------------
 -- Live cells
 -- ----------------------------------------------------------------------------
-local dirty, sweepAt = {}, 0
+local sweepAt = 0
 local ticker, ev
 
 local function GroupCells(fn)
@@ -423,6 +411,7 @@ function MB.RefreshCell(f)
     end
     if not rawget(f, "MissingBuffs") then Layout(f, s) end
     local unit = f.unit
+    if unit then f._mbSerial = UA.Serial(unit) end
     if not (unit and f.IsVisible and f:IsVisible()) then Paint(f, nil) return end
     local when = MB.When(s)
     if when ~= "always" then
@@ -446,29 +435,23 @@ local function Tick()
     local all = now >= sweepAt
     if all then sweepAt = now + 4 end
     GroupCells(function(f)
-        if all or (f.unit and dirty[f.unit]) then MB.RefreshCell(f) end
+        if all or (f.unit and UA.Serial(f.unit) ~= f._mbSerial) then MB.RefreshCell(f) end
     end)
-    wipe(dirty)
 end
 MB.Tick = Tick
 
--- on / off: the ticker and the two events only while some group wants it
+-- on / off: the ticker and the events only while some group wants it
 function MB.Apply()
     local on = AnyOn()
     if on then
         if not ev then
             ev = CreateFrame("Frame")
-            ev:SetScript("OnEvent", function(_, event, unit)
-                if event == "UNIT_AURA" then
-                    if unit then dirty[unit] = true end
-                else
-                    -- the roster, the spellbook or the fight changed: all of them next tick
-                    sweepAt = 0
-                    MB.ForgetRoster()
-                end
+            ev:SetScript("OnEvent", function()
+                -- the roster, the spellbook or the fight changed: all of them next tick
+                sweepAt = 0
+                MB.ForgetRoster()
             end)
         end
-        ev:RegisterEvent("UNIT_AURA")
         ev:RegisterEvent("GROUP_ROSTER_UPDATE")
         pcall(ev.RegisterEvent, ev, "SPELLS_CHANGED")
         pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
@@ -482,7 +465,6 @@ function MB.Apply()
     else
         if ev then ev:UnregisterAllEvents() end
         if ticker then ticker:Cancel() ticker = nil end
-        wipe(dirty)
     end
     -- every cell laid out (or put away) for its group's settings
     if not (InCombatLockdown and InCombatLockdown()) then

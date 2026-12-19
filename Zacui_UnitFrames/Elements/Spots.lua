@@ -19,10 +19,12 @@
 -- ns.StyleElements (the holder laid out) and the preview's Fill (the
 -- samples wear every spot of the list), so Elements.lua is not touched.
 --
--- COST: UNIT_AURA only marks the unit. A 0.2 s ticker (only while the
--- feature is on somewhere) repaints the marked frames, and every few
--- seconds all of them (raid tokens move). A repaint is one walk of the
--- member's buffs, and of the debuffs only when the list names one.
+-- COST: a 0.2 s ticker (only while the feature is on somewhere) repaints
+-- the frames whose unit's auras changed since it last painted them (the
+-- frames' one aura read counts the changes: UnitAuras.lua), and every few
+-- seconds all of them (raid tokens move). A repaint reads the member's buffs,
+-- and the debuffs only when the list names one - read once for every part
+-- of the frames.
 --
 -- SECRET-SAFE (WoW Forever): an aura whose name the game hides is passed
 -- over - it cannot be matched to a name - and the rest are still read.
@@ -188,29 +190,8 @@ end
 -- ----------------------------------------------------------------------------
 -- What a member wears
 -- ----------------------------------------------------------------------------
--- one aura: name, icon, count, duration, expiration, mine, spell number, the
--- aura itself (the newer games). nil = no more; false = cannot be read at
--- all; true = this one is hidden, pass over it.
-local function Read(unit, i, harmful)
-    local fn = harmful and _G.UnitDebuff or _G.UnitBuff
-    if fn then
-        local ok, name, icon, count, _, dur, exp, src, _, _, id = pcall(fn, unit, i)
-        if not ok then return false end
-        if name == nil then return nil end
-        if Hidden(name) then return true end
-        return name, icon, count, dur, exp, (not Hidden(src)) and src == "player", id
-    end
-    local z = Z()
-    if not (z and z.ReadAura) then return false end
-    local a = z.ReadAura(unit, i, harmful and "HARMFUL" or "HELPFUL")
-    if a == false then return false end
-    if not a then return nil end
-    if Hidden(a.name) or a.name == nil then return true end
-    local mine = z.AuraIsMine and z.AuraIsMine(a) or false
-    local id = a.spellId
-    if Hidden(id) then id = nil end
-    return a.name, a.icon, a.applications, a.duration, a.expirationTime, mine, id, a
-end
+-- (the auras come from the one aura read the frames share: UnitAuras.lua)
+local UA = ns.UnitAuras
 
 -- the list sorted out once per settings table: which names and numbers to
 -- look for among the buffs and among the debuffs
@@ -246,10 +227,15 @@ function SP.Touch(s) if type(s) == "table" then s._rev = (tonumber(s._rev) or 0)
 local found = {}
 local function Walk(unit, p, s, harmful)
     local want = harmful and p.harm or p.help
-    for i = 1, 40 do
-        local name, icon, count, dur, exp, mine, id, aura = Read(unit, i, harmful)
-        if name == nil or name == false then break end
-        if name ~= true then
+    local list = UA.List(unit, harmful)
+    for i = 1, list.n do
+        local r = list[i]
+        -- (a read the game refused ends the walk; an aura whose name it
+        -- hides can't be matched and is passed over)
+        if r.refused then break end
+        if not r.nameHidden and r.name ~= nil then
+            local name, icon, count, dur, exp, mine, id, aura = r.name, r.icon, r.count, r.duration, r.expires, r.mine, r.spellId, r.data
+            if Hidden(id) then id = nil end
             local hits = want[name:lower()]
             local hits2 = id and want[id]
             for pass = 1, 2 do
@@ -427,7 +413,7 @@ end
 -- ----------------------------------------------------------------------------
 -- Live frames
 -- ----------------------------------------------------------------------------
-local dirty, sweepAt = {}, 0
+local sweepAt = 0
 local ticker, ev
 
 local function GroupCells(fn)
@@ -445,6 +431,7 @@ function SP.RefreshCell(f)
     end
     if not rawget(f, "BuffSpots") then Layout(f, s) end
     local unit = f.unit
+    if unit then f._spSerial = UA.Serial(unit) end
     if not (unit and f.IsVisible and f:IsVisible()) then Paint(f, s, nil) return end
     local ok, wearing = pcall(SP.Wearing, unit, s)
     Paint(f, s, ok and wearing or nil, unit)
@@ -463,9 +450,8 @@ local function Tick()
     local all = now >= sweepAt
     if all then sweepAt = now + 3 end
     GroupCells(function(f)
-        if all or (f.unit and dirty[f.unit]) then SP.RefreshCell(f) end
+        if all or (f.unit and UA.Serial(f.unit) ~= f._spSerial) then SP.RefreshCell(f) end
     end)
-    wipe(dirty)
 end
 SP.Tick = Tick
 
@@ -475,15 +461,10 @@ function SP.Apply()
     if on then
         if not ev then
             ev = CreateFrame("Frame")
-            ev:SetScript("OnEvent", function(_, event, unit)
-                if event == "UNIT_AURA" then
-                    if unit then dirty[unit] = true end
-                else
-                    sweepAt = 0   -- the roster changed, or a fight ended: all of them next tick
-                end
+            ev:SetScript("OnEvent", function()
+                sweepAt = 0   -- the roster changed, or a fight ended: all of them next tick
             end)
         end
-        ev:RegisterEvent("UNIT_AURA")
         ev:RegisterEvent("GROUP_ROSTER_UPDATE")
         pcall(ev.RegisterEvent, ev, "PLAYER_REGEN_ENABLED")
         if not ticker then
@@ -495,7 +476,6 @@ function SP.Apply()
     else
         if ev then ev:UnregisterAllEvents() end
         if ticker then ticker:Cancel() ticker = nil end
-        wipe(dirty)
     end
     -- every frame laid out (or put away) for its group's settings
     if not (InCombatLockdown and InCombatLockdown()) then

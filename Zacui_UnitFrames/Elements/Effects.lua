@@ -39,8 +39,8 @@
 -- COST. Nothing while no effect is switched on: no watcher runs and no
 -- frame carries anything. With one on, a single watcher looks at the frames
 -- on screen every WATCH seconds; auras are read again only for a unit whose
--- auras changed (UNIT_AURA counts up and does nothing else). Overlays are built
--- on a frame's first effect and reused.
+-- auras changed (the frames' one aura read counts the changes:
+-- UnitAuras.lua). Overlays are built on a frame's first effect and reused.
 --
 -- Part of ZacUI. Loaded after Glows.lua (TOC).
 -- ============================================================================
@@ -307,37 +307,27 @@ function E.KindOf(frame)
 end
 
 -- The unit's auras as sets (names in lower case, spell ids, debuff kinds in
--- lower case), kept on the frame until its auras change.
--- (UNIT_AURA counts up per unit token; a frame reads again when its unit's
--- count has moved on)
-local auraSerial = {}
+-- lower case), kept on the frame until its auras change. They come from the
+-- one aura read the frames share (UnitAuras.lua), whose change count says
+-- when to make the sets again.
+local UA = ns.UnitAuras
 local function Auras(frame, unit)
     local a = frame._fxAuras
     local guid = Plain(UnitGUID(unit))
-    local serial = auraSerial[unit] or 0
-    if a and a.serial == serial and a.unit == unit and a.guid == guid then return a end
+    local serial = UA.Serial(unit)
+    if a and a.serial == serial and a.unit == unit and a.guid == guid and guid ~= nil then return a end
     if not a then a = { names = {}, ids = {}, kinds = {} } frame._fxAuras = a end
     for k in pairs(a.names) do a.names[k] = nil end
     for k in pairs(a.ids) do a.ids[k] = nil end
     for k in pairs(a.kinds) do a.kinds[k] = nil end
     a.guid, a.unit, a.serial = guid, unit, serial
-    local getData = C_UnitAuras and C_UnitAuras.GetAuraDataByIndex
     for pass = 1, 2 do
-        local filter = pass == 1 and "HARMFUL" or "HELPFUL"
-        for i = 1, 40 do
-            local name, id, kind
-            if getData then
-                local ok, d = pcall(getData, unit, i, filter)
-                if not (ok and d) then break end
-                name, id, kind = Plain(d.name), Plain(d.spellId), Plain(d.dispelName)
-                if name == nil and id == nil then break end
-            elseif UnitAura then
-                local n, _, _, dtype, _, _, _, _, _, sid = UnitAura(unit, i, filter)
-                if not n then break end
-                name, id, kind = n, sid, dtype
-            else
-                break
-            end
+        local list = UA.List(unit, pass == 1)
+        for i = 1, list.n do
+            local r = list[i]
+            -- (a read the game refused: what follows it is not known either)
+            if r.refused then break end
+            local name, id, kind = Plain(r.name), Plain(r.spellId), Plain(r.dispelType)
             if type(name) == "string" then a.names[name:lower()] = true end
             if id then a.ids[id] = true end
             if pass == 1 and type(kind) == "string" and kind ~= "" then a.kinds[kind:lower()] = true end
@@ -557,15 +547,7 @@ end
 
 local ev = CreateFrame("Frame")
 ev:RegisterEvent("PLAYER_LOGIN")
-ev:RegisterEvent("UNIT_AURA")
-ev:SetScript("OnEvent", function(_, event, unit)
-    if event == "UNIT_AURA" then
-        -- (a count and nothing else: this fires many times a second in a raid)
-        if unit and watcher:IsShown() then auraSerial[unit] = (auraSerial[unit] or 0) + 1 end
-        return
-    end
-    E.Apply()
-end)
+ev:SetScript("OnEvent", function() E.Apply() end)
 
 -- ============================================================================
 -- NEW, STARTERS, SHARING

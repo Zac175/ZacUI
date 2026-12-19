@@ -1655,6 +1655,8 @@ local function MakeAuraIcon(parent, def)
         elseif def.kind == "opProc" then
             icon:AddText("p", "CENTER", 14, { 1, 1, 1, 1 }, 0, -12)
         elseif def.kind == "queued" then
+            -- the swing to queue instead (Hesitation's Heroic Strike or Cleave)
+            icon:AddText("swap", "BELOW", 12, { 1, 0.82, 0.2, 1 }, 0, 0)
         else
             icon:AddText("p", "BELOW", 14, { 1, 1, 1, 1 }, 0, 0)
             icon:AddText("s", "INNER_TOPRIGHT", 14, { 1, 1, 1, 1 }, 0, 0)
@@ -1863,6 +1865,10 @@ local function UpdateAuraIcon(icon, def)
             icon:SetGlow("hStarve", starving)
         end
         W.SetPop(icon, dump and 1.3 or 1)
+        -- the wrong one for the mobs in reach: the one to queue instead
+        -- under it (CLV with Heroic Strike queued on two mobs, HS with
+        -- Cleave queued on one)
+        icon:SetText("swap", Hs and Hs.HudSwingWrong and Hs.HudSwingWrong() or "")
         return true
     elseif def.kind == "opProc" then
         local sp = S.spells.overpower
