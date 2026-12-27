@@ -109,6 +109,13 @@ local function DB()
     d.noPreview = d.noPreview or {}           -- [key] = true: this one's is not
     d.locked = d.locked or {}                 -- [key] = true: locked by the player (2026-12-02)
     -- d.coords: true = every box shows where it is (nil = only the picked one)
+    -- (2026-12-20)
+    if d.hoverActs == nil then d.hoverActs = true end     -- a box wears its actions while the mouse rests on it
+    if d.afterFight == nil then d.afterFight = true end   -- a fight steps Edit Mode aside; it comes back after
+    if d.intro == nil then d.intro = true end             -- ZacUI's mark and a title as Edit Mode opens
+    -- d.introAlways: true = they come every time (nil = the first time since the UI loaded)
+    -- d.tuckBar: true = the top bar slides away until the mouse reaches the top of the screen
+    -- d.gridBright: true = the grid's lines are drawn brighter (d.grid says whether it is drawn at all)
     return d
 end
 
@@ -417,14 +424,16 @@ local function PaintOverlay()
     overlay.bg:SetVertexColor(0, 0, 0, (d.dim or 55) / 100)
     -- the centre lines a touch brighter, so the middle of the screen is
     -- findable at a glance
+    local line, centre = 0.07, 0.18
+    if d.gridBright then line, centre = 0.17, 0.38 end
     for i = 1, overlay._nLines or 0 do
         local t = overlay.lines[i]
-        t:SetVertexColor(1, 1, 1, t._zCentre and 0.18 or 0.07)
+        t:SetVertexColor(1, 1, 1, t._zCentre and centre or line)
         t:SetShown(d.grid and true or false)
     end
 end
 
-local function ShowOverlay()
+local function ShowOverlay(seconds)
     if not overlay then
         overlay = CreateFrame("Frame", "ZacUIEditOverlay", UIParent)
         overlay:SetAllPoints(UIParent)
@@ -438,7 +447,12 @@ local function ShowOverlay()
     end
     BuildGrid()
     PaintOverlay()
+    -- the dark and the grid come up over the opening's own time (THE
+    -- OPENING, below), from where a fade-out still running has them
+    local from = overlay:IsShown() and overlay:GetAlpha() or 0
     overlay:Show()
+    overlay:SetAlpha(from)
+    ns.Animate(overlay, ns.Motion.Dur(seconds), "easeOutQuad", function(p) overlay:SetAlpha(from + (1 - from) * p) end)
 end
 
 -- ============================================================
@@ -451,7 +465,15 @@ local reopenConfig = false
 local openPage              -- a page to open on the way out (its settings)
 local bar
 local top                   -- the bar across the top of the screen
-local acts                  -- the picked box's actions
+local acts                  -- the actions of the box in hand (the one the mouse rests on, else the picked one)
+local hot                   -- the box wearing them because the mouse rests on it (nil: the picked one does)
+local ctl                   -- the Controls panel (every key and click, and Edit Mode's own options)
+-- (2026-12-20) what the newer parts share, in one table (a file's own
+-- locals are counted, and this one is near the limit): .wait { h, at }
+-- the box the mouse is resting on and since when, .left when the mouse
+-- left the one in hand; .HandHover / .HandOff, .BuildControls,
+-- .LayoutHint, .HintWords, .SetTuck
+local EM = {}
 local filterText = ""
 local filtered = {}         -- [key] = true: hidden by the filter just now
 local focusKeys, focusUntil = {}, nil  -- what a page sent us to, and its flash
@@ -539,6 +561,10 @@ end
 
 local PreviewHidden   -- forward: this frame's preview is switched off (PREVIEWS below)
 local FadeHiddenParts -- forward: fades the parts of a box switched off one by one (PARTS below)
+-- forward (PREVIEWS below): SetParked calls both, and they were named
+-- after it - a box hidden or brought back raised a Lua error instead of
+-- putting its sample away / drawing it again (2026-12-20)
+local SampleOn, ApplyPreview
 
 -- One element out of the way, or back. Remembered for the next pass.
 local function SetParked(m, park)
@@ -586,7 +612,7 @@ local function RefreshBoxes(m)
         for _, h in ipairs(list) do if Kit.IsDressed(h) then Kit.Refresh(h) end end
     end
 end
-local function SampleOn(m, on)
+SampleOn = function(m, on)
     if not m.sample then return end
     if on then
         if sampled[m.key] then return end
@@ -659,7 +685,7 @@ end
 -- draws outside its own frame (m.sampleSpills: the raid mods' test mode puts
 -- things on nameplates and unit frames too): that sample is put away, as
 -- before.
-local function ApplyPreview(m)
+ApplyPreview = function(m)
     if IsParked(m.key) then SampleOn(m, false) return end      -- (hidden altogether: already faded)
     if IsGrey(m) or filtered[m.key] then SampleOn(m, false) return end
     if PreviewHidden(m) then
@@ -1845,8 +1871,14 @@ end
 local TOP_H = 44
 local HINT_H = 22
 local FILTER_MIN, FILTER_MAX = 120, 240
-local HINT_TEXT = "Drag a box to move it.     Arrows nudge (Shift: 10).     Double-click: its settings.     "
-    .. "Ctrl+click: pick several.     Alt+click: the box underneath.     Ctrl+Z / Ctrl+Y: undo / redo.     Escape saves."
+-- (2026-12-20) the line says how to begin; every key and click is in the
+-- Controls panel a click on it opens (it was all on this line, and again
+-- on every box's tooltip)
+function EM.HintWords()
+    local first = DB().hoverActs ~= false and "Rest the mouse on a box for its actions." or "Click a box for its actions."
+    return first .. "     Drag to move it.     Escape saves.     Every key and click: click here.",
+        first .. "   Drag to move.   Escape saves.   All controls: click here."
+end
 
 -- What fits, from what the texts measure (2026-11-10). Right to left:
 -- Save & Exit, Cancel, Undo | Frames, Raid mods (only when there are
@@ -1956,7 +1988,7 @@ BuildTop = function()
     top.list = Btn("Frames", 66, "Frames",
         "The list of everything that can be moved: untick one to hide it while you place the rest, "
             .. "reset one or all of them, open a frame's settings, dim the world.", function()
-            if bar:IsShown() then bar:Hide() else UI.OpenWindow(bar) end
+            if bar:IsShown() and not bar._zAnim then UI.CloseWindow(bar) else UI.OpenWindow(bar) end
             RefreshBar()
         end)
     top.snap = Btn("Snap", 52, "Snap to frames",
@@ -1983,9 +2015,11 @@ BuildTop = function()
             if Kit.selected then Select(Kit.selected) end
             RefreshBar()
         end)
-    top.grid = Btn("Grid", 52, "Grid", "The grid under everything, one pixel wide.", function()
+    top.grid = Btn("Grid", 52, "Grid", "The grid under everything, one pixel wide. Each click: dim, bright, off.", function()
         local d = DB()
-        d.grid = not d.grid
+        if not d.grid then d.grid, d.gridBright = true, nil
+        elseif not d.gridBright then d.gridBright = true
+        else d.grid, d.gridBright = false, nil end
         bar.grid:SetChecked(d.grid)
         PaintOverlay()
         RefreshBar()
@@ -2001,30 +2035,405 @@ BuildTop = function()
         SetFilter(t)
     end })
 
-    -- HOW TO USE IT, in one line under the bar. It steps aside for the
-    -- "click another frame" prompt while one is being picked.
-    local hint = CreateFrame("Frame", "ZacUIEditModeHint", top)
+    -- HOW TO USE IT, in one line under the bar; a click on it opens the
+    -- Controls panel. It steps aside for the "click another frame" prompt
+    -- while one is being picked.
+    local hint = CreateFrame("Button", "ZacUIEditModeHint", top)
     hint:SetFrameStrata("TOOLTIP")
     hint:SetHeight(HINT_H)
-    hint:EnableMouse(false)
     UI.Fill(hint, "ui", "windowBg", 0.80)
     hint._zPaint = UI.PaintBox
     hint:_zPaint()
-    hint.text = UI.Font(hint, F.SMALL, { text = HINT_TEXT, cat = "text", key = "gray" })
+    hint.text = UI.Font(hint, F.SMALL, { text = "", cat = "text", key = "gray" })
     hint.text:SetPoint("CENTER", 0, 0)
     hint.text:SetWordWrap(false)
     hint:SetPoint("TOP", top, "BOTTOM", 0, 0)
-    -- as wide as its text, never wider than the bar (a short version
-    -- when even that is too much)
+    local function Tint(hot)
+        local c = (hot or (ctl and ctl:IsShown())) and ns.GetColor("text", "normal") or ns.GetColor("text", "gray")
+        hint.text:SetTextColor(c.r, c.g, c.b, 1)
+    end
+    hint.Tint = Tint
+    hint:SetScript("OnEnter", function() Tint(true) end)
+    hint:SetScript("OnLeave", function() Tint(false) end)
+    hint:SetScript("OnClick", function()
+        if not ctl then EM.BuildControls() end
+        if ctl:IsShown() and not ctl._zAnim then UI.CloseWindow(ctl) else ctl:Fill() UI.OpenWindow(ctl) end
+        Tint(true)
+    end)
+    top.hint = hint
+    EM.LayoutHint()
+
+    LayoutTop()
+end
+
+-- the how-to line's words (they follow the hover option), as wide as they
+-- are and never wider than the bar (a short version when that is too much)
+function EM.LayoutHint()
+    local hint = top and top.hint
+    if not hint then return end
+    local long, short = EM.HintWords()
+    hint.text:SetText(long)
     local tw = math.ceil(hint.text:GetStringWidth() or 560) + 28
     if tw > top:GetWidth() then
-        hint.text:SetText("Drag to move.   Double-click: settings.   Ctrl+click: several.   Alt+click: underneath.   Ctrl+Z / Y.   Escape saves.")
+        hint.text:SetText(short)
         tw = math.min(top:GetWidth(), math.ceil(hint.text:GetStringWidth() or 400) + 28)
     end
     hint:SetWidth(tw)
-    top.hint = hint
+    hint.Tint(false)
+end
 
-    LayoutTop()
+-- ============================================================
+-- THE CONTROLS PANEL (2026-12-20)
+-- Every key and click Edit Mode answers to, once, and under them Edit
+-- Mode's own options: the actions on the box the mouse rests on, the top
+-- bar tucking away, coming back after a fight. Opened from the how-to
+-- line under the top bar; Escape closes it.
+-- ============================================================
+do
+local CONTROLS = {
+    { "Rest the mouse on a box", "It shows its actions: reset, lock, settings, hide, attach, match size, bigger and smaller." },
+    { "Click", "Picks the box: its actions stay up and the arrow keys move it." },
+    { "Drag", "Moves it. Hold Shift to keep one direction, Alt to place it without snapping." },
+    { "Arrow keys, mouse wheel", "Nudge it by 1. Shift: by 10. Ctrl + wheel: sideways." },
+    { "Double-click", "Opens its settings. Closing them brings Edit Mode back." },
+    { "Right-click", "The same actions as a menu, with what it cannot do and why." },
+    { "Shift + right-click", "Hides the box for now. The Frames button brings it back." },
+    { "Ctrl + click", "Picks several: line them up, space them out, make them the same size, lock them." },
+    { "Alt + click, Alt + wheel", "Reaches the box underneath when two overlap." },
+    { "Ctrl + Z, Ctrl + Y", "Undo and redo." },
+    { "Escape", "Saves and leaves." },
+}
+function EM.BuildControls()
+    local CW, KEY_W = 460, 150
+    local pad = M.CARD_PAD
+    ctl = UI.Popup("ZacUIEditModeControls", CW, 200, "Controls", { pad = pad })
+    ctl:SetFrameStrata("TOOLTIP")
+    ctl:SetClampedToScreen(true)
+    ctl:ClearAllPoints()
+    ctl:SetPoint("TOP", UIParent, "TOP", 0, -(TOP_H + HINT_H + 10))
+    local y = -ctl.headerHeight
+    for _, row in ipairs(CONTROLS) do
+        local k = UI.Font(ctl, F.SMALL, { text = row[1], cat = "text", key = "gold", width = KEY_W })
+        k:SetJustifyH("LEFT")
+        k:SetPoint("TOPLEFT", ctl, "TOPLEFT", pad, y)
+        local v = UI.Font(ctl, F.SMALL, { text = row[2], cat = "text", key = "normal", width = CW - 2 * pad - KEY_W - 8 })
+        v:SetJustifyH("LEFT")
+        v:SetPoint("TOPLEFT", ctl, "TOPLEFT", pad + KEY_W + 8, y)
+        y = y - math.max(12, k:GetStringHeight() or 12, v:GetStringHeight() or 12) - 6
+    end
+    local rule = ctl:CreateTexture(nil, "ARTWORK")
+    rule._zui_own = true
+    rule:SetTexture(FLAT)
+    rule:SetHeight(1) if ZacUI and ZacUI.Pixel then ZacUI.Pixel.Edge(rule, "TOP") end
+    rule:SetPoint("TOPLEFT", ctl, "TOPLEFT", 1, y - 2)
+    rule:SetPoint("RIGHT", ctl, "RIGHT", -1, 0)
+    local bc = ns.GetColor("ui", "border")
+    rule:SetVertexColor(bc.r, bc.g, bc.b, 1)
+    y = y - 12
+    ctl.opts = {}
+    local function Opt(key, label, body, onSet)
+        local c = UI.Checkbox(ctl, label, DB()[key] and true or false, function(v)
+            DB()[key] = v and true or false
+            if onSet then onSet() end
+        end)
+        c:SetPoint("TOPLEFT", ctl, "TOPLEFT", pad, y)
+        UI.Tooltip(c, label, body)
+        ctl.opts[key] = c
+        y = y - 24
+    end
+    Opt("hoverActs", "A box shows its actions when the mouse rests on it",
+        "Off: a box shows them only once you click it.",
+        function() if DB().hoverActs == false then EM.HandOff() end EM.LayoutHint() end)
+    Opt("tuckBar", "The top bar tucks away",
+        "It slides up out of the way and comes back when the mouse reaches the top of the screen, so the "
+            .. "frames under it can be reached. It stays away while a box is being dragged.",
+        function() EM.SetTuck() end)
+    Opt("intro", "ZacUI's mark as Edit Mode opens",
+        "The first time you open Edit Mode after logging in or a reload, the Z lands in the middle of the "
+            .. "screen with the words Edit Mode under it while everything else fades in, then goes again, under "
+            .. "three seconds in all. It takes no clicks and holds nothing up. Off: Edit Mode fades in without it.")
+    Opt("introAlways", "... every time, not only the first",
+        "The mark and the slower fade each time Edit Mode opens. Off: after the first time it opens in half "
+            .. "a second.")
+    Opt("afterFight", "Edit Mode comes back after a fight",
+        "Frames that hold buttons cannot move in combat, so a fight makes Edit Mode step aside. On: it opens "
+            .. "again when the fight ends, with Undo and Cancel still reaching what you did before it. Off: it "
+            .. "stays closed. Either way what you moved is kept.")
+    ctl:SetHeight(-y + pad - 4)
+    -- (the boxes show what is saved now, each time it opens)
+    function ctl:Fill()
+        local d = DB()
+        for key, c in pairs(self.opts) do c:SetChecked(d[key] and true or false) end
+    end
+    ctl:HookScript("OnHide", function() if top and top.hint then top.hint.Tint(false) end end)
+    ctl:Hide()
+end
+end
+
+-- ============================================================
+-- THE OPENING (2026-12-21). Zac, of another UI's editor: "it has an
+-- annimation when opening edit mode thats the kind of proffesional stuff i
+-- want", then a clip of it: "look how smooth the animations and stuff are",
+-- "look how it does the logo when opening edit mode for the first time".
+-- Measured off the clip frame by frame (facts; none of its art or code is
+-- here): it takes about 1.2 s where ZacUI's took 0.3 - too short to see -
+-- and its parts overlap instead of landing together: the world dims from
+-- the first frame for 0.8 s, a mark lands in the first 0.4 s, the boxes
+-- come up together over about 0.75 s, the top bar drops last. Nothing
+-- just appears.
+--   ZacUI's own, on ONE clock (the stage's animation; EM.BEATS, seconds
+-- from opening): the dark comes up (ShowOverlay), the boxes fade in
+-- together (Kit.BoxesAlpha), the top bar comes down from above the screen
+-- last (not when it tucks away: then its place is the tuck's). The first
+-- time since the UI loaded - every time with the introAlways option -
+-- ZacUI's Z lands in the middle of the screen from twice its size with a
+-- ring going out from it, the words Edit Mode rise in under it over a line
+-- drawing out, and that fades away. Every other opening, and the way back
+-- from a box's settings or a fight, is the short one: the same three
+-- parts in half a second, no mark.
+--   All of it BY HAND (an alpha, a size, a place - UIF_Anim: by hand or by
+-- a group, never both); no frame's scale, so no text is redrawn. The boxes
+-- take clicks from the first frame and the mark takes none. Motion off:
+-- everything is in its place at once.
+do
+local MEDIA = ns.MEDIA or "Interface\\AddOns\\ZacUI\\Media\\"
+local MARK_SIZE, MARK_FROM, RING_TO, LINE, RISE = 72, 2.2, 2.6, 240, 14
+EM.BEATS = {
+    full  = { dark = 0.8, boxes = { 0.35, 1.1 }, bar = { 0.85, 1.15 },
+              mark = { 0.05, 0.45 }, ring = { 0.3, 0.95 }, title = { 0.4, 0.8 }, hold = 2.2, out = 0.5 },
+    short = { dark = 0.45, boxes = { 0.1, 0.5 }, bar = { 0.25, 0.5 } },
+    close = 0.25,           -- leaving: the boxes fade, the bar goes up, the dark lifts
+}
+local stage                 -- the mark and its words; it carries the opening's clock
+local plan                  -- the opening about to play (EM.OpenPlan)
+local seen = false          -- the mark has played since the UI loaded
+local function Span(t, a, b)
+    if t <= a then return 0 elseif t >= b then return 1 end
+    return (t - a) / (b - a)
+end
+local function Out3(p) return 1 - (1 - p) ^ 3 end
+local function InOut(p) return p * p * (3 - 2 * p) end
+local function TopY(f, y)
+    f._zY = y
+    f:ClearAllPoints()
+    f:SetPoint("TOP", UIParent, "TOP", 0, y)
+end
+local function BuildStage()
+    stage = CreateFrame("Frame", "ZacUIEditModeIntro", UIParent)
+    stage:SetFrameStrata("FULLSCREEN_DIALOG")
+    stage:SetSize(LINE + 40, MARK_SIZE + 90)
+    stage:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
+    stage:EnableMouse(false)
+    stage.ring = stage:CreateTexture(nil, "BACKGROUND")
+    stage.ring._zui_own = true
+    stage.ring:SetTexture(MEDIA .. "markRing")
+    stage.ring:SetBlendMode("ADD")
+    stage.ring:SetPoint("CENTER", stage, "TOP", 0, -MARK_SIZE / 2)
+    stage.mark = stage:CreateTexture(nil, "ARTWORK")
+    stage.mark._zui_own = true
+    stage.mark:SetTexture(MEDIA .. "addonIcon_gold")
+    stage.mark:SetPoint("CENTER", stage, "TOP", 0, -MARK_SIZE / 2)
+    stage.title = UI.Font(stage, 30, { text = "Edit Mode", cat = "text", key = "normal" })
+    stage.line = stage:CreateTexture(nil, "ARTWORK")
+    stage.line._zui_own = true
+    stage.line:SetTexture(FLAT)
+    stage.line:SetHeight(2)
+    stage.line:SetPoint("TOP", stage.title, "BOTTOM", 0, -8)
+    stage.sub = UI.Font(stage, F.SMALL, { text = "Rest the mouse on a box, or drag it.  Escape saves.",
+        cat = "text", key = "gray" })
+    stage.sub:SetPoint("TOP", stage.line, "BOTTOM", 0, -8)
+    stage:Hide()
+end
+-- everything where an opening leaves it
+local function Rest()
+    Kit.BoxesAlpha(1)
+    if top and not DB().tuckBar then TopY(top, 0) end
+    if stage then stage:Hide() end
+end
+-- which opening this one is; the dark's seconds come back (ShowOverlay
+-- wants them before the boxes are up)
+function EM.OpenPlan(back)
+    local d = DB()
+    local mark = (not back) and d.intro ~= false and (d.introAlways == true or not seen)
+    plan = { mark = mark, beats = mark and EM.BEATS.full or EM.BEATS.short }
+    return plan.beats.dark
+end
+function EM.Opening()
+    local k = ns.Motion.Dur(1)          -- (1 / the Motion speed; 0 = Motion off)
+    local p = plan
+    plan = nil
+    if stage then ns.StopAnim(stage) end
+    if k <= 0 or not p then
+        Rest()
+        return
+    end
+    if not stage then BuildStage() end
+    local B, mark = p.beats, p.mark
+    local total = mark and (B.hold + B.out) or B.bar[2]
+    if mark then
+        seen = true
+        local c = ns.GetColor("text", "gold")
+        stage.line:SetVertexColor(c.r, c.g, c.b, 1)
+        stage.ring:SetVertexColor(c.r, c.g, c.b, 1)
+    end
+    stage:SetShown(mark)
+    local function Pose(t)
+        Kit.BoxesAlpha(InOut(Span(t, B.boxes[1], B.boxes[2])))
+        if top and not DB().tuckBar then
+            TopY(top, (TOP_H + HINT_H) * (1 - Out3(Span(t, B.bar[1], B.bar[2]))))
+        end
+        if not mark then return end
+        -- the Z: from MARK_FROM times its size down to its own, clear to whole
+        local m = Out3(Span(t, B.mark[1], B.mark[2]))
+        local size = MARK_SIZE * (MARK_FROM + (1 - MARK_FROM) * m)
+        stage.mark:SetSize(size, size)
+        stage.mark:SetAlpha(m)
+        -- the ring: out from the Z as it lands, up fast and away slowly
+        local r = Span(t, B.ring[1], B.ring[2])
+        local rs = MARK_SIZE * (1.2 + (RING_TO - 1.2) * Out3(r))
+        stage.ring:SetSize(rs, rs)
+        stage.ring:SetAlpha(0.7 * math.min(1, r * 6) * (1 - r))
+        -- the words rise in under it, their line drawing out
+        local w = Out3(Span(t, B.title[1], B.title[2]))
+        stage.title:ClearAllPoints()
+        stage.title:SetPoint("TOP", stage, "TOP", 0, -(MARK_SIZE + 12) - RISE * (1 - w))
+        stage.title:SetAlpha(w)
+        stage.line:SetWidth(math.max(1, LINE * w))
+        stage.line:SetAlpha(w)
+        stage.sub:SetAlpha(w)
+        -- and all of it goes
+        local o = Span(t, B.hold, B.hold + B.out)
+        stage:SetAlpha(1 - o * o)
+    end
+    Pose(0)
+    ns.Animate(stage, total * k, "linear", function(q) Pose(q * total) end, Rest)
+end
+-- leaving: whatever of it is still playing ends
+function EM.OpeningOff()
+    if stage then ns.StopAnim(stage) end
+    plan = nil
+    Rest()
+end
+-- THE CLOSING (2026-12-21, Zac, of the opening: "that looks so much
+-- better", "do the rest of it"). Leaving used to take every box and the
+-- top bar away in one frame. Now the boxes fade out together while the bar
+-- goes back up above the screen and the dark lifts, EM.BEATS.close seconds
+-- in all. Edit Mode itself is over the moment Exit runs - what was moved is
+-- saved, the real frames are back, the keys are let go; only the boxes'
+-- own hide() calls wait for the fade, and for that moment a clear frame
+-- over the screen takes the mouse, so a box on its way out cannot be
+-- picked up. They are made at once instead when a fight is starting (a
+-- box that holds secure buttons cannot be hidden once it has), with
+-- Motion off, and when Edit Mode opens again or a fight starts mid-fade
+-- (EM.ClosingEnd).
+local going                 -- the movables whose boxes are still fading away
+local shut                  -- takes the mouse while they do
+function EM.ClosingEnd()
+    if not going then return end
+    local list = going
+    going = nil
+    if stage then ns.StopAnim(stage) end
+    if shut then shut:Hide() end
+    for _, m in ipairs(list) do m.hide() end
+    Kit.BoxesAlpha(1)
+    if top then
+        top:Hide()
+        if top.hint then top.hint:Hide() end
+        TopY(top, 0)
+    end
+end
+-- list: the pass's movables. true: they are fading (the top bar goes with them)
+function EM.Closing(list, atOnce)
+    EM.ClosingEnd()
+    local k = ns.Motion.Dur(1)
+    if atOnce or k <= 0 or (InCombatLockdown and InCombatLockdown()) then
+        for _, m in ipairs(list) do m.hide() end
+        return false
+    end
+    going = list
+    if not shut then
+        shut = CreateFrame("Frame", "ZacUIEditModeShut", UIParent)
+        shut:SetFrameStrata("TOOLTIP")
+        shut:SetFrameLevel(500)
+        shut:SetAllPoints(UIParent)
+        shut:EnableMouse(true)
+    end
+    shut:Show()
+    if not stage then BuildStage() end
+    stage:Hide()
+    ns.Animate(stage, EM.BEATS.close * k, "easeOutQuad", function(q)
+        Kit.BoxesAlpha(1 - q)
+        if top then TopY(top, (TOP_H + HINT_H) * q) end
+    end, EM.ClosingEnd)
+    return true
+end
+-- ============================================================
+-- THE TOP BAR TUCKS AWAY (2026-12-20; an option, off unless switched on)
+-- The bar and its how-to line cover the top of the screen, and frames
+-- live there. Tucked, the bar slides up until only TUCK_LIP of it shows,
+-- and comes down when the mouse reaches the top edge of the screen (or
+-- the lip). It stays down while the mouse is on it, a menu of its is
+-- open, the search box is being typed in or a frame is being picked; it
+-- goes at once when a box is picked up. Off the screen it takes no clicks.
+-- One OnUpdate, there only while the option is on and Edit Mode is open.
+-- ============================================================
+local TUCK_LIP, TUCK_WAIT, TUCK_SPEED = 4, 0.45, 900
+local tuckF
+local function TuckDepth()
+    return TOP_H + ((top.hint and top.hint:IsShown()) and HINT_H or 0) - TUCK_LIP
+end
+local function TuckStay()
+    if picking then return true end
+    local eb = top.filter and top.filter.editBox
+    if eb and eb:HasFocus() then return true end
+    if UI.AnyMenuOpen and UI.AnyMenuOpen() then return true end
+    local cx, cy = GetCursorPosition()
+    local us = UIParent:GetEffectiveScale() or 1
+    if us <= 0 then us = 1 end
+    cx, cy = (cx or 0) / us, (cy or 0) / us
+    if cy >= (UIParent:GetHeight() or 768) - 2 then return true end
+    -- on the bar where it is now (and its how-to line), a little around it
+    local l, b, w = top:GetRect()
+    if l and b and w then
+        local low = b - ((top.hint and top.hint:IsShown()) and HINT_H or 0) - 10
+        if cx >= l - 10 and cx <= l + w + 10 and cy >= low then return true end
+    end
+    return false
+end
+local function TuckTick(self, dt)
+    local want = 0
+    if Dragged() then
+        self.left = TUCK_WAIT
+        want = TuckDepth()
+    elseif TuckStay() then
+        self.left = nil
+    else
+        self.left = (self.left or 0) + (dt or 0)
+        if self.left >= TUCK_WAIT then want = TuckDepth() end
+    end
+    local y = self.y or 0
+    if y == want then return end
+    local step = TUCK_SPEED * (dt or 0)
+    if y < want then y = math.min(want, y + step) else y = math.max(want, y - step) end
+    self.y = y
+    TopY(top, y)
+end
+-- the option, Edit Mode opening and leaving: the watch on or off, and the
+-- bar back in its place when it is off
+function EM.SetTuck()
+    if not top then return end
+    if active and DB().tuckBar then
+        if not tuckF then tuckF = CreateFrame("Frame") end
+        tuckF.left = nil
+        tuckF.y = top._zY or tuckF.y or 0
+        tuckF:SetScript("OnUpdate", TuckTick)
+        return
+    end
+    if not tuckF then return end
+    tuckF:SetScript("OnUpdate", nil)
+    tuckF.left, tuckF.y = nil, 0
+    TopY(top, 0)
+end
 end
 
 -- ============================================================
@@ -2147,7 +2556,13 @@ local function BuildActs()
             end
         end)
         b:SetScript("OnLeave", function(self) self.hot = nil acts:Tint(self) GameTooltip:Hide() end)
-        b:SetScript("OnClick", function(self) if self.on and self.fn then self.fn() end end)
+        b:SetScript("OnClick", function(self)
+            local fn = self.on and self.fn
+            if not fn or acts._zOut then return end
+            -- (done to the box the mouse rests on: that one is picked now)
+            if acts.h and Kit.selected ~= acts.h then Select(acts.h) end
+            fn()
+        end)
         local r = acts:CreateTexture(nil, "ARTWORK")
         r._zui_own = true
         r:SetTexture(FLAT)
@@ -2167,6 +2582,9 @@ local function BuildActs()
         local h = self.h
         local m = h and MovableOf(h)
         if not (m and h:IsShown()) then self:Hide() return end
+        -- (up for a box it was not on: it fades in, below)
+        local fresh = self._zOut or self._zFor ~= h or not self:IsShown()
+        self._zOut, self._zFor = nil, h
         local list = ActsFor(m)
         local x = 6
         local bc = ns.GetColor("text", "disabled")
@@ -2276,8 +2694,10 @@ local function BuildActs()
         elseif sizeBox then
             sizeBox:Hide()
         end
+        if fresh then EM.Wear(1) end
     end
     acts:HookScript("OnHide", function()
+        acts._zOut, acts._zFor = nil, nil
         if sizeBox then sizeBox:Hide() end
         if posBox then posBox:Hide() end
     end)
@@ -2286,8 +2706,9 @@ local function BuildActs()
         self._acc = (self._acc or 0) + dt
         if self._acc < 0.15 then return end
         self._acc = 0
+        if self._zOut then return end       -- (fading away: it hides itself)
         local h = self.h
-        if not (active and h and Kit.selected == h and h:IsShown()) or picking then self:Hide() end
+        if not (active and h and (Kit.selected == h or hot == h) and h:IsShown()) or picking then self:Hide() end
     end)
 end
 
@@ -2532,8 +2953,10 @@ Select = function(h)
     Kit.Select(h)
     if not active then return end
     if not acts then BuildActs() end
-    acts.h = h
-    if h then acts:Fill() else acts:Hide() end
+    -- (a box picked: it is the one in hand, whatever the mouse rested on)
+    if h then hot, EM.wait, EM.left = nil, nil, nil end
+    acts.h = h or hot
+    if acts.h then acts:Fill() else acts:Hide() end
 end
 
 -- ============================================================
@@ -2798,25 +3221,6 @@ local function Space(axis)
     end)
 end
 
-local function SameSize(axis)
-    local list = GroupList()
-    if #list < 2 then return end
-    local first, n, skipped = list[1].m, 0, 0
-    for i = 2, #list do
-        local m = list[i].m
-        if DB().locked[m.key] then skipped = skipped + 1
-        elseif ES.Match(m, first, axis) then n = n + 1
-        else skipped = skipped + 1 end
-    end
-    ES.Check()
-    RepaintGroup(groupOrder)
-    RefreshBar()
-    if skipped > 0 then
-        Print(skipped .. (skipped == 1 and " box keeps its size" or " boxes keep their size")
-            .. " (locked, or sized on its own settings page).")
-    end
-end
-
 local function LockGroup(on)
     for _, it in ipairs(GroupList()) do DB().locked[it.key] = on and true or nil end
     RepaintGroup(groupOrder)
@@ -2972,6 +3376,111 @@ local function Beneath(h, dir)
 end
 
 -- ============================================================
+-- THE BOX THE MOUSE RESTS ON WEARS ITS ACTIONS (2026-12-20, Zac, of
+-- another UI's editor: "when hovering your mouse over something in the
+-- edit mode it shows like settings options ... i like that")
+-- The actions were on a box only after a click. Now the box the mouse has
+-- rested on for HOVER_WAIT wears them - the same strip, position fields
+-- and size rows the picked box has - and keeps them while the mouse is on
+-- the box or on them; HOVER_GRACE after it has left both, the picked box
+-- (if any) has them again. Doing one of them picks the box. Not while a
+-- button is held, another frame is being picked, or several are picked.
+-- Off (the Controls panel): only a click shows them, as before.
+-- ============================================================
+-- What the box in hand wears (the action strip, the X / Y fields, the size
+-- rows) comes up and goes over a moment, as one: to 1 when it is on a box
+-- it was not on, to 0 when the mouse has left with nothing picked (then it
+-- hides). While it goes, acts._zOut: it answers no clicks and a Fill for
+-- another box takes it over.
+function EM.Wear(to)
+    local parts = { acts, posBox, sizeBox }
+    local from = to == 1 and 0 or acts:GetAlpha()
+    acts._zOut = to == 0 or nil
+    local function Set(a)
+        for i = 1, 3 do
+            local f = parts[i]
+            if f then f:SetAlpha(a) end
+        end
+    end
+    Set(from)
+    ns.Animate(acts, ns.Motion.Dur(0.18), "easeOutQuad", function(p) Set(from + (to - from) * p) end, function()
+        if to == 0 then
+            acts:Hide()
+            Set(1)
+        end
+    end)
+end
+
+do
+local HOVER_WAIT, HOVER_GRACE = 0.2, 0.35
+local hand                  -- the frame whose OnUpdate watches the wait and the leaving
+local function SetHot(h)
+    hot, EM.left = h, nil
+    if not acts then BuildActs() end
+    acts.h = h or Kit.selected
+    if acts.h and active then acts:Fill()
+    elseif active and acts:IsShown() then EM.Wear(0)    -- (nothing in hand: they fade away)
+    else acts:Hide() end
+end
+-- the mouse is on the box in hand or on what it wears (or typing in it)
+local function OverHand()
+    if rawget(hot, "_zHover") or rawget(hot, "_zDragging") then return true end
+    for _, f in ipairs({ acts, posBox, sizeBox }) do
+        if f and f:IsShown() and f:IsMouseOver() then return true end
+    end
+    if posBox and posBox:IsShown() then
+        for _, box in ipairs({ posBox.x, posBox.y }) do
+            if box and box.editBox and box.editBox:HasFocus() then return true end
+        end
+    end
+    return false
+end
+local function HandTick(self)
+    local now = GetTime and GetTime() or 0
+    if EM.wait then
+        local h = EM.wait.h
+        if not (active and h:IsShown() and rawget(h, "_zHover")) or picking or LeftDown() or #groupOrder > 0 then
+            EM.wait = nil
+        elseif now - EM.wait.at >= HOVER_WAIT then
+            EM.wait = nil
+            if h ~= Kit.selected then SetHot(h) end
+        end
+    end
+    if hot then
+        if not (active and hot:IsShown()) or picking then
+            SetHot(nil)
+        elseif OverHand() then
+            EM.left = nil
+        else
+            EM.left = EM.left or now
+            if now - EM.left >= HOVER_GRACE then SetHot(nil) end
+        end
+    end
+    if not (hot or EM.wait) then self:SetScript("OnUpdate", nil) end
+end
+-- the handle kit's hover hook: the mouse came onto a box / left it
+function EM.HandHover(h, on)
+    if not active or DB().hoverActs == false then return end
+    if not on then
+        if EM.wait and EM.wait.h == h then EM.wait = nil end
+        return
+    end
+    if h == hot then EM.left = nil return end
+    if h == Kit.selected and not hot then return end
+    if picking or LeftDown() or #groupOrder > 0 then return end
+    EM.wait = { h = h, at = GetTime and GetTime() or 0 }
+    if not hand then hand = CreateFrame("Frame") end
+    hand:SetScript("OnUpdate", HandTick)
+end
+-- nothing in hand by the mouse any more (Edit Mode leaving, the option off)
+function EM.HandOff()
+    EM.wait = nil
+    if hot then SetHot(nil) end
+    if hand then hand:SetScript("OnUpdate", nil) end
+end
+end
+
+-- ============================================================
 -- KEYS (through the handle kit's keyboard frame, up for the pass)
 -- ============================================================
 local function Key(key)
@@ -2979,7 +3488,9 @@ local function Key(key)
     -- Escape: the Frames panel first when it is open, else leave,
     -- keeping the changes (a stray key never throws work away)
     if key == "ESCAPE" and active then
-        if bar and bar:IsShown() then
+        if ctl and ctl:IsShown() then
+            ctl:Hide()
+        elseif bar and bar:IsShown() then
             bar:Hide()
         else
             Exit("save")
@@ -3055,6 +3566,16 @@ local KIT_HOOKS = {
         Select(h)
         return Menu(m)
     end,
+    -- the mouse came onto a box / left it: its actions (above)
+    hover = EM.HandHover,
+    -- Shift + right-click: out of the way for now (the Frames list brings it back)
+    hide = function(h)
+        local m = MovableOf(h)
+        if not m then return false end
+        SetParked(m, true)
+        FillBar()
+        return true
+    end,
     key = Key,
 }
 
@@ -3071,9 +3592,11 @@ local function Enter(opts)
         return
     end
     -- back from a box's settings (ComeBack, or Edit Mode asked for by hand
-    -- with that window still up): the same pass carries on
-    local back = backTo
+    -- with that window still up) or from a fight (opts.back): the same
+    -- pass carries on
+    local back = (opts and opts.back) or backTo
     backTo = nil
+    EM.ClosingEnd()         -- (boxes still fading away from the last pass go now)
     if back and not focus then focus = back.key end
     active = true
     openPage = nil
@@ -3085,14 +3608,14 @@ local function Enter(opts)
     -- (not when this is the way back from a box's settings: that window
     -- was the trip, it does not open again after Edit Mode)
     local open = ns.ConfigIsOpen and ns.ConfigIsOpen() or false
-    reopenConfig = open and not back
+    reopenConfig = (open and not back) or (back and back.reopen) or false
     if open and ZacUIConfigFrame then UI.CloseWindow(ZacUIConfigFrame) end
 
     current = Movables()
     wipe(byKey)
     for _, m in ipairs(current) do byKey[m.key] = m end
     ES.SetMovables(current)
-    ShowOverlay()
+    ShowOverlay(EM.OpenPlan(back))
     for _, m in ipairs(current) do
         if IsParked(m.key) then FadeContent(m) else ShowMovable(m) end
     end
@@ -3125,6 +3648,9 @@ local function Enter(opts)
     top:SetWidth(math.max(640, math.min(1040, (UIParent:GetWidth() or 1024) - 40)))
     top:Show()
     if top.hint then top.hint:Show() end
+    EM.LayoutHint()
+    EM.SetTuck()
+    EM.Opening()
     RefreshBar()
     NotifyWatchers(true)
     -- (laid out for the pass whatever the Previews switch says: with it
@@ -3175,7 +3701,7 @@ end
 
 -- mode: "save" keeps everything (the default), "cancel" puts back every
 -- frame moved in this pass
-Exit = function(mode)
+Exit = function(mode, atOnce)
     if not active then return end
     StopPick()
     if UI.CloseAllDropdowns then UI.CloseAllDropdowns() end
@@ -3191,7 +3717,11 @@ Exit = function(mode)
     ClearGroup()
     if groupBar then groupBar:Hide() end
     if Kit.Raise then Kit.Raise(nil) end
+    EM.HandOff()
+    EM.OpeningOff()
     active = false
+    EM.SetTuck()
+    if ctl then ctl:Hide() end
     ES.OnChange = nil
     Kit.edit = nil
     Kit.grouped = nil
@@ -3199,7 +3729,8 @@ Exit = function(mode)
     Kit.EditKeys(false)
     HideGuides()
     SampleOffAll()
-    for _, m in ipairs(current) do m.hide() end
+    -- (the boxes fade away, the top bar with them: THE CLOSING)
+    local closing = EM.Closing(current, atOnce)
     UnfadeAll()
     ES.End()
     current = {}
@@ -3209,11 +3740,19 @@ Exit = function(mode)
     filterSerial = filterSerial + 1   -- (a search still waiting on its beat is dropped)
     wipe(focusKeys)
     focusUntil = nil
-    if overlay then overlay:Hide() end
+    if overlay and overlay:IsShown() then
+        -- (the dark lifts with the boxes: THE CLOSING)
+        local from = overlay:GetAlpha()
+        ns.Animate(overlay, ns.Motion.Dur(EM.BEATS.close), "easeOutQuad", function(p) overlay:SetAlpha(from * (1 - p)) end,
+            function()
+                if not active then overlay:Hide() end
+                overlay:SetAlpha(1)
+            end)
+    end
     if acts then acts:Hide() end
     if sizeBox then sizeBox:Hide() end
     if posBox then posBox:Hide() end
-    if top then
+    if top and not closing then
         top:Hide()
         if top.hint then top.hint:Hide() end
     end
@@ -3266,17 +3805,47 @@ function ns.EditModeAside()
     StepAside(m and m.key or nil)
 end
 
--- combat: secure frames cannot move in a fight, the meter unlock and the
--- config reopen are not worth the lockdown errors - a pull ends the pass,
--- keeping what was done
+-- COMBAT. Secure frames cannot move in a fight, and the meter unlock and
+-- the config reopen are not worth the lockdown errors: a pull makes Edit
+-- Mode step aside, keeping what was done. (2026-12-20) It is the same pass
+-- when the fight ends: Edit Mode opens again with the same box picked, and
+-- Undo, Redo and Cancel still reach what was done before the pull (the
+-- way a trip to a box's settings is one pass, StepAside). Not brought
+-- back: the option off (the Controls panel), or the settings window
+-- opened meanwhile.
+do
+local afterFight        -- { key, kept, screen, reopen }: waiting for the fight to end
 local guard = CreateFrame("Frame")
 guard:RegisterEvent("PLAYER_REGEN_DISABLED")
-guard:SetScript("OnEvent", function()
-    if active then
-        Exit("save")
-        Print("Edit Mode closed for combat - your changes are kept.")
+guard:RegisterEvent("PLAYER_REGEN_ENABLED")
+guard:SetScript("OnEvent", function(_, event)
+    if event == "PLAYER_REGEN_DISABLED" then
+        afterFight = nil
+        EM.ClosingEnd()     -- (boxes still fading away are hidden before the fight locks them)
+        if not active then return end
+        if DB().afterFight then
+            local h = Kit.selected
+            local m = h and MovableOf(h)
+            local back = { key = m and m.key or nil, kept = ES.Keep and ES.Keep() or nil,
+                screen = entryScreen, reopen = reopenConfig }
+            -- (the settings window waits with it)
+            openPage, reopenConfig = nil, false
+            Exit("save", true)
+            afterFight = back
+            Print("Edit Mode stepped aside for combat - your changes are kept, and it comes back when the fight ends.")
+        else
+            Exit("save", true)
+            Print("Edit Mode closed for combat - your changes are kept.")
+        end
+        return
     end
+    local back = afterFight
+    afterFight = nil
+    if not back or active then return end
+    if ns.ConfigIsOpen and ns.ConfigIsOpen() then return end
+    Enter({ back = back })
 end)
+end
 
 -- shared with later ZacUI files
 ns.EnterEditMode = Enter

@@ -201,9 +201,51 @@ local function StartX(a, aw, lw)
     return (aw - lw) / 2
 end
 
+-- A hidden number as the whole text of its line, made by the game. Lua's
+-- own formatter may not turn a hidden number into text ("numeric
+-- conversion on a secret number", seen on WoW Forever 1.60.1); the game's
+-- C_StringUtil may: TruncateWhenZero gives the number as (hidden) text,
+-- empty for zero, and WrapString puts the format's words round it.
+-- Returns true and the text, or false on a client without those calls.
+local function HiddenNumberText(fmt, value)
+    local su = _G.C_StringUtil
+    if not (su and su.TruncateWhenZero and su.WrapString) then return false end
+    local pre, post = fmt:match("^(.-)%%s(.*)$")
+    if not pre then return false end
+    pre, post = pre:gsub("%%%%", "%%"), post:gsub("%%%%", "%%")
+    return true, su.WrapString(su.TruncateWhenZero(value), pre, post)
+end
+
+-- A width that is always a plain number. A line's own string is measured
+-- only while it has never held hidden text: the game may answer with a
+-- hidden width for a string that holds or once held one, and a hidden
+-- number cannot be used to size or place anything. Every other width is
+-- taken on a ruler string that only ever gets readable text.
+local ruler
+local function RulerWidth(font, size, flags, text)
+    if not ruler then
+        ruler = UIParent:CreateFontString(nil, "BACKGROUND")
+        ruler:SetFont(STANDARD_TEXT_FONT, 12, "OUTLINE")
+        ruler:SetAlpha(0)
+    end
+    local ok, set = pcall(ruler.SetFont, ruler, font, size, flags)
+    if not (ok and set) then pcall(ruler.SetFont, ruler, STANDARD_TEXT_FONT, size, "OUTLINE") end
+    ruler:SetText(text)
+    local w = ruler:GetStringWidth()
+    ruler:SetText("")
+    if ns.IsSecret(w) or type(w) ~= "number" then
+        w = #text * size * 0.55      -- (the text here is always readable)
+    end
+    return w
+end
+
+-- where the maker of a line is, for the report of an error in it
+local stage = ""
+
 -- Font, colour and icon onto one line. The area's own font, size,
 -- outline and shadow win; nil there means the General settings.
 local function Dress(l, a, c, text, o)
+    stage = "font"
     local crit = o.crit and true or false
     local size = tonumber(o.size)
         or (crit and (tonumber(a.critSize) or tonumber(c.critSize)) or (tonumber(a.size) or tonumber(c.size)))
@@ -217,7 +259,8 @@ local function Dress(l, a, c, text, o)
     if outline == nil then outline = c.outline end
     local flags = S.Flags and S.Flags(outline) or (outline or "OUTLINE")
     -- SetFont returns false (no error) when the file can't be loaded
-    local ok, set = pcall(fs.SetFont, fs, S.FontPath(a.font or c.font), size, flags)
+    local font = S.FontPath(a.font or c.font)
+    local ok, set = pcall(fs.SetFont, fs, font, size, flags)
     if not (ok and set) then pcall(fs.SetFont, fs, STANDARD_TEXT_FONT, size, "OUTLINE") end
     local shadow = a.shadow
     if shadow == nil then shadow = c.shadow end
@@ -228,9 +271,33 @@ local function Dress(l, a, c, text, o)
         fs:SetShadowOffset(0, 0)
     end
     fs:SetTextColor(o.r or 1, o.g or 1, o.b or 1, 1)
-    fs:SetText(text)
     fs:ClearAllPoints()
-    local tw = fs:GetStringWidth() or 0
+    local tw
+    if o.fmt then
+        -- a value the addon may not read (WoW Forever hides amounts in a
+        -- fight) goes to the game's own formatter and nowhere else; the
+        -- line's width is its readable stand-in's, taken on the ruler.
+        -- This string is never measured, now or when it is used again.
+        stage = "hidden text"
+        l.heldHidden = true
+        local made, whole = false, nil
+        if o.number then made, whole = HiddenNumberText(o.fmt, o.value) end
+        if made then
+            fs:SetFormattedText("%s", whole)
+        else
+            fs:SetFormattedText(o.fmt, o.value)
+        end
+    else
+        stage = "text"
+        fs:SetText(text)
+        if not l.heldHidden then
+            local w = fs:GetStringWidth()
+            if not ns.IsSecret(w) and type(w) == "number" then tw = w end
+        end
+    end
+    stage = "width"
+    if not tw then tw = RulerWidth(font, size, flags, text) end
+    stage = "icon"
     local icon = c.icons ~= false and o.icon or nil
     if icon then
         l.ic:SetTexture(icon)
@@ -609,6 +676,7 @@ S.LINE_STATES = { { id = "crit", label = "A critical hit or heal" }, { id = "sti
 -- Everything that can go wrong in making a line, run under one pcall
 -- (no closure: the arguments go straight through).
 local function Make(self, l, st, a, c, text, o, aw, ah)
+    stage = "start"
     local f = st.frame
     l:SetParent(f)
     l:SetFrameLevel(f:GetFrameLevel() + 1)
@@ -616,6 +684,7 @@ local function Make(self, l, st, a, c, text, o, aw, ah)
     l.push, l.dying, l.dyingAt, l.slot, l.cy = nil, nil, nil, nil, nil
     AreaLayout(st, a)
     Dress(l, a, c, text, o)
+    stage = "states"
     local sticky = o.sticky or (o.crit and c.stickyCrits)
     if type(c.states) == "table" then LineStates(l, c.states, o.crit, sticky) end
     l.born = GetTime()
@@ -642,6 +711,7 @@ local function Make(self, l, st, a, c, text, o, aw, ah)
     list[#list + 1] = l
     l.listed = true
     self.live = self.live + 1
+    stage = "style"
     if sticky then
         InitSticky(st, l, a, aw, ah)
         while #st.sticky > 6 do self:Drop(st, st.sticky[1]) end
@@ -649,18 +719,29 @@ local function Make(self, l, st, a, c, text, o, aw, ah)
         STYLES[l.style][1](st, l, a, aw, ah)
         while #st.lines > (st.maxLines or MAX_LINES) do self:Drop(st, st.lines[1]) end
     end
+    stage = "place"
     l:SetAlpha(0)
     l:SetScale(1)
     l:ClearAllPoints()
     l:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", l.x0 or 0, l.y0 or 0)
+    stage = ""
 end
 
 local SOUND_DEF = { channel = "Master" }
+-- o.fmt, o.value: a line with a value the addon may not read. fmt is a
+--   format with one %s, value goes into it inside the game; text is then
+--   a readable stand-in of about the same length (the line's width).
+--   o.number: the value is a number (it is turned into text by the game).
+local HIDDEN_STANDIN = "0000"
 function Engine:Display(key, text, o)
+    o = o or {}
+    if ns.IsSecret(text) then
+        -- a whole text that may not be read is never compared here
+        o.fmt, o.value, text = "%s", text, HIDDEN_STANDIN
+    end
     if text == nil or text == "" then return end
     local c = S.Cfg()
     if c.enabled == false and not self.preview then return end
-    o = o or {}
     local a = c.areas[key]
     if type(a) ~= "table" then
         key = "notification"
@@ -680,7 +761,8 @@ function Engine:Display(key, text, o)
         Remove(st.lines, l)
         Remove(st.sticky, l)
         self:Free(l)
-        self:Report(err)
+        -- (with the step it happened in: an engine error has no line number of its own)
+        self:Report(tostring(err) .. " [scrolling text, while: " .. stage .. "]")
         return nil
     end
     l:Show()

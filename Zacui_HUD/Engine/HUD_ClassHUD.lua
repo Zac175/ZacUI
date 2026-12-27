@@ -114,7 +114,6 @@ local RACIAL_IDS = { 20594, 20589, 20600, 20580, 7744, 20572, 20549, 20554, 2629
     28880, 28730, 25046 }
 
 -- Trackers shared by every instance: one bag scan cache is plenty.
-local itemCD = HUD.NewItemCDTracker()
 
 -- ============================================================
 -- INSTANCE
@@ -205,7 +204,7 @@ function Engine:ItemCD(itemId)
         if c then return c.start, c.duration end
         return 0, 0
     end
-    return itemCD.Get(itemId)
+    return HUD.ItemCooldown(itemId)
 end
 
 function Engine:RacialCD()
@@ -1548,7 +1547,6 @@ function Engine:StartTicker()
     self:RegisterHotEvents()
     local d = self.dirty
     d.auras, d.bags, d.spells, d.target = true, true, true, true
-    itemCD.MarkDirty()
 end
 
 function Engine:StopTicker()
@@ -1646,7 +1644,6 @@ function Engine:OnEvent(event, arg1, arg2, arg3)
         d.target = true
     elseif event == "BAG_UPDATE_DELAYED" then
         d.bags = true
-        itemCD.MarkDirty()
     elseif event == "SPELLS_CHANGED" then
         d.spells = true
     elseif event == "UNIT_DISPLAYPOWER" then
@@ -1665,7 +1662,6 @@ function Engine:OnEvent(event, arg1, arg2, arg3)
         S.wand.duration = 0
     elseif event == "PLAYER_ENTERING_WORLD" then
         d.auras, d.bags, d.spells, d.target = true, true, true, true
-        itemCD.MarkDirty()
     elseif self.V2Event then
         self:V2Event(event, arg1, arg2, arg3)   -- (Class HUD v2's own events: flags only)
     end

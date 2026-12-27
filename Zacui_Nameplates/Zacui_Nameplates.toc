@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99Nameplates|r
 ## Notes: ZacUI nameplates, plate scripts and the crosshair. Replaces Plater.
 ## Author: Zac
-## Version: 3.0.35
+## Version: 3.0.36
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -28,6 +28,7 @@ Features\NP_Interrupt.lua
 Features\NP_Auras.lua
 Features\NP_Extras.lua
 Features\NP_Threat.lua
+Features\NP_TankCheck.lua
 Core\NP_Scripts.lua
 Core\NP_Effects.lua
 # What you decided about one creature or one spell (name, size, hidden; cast name, sound), and both lists as text

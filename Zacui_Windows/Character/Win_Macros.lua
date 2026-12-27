@@ -1306,24 +1306,11 @@ local function Build()
         end
     end)
 
-    -- THE X, SECURELY. HideUIPanel from an addon is refused in combat; a
-    -- secure "click" on Blizzard's own close button runs their handler
-    -- with secure credentials, so the X always works - and MacroFrame's
-    -- own OnHide save runs untainted.
-    local blizzClose = MacroFrame.CloseButton or _G.MacroFrameCloseButton
-    if blizzClose then
-        local sx = CreateFrame("Button", nil, win.titleBar, "SecureActionButtonTemplate")
-        sx:SetAllPoints(win.closeButton)
-        sx:SetFrameLevel(win.closeButton:GetFrameLevel() + 2)
-        sx:SetAttribute("useOnKeyDown", false)
-        sx:RegisterForClicks("AnyUp")
-        sx:SetAttribute("type", "click")
-        sx:SetAttribute("clickbutton", blizzClose)
-        local x = win.closeButton
-        sx:SetScript("OnEnter", function() x._zHot = true; x:_zPaint() end)
-        sx:SetScript("OnLeave", function() x._zHot = nil; x:_zPaint() end)
-        x:EnableMouse(false)
-    end
+    -- THE X is the game's own close button (Kit.AdoptClose): an addon's
+    -- HideUIPanel is refused in combat, your click on the game's button
+    -- is not, and it runs the game's own handler.
+    -- (MacroFrame's own OnHide save runs untainted that way.)
+    Kit.AdoptClose(win, MacroFrame.CloseButton or _G.MacroFrameCloseButton)
     return win
 end
 

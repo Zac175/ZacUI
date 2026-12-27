@@ -2616,7 +2616,7 @@ end
 -- for one row / several; lvl: frame levels over the bar.
 AB.KIT_CAPS = {
     classic = {
-        unit = 36, w = 128, h = 128, lvl = 17, file = true,
+        unit = 36, w = 128, h = 128, lvl = 17, file = true, ground = 1,
         any = { "Interface\\MainMenuBar\\UI-MainMenuBar-EndCap-Dwarf",
                 "Interface\\MainMenuBar\\UI-MainMenuBar-EndCap-Dwarf" },
         near = { "BOTTOMRIGHT", "BOTTOMLEFT", 28, -3, "BOTTOMLEFT", "BOTTOMRIGHT", -29, -3 },
@@ -2626,8 +2626,9 @@ AB.KIT_CAPS = {
         unit = 45, w = 104.5, h = 98, lvl = 17, stock = true,
         near = { "BOTTOMRIGHT", "BOTTOMLEFT", 9, -22, "BOTTOMLEFT", "BOTTOMRIGHT", -8, -22 },
     },
+    -- (ground = 3: see AB.KitSeatCaps)
     forever = {
-        unit = 45, w = 154, h = 95, lvl = 4,
+        unit = 45, w = 154, h = 95, lvl = 4, ground = 3,
         near = { "RIGHT", "LEFT", 30, 5, "LEFT", "RIGHT", -30, 5 },
     },
 }
@@ -2806,15 +2807,20 @@ function AB.KitChrome(header, cfg, size, count, n)
             local t = side == 1 and st.capL or st.capR
             local i = (side == 1) and 1 or 5
             t:SetSize(c.w * kc, c.h * kc)
-            t:ClearAllPoints()
-            t:SetPoint(g[i], host, g[i + 1], g[i + 2] * kc, g[i + 3] * kc + AB.KIT_CAP_LIFT)
             if (side == 1 and okL) or (side == 2 and okR) then t:Show() else t:Hide() end
         end
-        -- (the right cap's own spot, for the strip below)
+        -- each cap's own spot beside the bar; AB.KitSeatCaps puts them there,
+        -- the right one out to the strip's end, both down onto the screen's
+        -- edge while the bar is at the bottom
+        st.capLAt = { g[1], g[2], g[3] * kc, g[4] * kc + AB.KIT_CAP_LIFT }
         st.capRAt = { g[5], g[6], g[7] * kc, g[8] * kc + AB.KIT_CAP_LIFT }
+        st.capH = c.h * kc
+        st.capGround = (c.ground or 0) / c.h
         st.strip = (c.strip and n == 1 and rows == 1) or nil
+        if not st.strip then st.stripReach, st.stripRise = nil, nil end
         rawset(header, "_zGryphons", { st.capL, st.capR })
         host:Show()
+        AB.KitSeatCaps(header)
         if st.strip and AB.KitStripEnd then AB.KitStripEnd() end
     elseif host then
         host:Hide()
@@ -3529,14 +3535,65 @@ end
 -- is painted, after every bar has been applied (the micro menu and the bags
 -- are placed after bar 1) and when a bar is dropped. Out of combat only;
 -- reads rects, moves one texture of ZacUI's own. Returns how far the cap
--- went (0: round bar 1).
+-- went (0: round bar 1), and how far the tallest piece of the row stands
+-- over bar 1's top (0: none does) - the XP bar runs over the whole row and
+-- has to clear all of it (AB_Extras' seat).
+-- ------------------------------------------------------------
+-- THE CAPS STAND ON THE SCREEN'S BOTTOM EDGE (2026-12-26, Zac: "the
+-- gryphons need to be flush with the bottom of the peoples screen no
+-- matter the size"). A cap's own spot is beside its bar (the look's
+-- numbers and the lift), so how its feet met the screen depended on where
+-- the bar stood and how big it was: a gap under one look, feet under the
+-- screen in another, and the layouts moved the BAR to make the art fit
+-- (once pushing the buttons off the screen). Now the art does the
+-- fitting: while the bar is at the bottom - the cap's feet at its own
+-- spot no more than KIT_STAND_REACH over the edge, and not a whole cap
+-- under it - the cap is moved straight down or up so its feet are on the
+-- edge. A bar anywhere else keeps its caps at their own spot.
+-- `ground` (AB.KIT_CAPS) is how far the feet are over the art's bottom,
+-- at the art's unit size; MEASURED from Zac's screenshots that day, not
+-- read from the art: Forever's gryphon about 1 (a seat on 1 was "almost
+-- there ... still a bit too high", so 3: a hair of the base under the
+-- edge shows nothing, a gap does); the 2004 gargoyle fills its square.
+-- A look with no number stands on its art's bottom edge.
+-- One function seats both caps: their own spot, the right one's reach
+-- to the strip's end (AB.KitStripEnd), and this. Arithmetic on the
+-- host's own rectangle, nothing read back from the caps.
+-- ------------------------------------------------------------
+AB.KIT_STAND_REACH = 30
+local CAP_POINT_UP = { BOTTOMLEFT = 0, BOTTOM = 0, BOTTOMRIGHT = 0, LEFT = 0.5, CENTER = 0.5, RIGHT = 0.5,
+    TOPLEFT = 1, TOP = 1, TOPRIGHT = 1 }
+function AB.KitSeatCaps(header)
+    local st = header and rawget(header, "_zChrome")
+    if not (st and st.host and st.capL and st.capR and st.capLAt and st.capRAt) then return end
+    local host = st.host
+    local us = UIParent:GetEffectiveScale() or 1
+    if us <= 0 then us = 1 end
+    local hs = (host:GetEffectiveScale() or us) / us
+    local _, hb, _, hh = host:GetRect()
+    for side = 1, 2 do
+        local cap = side == 1 and st.capL or st.capR
+        local at = side == 1 and st.capLAt or st.capRAt
+        local dx = (side == 2) and (st.stripReach or 0) or 0
+        local dy = 0
+        if hb and hh and hs > 0 and st.capH then
+            -- the cap's bottom at its own spot, in the host's units
+            local bottom = hb + hh * (CAP_POINT_UP[at[2]] or 0) + at[4] - st.capH * (CAP_POINT_UP[at[1]] or 0)
+            local feet = (bottom + st.capH * (st.capGround or 0)) * hs
+            if feet <= AB.KIT_STAND_REACH and feet > -st.capH * hs then dy = -feet / hs end
+        end
+        cap:ClearAllPoints()
+        cap:SetPoint(at[1], host, at[2], at[3] + dx, at[4] + dy)
+    end
+end
+
 function AB.KitStripEnd()
     local h1 = AB.headers and AB.headers.bar1
     local st = h1 and rawget(h1, "_zChrome")
     if not (st and st.host and st.capR and st.capRAt) then return nil end
     if InCombatLockdown and InCombatLockdown() then return nil end
-    local host, at = st.host, st.capRAt
-    local dx = 0
+    local host = st.host
+    local dx, rise = 0, 0
     if st.strip and host:IsShown() then
         local us = UIParent:GetEffectiveScale() or 1
         if us <= 0 then us = 1 end
@@ -3549,10 +3606,11 @@ function AB.KitStripEnd()
                 local l, b, r, t = StockRect(buttons)
                 -- on bar 1's line, and to its right
                 if l and (b + t) / 2 > bottom and (b + t) / 2 < top and l > (left + right) / 2 then
-                    pieces[#pieces + 1] = { l, r }
+                    pieces[#pieces + 1] = { l, r, t }
                 end
             end
-            if AB.GameExtras and AB.GameExtras() then
+            local gameRow = AB.GameExtras and AB.GameExtras() and true or false
+            if gameRow then
                 -- (the game's own micro menu and bag bar: the buttons it shows)
                 for _, list in ipairs(AB.GameExtraRows and AB.GameExtraRows() or {}) do Piece(list) end
             else
@@ -3564,18 +3622,32 @@ function AB.KitStripEnd()
                 end
             end
             table.sort(pieces, function(a, b) return a[1] < b[1] end)
-            local reach = right
+            local reach, high = right, top
             for _, pc in ipairs(pieces) do
                 if pc[1] - reach > AB.KIT_STRIP_GAP then break end
                 reach = math.max(reach, pc[2])
+                high = math.max(high, pc[3])
+            end
+            -- THE GAME'S ROW ENDS AT ITS BAG BAR'S OWN EDGE (2026-12-26, Zac's
+            -- pictures: the far cap lying over his backpack). FACT (the
+            -- preset quoted at THE STRIP above): the game hangs its right
+            -- cap on BagsBar's RIGHT, 30 in. The row was ended at the last
+            -- bag BUTTON's edge instead, so wherever that frame is wider than
+            -- its buttons the cap stood that much further in than the game's.
+            -- Where the game's own bag bar is kept, its edge ends the row.
+            if gameRow and reach > right then
+                local _, bb, br, bt = StockRect({ _G.BagsBar })
+                if br and br > reach and br - reach <= AB.KIT_STRIP_GAP and (bb + bt) / 2 > bottom and (bb + bt) / 2 < top then
+                    reach = br
+                end
             end
             dx = (reach - right) / hs
+            rise = math.max(0, high - top) / hs
         end
     end
-    st.capR:ClearAllPoints()
-    st.capR:SetPoint(at[1], host, at[2], at[3] + dx, at[4])
-    st.stripReach = dx
-    return dx
+    st.stripReach, st.stripRise = dx, rise
+    AB.KitSeatCaps(h1)
+    return dx, rise
 end
 
 -- ------------------------------------------------------------

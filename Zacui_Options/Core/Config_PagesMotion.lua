@@ -2,10 +2,11 @@
 -- all, how fast, and a place to try every animation style.
 -- Part of ZacUI; load order is set by the TOC.
 --
--- The two settings live in ZacUIDB.motion ({ enabled, speed }, its own
--- profile section) and are read by ns.Motion (UIF_Anim) each time an
+-- The settings live in ZacUIDB.motion ({ enabled, speed, window }, its
+-- own profile section) and are read by ns.Motion (UIF_Anim) each time an
 -- animation starts - every module's show/hide/highlight animations and
--- ZacUI's own windows opening and closing.
+-- ZacUI's own windows opening and closing (window = "fade": they only
+-- fade; anything else, they rise into place as well).
 
 -- (Zacui_Options: the settings load on demand; ZacUI's namespace is the one Core_Boot publishes)
 local ns = _G.ZacUI
@@ -146,8 +147,22 @@ RegisterPage("Motion", function(L)
     UI.SetEnabled(speed, Motion.Enabled(), 'Needs "Play animations" turned on.')
     L:Desc("Higher is faster. At 1x every animation runs at the length it was set to.")
     L:Gap(4)
+    local WINDOW = { { text = "A fade and a rise", value = "rise" }, { text = "A fade", value = "fade" } }
+    L:Row(UI.Font(L.current, F.LABEL, { text = "Windows open with" }), 16)
+    local window = UI.Dropdown(L.current, { width = 180,
+        items = function() return WINDOW end,
+        selected = function() return DB().window == "fade" and WINDOW[2].text or WINDOW[1].text end,
+        onSelect = function(v)
+            if v == "fade" then DB().window = "fade" else DB().window = nil end
+            RefreshConfig()
+        end })
+    L:Row(window, M.DROPDOWN_H + 6)
+    UI.SetEnabled(window, Motion.Enabled(), 'Needs "Play animations" turned on.')
+    L:Desc("ZacUI's own windows: they fade in while rising a little into place and sink a little as they "
+        .. "close, or only fade.")
+    L:Gap(4)
     local reset = UI.Button(L.current, "Reset", { width = 80,
-        tooltip = "Animations on, at 1x speed.",
+        tooltip = "Animations on, at 1x speed, windows rising in.",
         onClick = function()
             ZacUIDB.motion = nil
             RefreshConfig()

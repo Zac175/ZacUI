@@ -1188,6 +1188,9 @@ local function Build()
         -- over the spellbook's cover (700): in a fight that one can not be
         -- put away when the window turns to its Talents page
         minLevel = 800,
+        -- the game's own close button is the X (Kit.AdoptClose); CloseWindow
+        -- is for a client whose window has none
+        closeButton = rawget(host, "CloseButton"),
         onClose = CloseWindow,
     })
     win:Hide()

@@ -804,6 +804,7 @@ local function Build()
         title = QUEST_LOG or "Quest Log",
         insetName = "QuestLogFrame",
         width = COVER_W,
+        closeButton = rawget(QuestLogFrame, "CloseButton") or _G.QuestLogFrameCloseButton,
         onClose = CloseLog,
     })
     win:SetIcon(TEX_WINDOW)

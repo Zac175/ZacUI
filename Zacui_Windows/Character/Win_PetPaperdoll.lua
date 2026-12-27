@@ -917,24 +917,10 @@ local function Build()
     lastHas, lastHunter = nil, nil
     ApplyState(false, false)
 
-    -- THE X, SECURELY. CharacterFrame is protected, so an addon's
-    -- HideUIPanel on it is refused in combat. A secure "click" on
-    -- Blizzard's own close button runs their handler instead.
-    local blizzClose = _G.CharacterFrameCloseButton
-    if blizzClose then
-        local sx = CreateFrame("Button", nil, win.titleBar, "SecureActionButtonTemplate")
-        sx:SetAllPoints(win.closeButton)
-        sx:SetFrameLevel(win.closeButton:GetFrameLevel() + 2)
-        sx:SetAttribute("useOnKeyDown", false)
-        sx:RegisterForClicks("AnyUp")
-        sx:SetAttribute("type", "click")
-        sx:SetAttribute("clickbutton", blizzClose)
-        local xb = win.closeButton
-        sx:SetScript("OnEnter", function() xb._zHot = true; xb:_zPaint() end)
-        sx:SetScript("OnLeave", function() xb._zHot = nil; xb:_zPaint() end)
-        xb:EnableMouse(false)
-        if ZUI and ZUI.skinned then ZUI.skinned[sx] = true end
-    end
+    -- THE X is the game's own close button (Kit.AdoptClose): an addon's
+    -- HideUIPanel is refused in combat, your click on the game's button
+    -- is not, and it runs the game's own handler.
+    Kit.AdoptClose(win, _G.CharacterFrameCloseButton)
 
     local ev = CreateFrame("Frame", nil, win)
     RegisterEvents(ev)

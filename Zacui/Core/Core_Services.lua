@@ -102,6 +102,18 @@ function ns.Coalescer(fn, delay, gate)
     end
 end
 
+-- A button of ours that opens one of the game's windows. The game refuses
+-- an addon's ShowUIPanel in combat (the window's own key still works
+-- then), so such a button asks here first: true out of combat; in a
+-- fight, the game's own "You can't do that while in combat." and false.
+function ns.NotInCombat()
+    if not (InCombatLockdown and InCombatLockdown()) then return true end
+    if UIErrorsFrame then
+        UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or "You can't do that while in combat.", 1, 0.1, 0.1)
+    end
+    return false
+end
+
 function ns.InRaidInstance()
     local inInstance, kind = IsInInstance()
     return inInstance and kind == "raid" or false
@@ -1136,6 +1148,114 @@ slotFrame:SetScript("OnEvent", function(_, event)
     else
         mcDirty, asDirty = true, true
     end
+end)
+
+------------------------------------------------------------------------
+-- ns.BagItems - what is in your bags, read once for every part.
+-- The class HUDs, the consumable bars, the raid mods' item triggers and
+-- the Snowball button each kept a cache of their own of where an item
+-- sits (Classic has no cooldown by item id, only by bag slot), each with
+-- its own bag event and its own walk of the five bags.
+--   BagItems.Find(id)       bag, slot of the first one in bag order, or nil
+--   BagItems.Count(id)      how many the bags hold (stacks added up)
+--   BagItems.Cooldown(id)   start, duration, enable from its bag slot;
+--                           0, 0 when the bags do not hold it. A start
+--                           from before this PC started is brought back
+--                           (ns.CooldownFix).
+--   BagItems.Each(fn)       fn(bag, slot, itemId, count), every filled slot
+--   BagItems.Version()      moves when the bags changed
+--   BagItems.On(key, fn)    fn() after the bags changed (fn nil: no more)
+--   BagItems.Invalidate()   the next read walks the bags again
+-- BAG_UPDATE_DELAYED only marks the bags; the first read after it walks
+-- them once, for everyone.
+------------------------------------------------------------------------
+local BagItems = {}
+ns.BagItems = BagItems
+local CC = C_Container
+local BagSlots = (CC and CC.GetContainerNumSlots) or GetContainerNumSlots
+local BagItemID = (CC and CC.GetContainerItemID) or GetContainerItemID
+local BagItemCD = (CC and CC.GetContainerItemCooldown) or GetContainerItemCooldown
+local BagItemInfo = (CC and CC.GetContainerItemInfo) or GetContainerItemInfo
+local biDirty, biVersion = true, 0
+local biBag, biSlot, biCount = {}, {}, {}
+local biListeners = {}
+
+-- how many a slot holds (its item id is already known)
+local function StackAt(bag, slot)
+    if not BagItemInfo then return 1 end
+    local info, count = BagItemInfo(bag, slot)
+    if type(info) == "table" then return info.stackCount or 1 end
+    return count or 1                       -- (the old call: texture, count, ...)
+end
+
+local function LastBag() return NUM_BAG_SLOTS or 4 end
+
+local function BagsFresh()
+    if not biDirty then return end
+    biDirty = false
+    biVersion = biVersion + 1
+    biBag, biSlot, biCount = {}, {}, {}
+    if not (BagSlots and BagItemID) then return end
+    for bag = 0, LastBag() do
+        for slot = 1, BagSlots(bag) or 0 do
+            local id = BagItemID(bag, slot)
+            if id then
+                biCount[id] = (biCount[id] or 0) + StackAt(bag, slot)
+                if not biBag[id] then biBag[id], biSlot[id] = bag, slot end
+            end
+        end
+    end
+end
+
+function BagItems.Find(id)
+    if not id then return nil end
+    BagsFresh()
+    local bag, slot = biBag[id], biSlot[id]
+    if not bag then return nil end
+    -- the bags can shift a moment before their event lands: a slot that no
+    -- longer holds the item means walk them again, now
+    if BagItemID(bag, slot) ~= id then
+        biDirty = true
+        BagsFresh()
+        bag, slot = biBag[id], biSlot[id]
+        if not bag then return nil end
+    end
+    return bag, slot
+end
+
+function BagItems.Count(id)
+    BagsFresh()
+    return id and biCount[id] or 0
+end
+
+function BagItems.Cooldown(id)
+    local bag, slot = BagItems.Find(id)
+    if not (bag and BagItemCD) then return 0, 0 end
+    local start, duration, enable = BagItemCD(bag, slot)
+    start, duration = ns.CooldownFix(start or 0, duration or 0)
+    return start, duration, enable
+end
+
+function BagItems.Each(fn)
+    if not (BagSlots and BagItemID) then return end
+    for bag = 0, LastBag() do
+        for slot = 1, BagSlots(bag) or 0 do
+            local id = BagItemID(bag, slot)
+            if id then fn(bag, slot, id, StackAt(bag, slot)) end
+        end
+    end
+end
+
+function BagItems.Version() BagsFresh() return biVersion end
+function BagItems.On(key, fn) biListeners[key] = fn end
+function BagItems.Invalidate() biDirty = true end
+
+local bagFrame = CreateFrame("Frame")
+bagFrame:RegisterEvent("BAG_UPDATE_DELAYED")
+bagFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
+bagFrame:SetScript("OnEvent", function()
+    biDirty = true
+    Notify(biListeners)
 end)
 
 ------------------------------------------------------------------------

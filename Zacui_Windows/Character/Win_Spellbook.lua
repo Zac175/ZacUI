@@ -577,25 +577,10 @@ local function Build()
         hooksecurefunc(SpellBookFrame, "Update", SyncBook)
     end
 
-    -- THE X, SECURELY. SpellBookFrame is protected (it has secure
-    -- children), so an addon's HideUIPanel on it is refused in combat.
-    -- A secure "click" action on Blizzard's own close button runs their
-    -- handler with secure credentials instead, so the X always works.
-    local blizzClose = _G.SpellBookCloseButton or (MODERN and host.CloseButton) or nil
-    if blizzClose then
-        local sx = CreateFrame("Button", nil, win.titleBar, "SecureActionButtonTemplate")
-        sx:SetAllPoints(win.closeButton)
-        sx:SetFrameLevel(win.closeButton:GetFrameLevel() + 2)
-        sx:SetAttribute("useOnKeyDown", false)
-        sx:RegisterForClicks("AnyUp")
-        sx:SetAttribute("type", "click")
-        sx:SetAttribute("clickbutton", blizzClose)
-        -- The drawn X underneath still lights up on hover.
-        local x = win.closeButton
-        sx:SetScript("OnEnter", function() x._zHot = true; x:_zPaint() end)
-        sx:SetScript("OnLeave", function() x._zHot = nil; x:_zPaint() end)
-        x:EnableMouse(false)
-    end
+    -- THE X is the game's own close button (Kit.AdoptClose): an addon's
+    -- HideUIPanel is refused in combat, your click on the game's button
+    -- is not, and it runs the game's own handler.
+    Kit.AdoptClose(win, _G.SpellBookCloseButton or (MODERN and host.CloseButton) or nil)
     return win
 end
 

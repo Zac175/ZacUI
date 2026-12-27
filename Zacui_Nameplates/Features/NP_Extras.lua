@@ -362,9 +362,11 @@ function NP.UpdateExtras(f)
     local d = DB()
     local unit = f.unit
 
-    -- the mob's current target, class-colored, combat only
-    local tn, r, g, b
-    if d.extras.targetName and not f.isFriend
+    -- the mob's current target, class-colored, combat only - and whether
+    -- that is a tank (NP_TankCheck: "tank", "not", or nil = nothing said)
+    local tn, r, g, b, tank
+    local tc = d.tankCheck
+    if (d.extras.targetName or (tc and tc.enabled)) and not f.isFriend
         and UnitAffectingCombat(unit) then
         local t = unit .. "target"
         tn = UnitExists(t) and UnitName(t)
@@ -375,6 +377,7 @@ function NP.UpdateExtras(f)
                 local cc = class and RAID_CLASS_COLORS
                     and RAID_CLASS_COLORS[class]
                 if cc then r, g, b = cc.r, cc.g, cc.b end
+                if NP.Tanks then tank = NP.Tanks.State(t, unit) end
             end
         end
     end
@@ -388,14 +391,15 @@ function NP.UpdateExtras(f)
         if npcId == nil then npcId = NP.NpcIdFromUnit(unit) end
         showQuest = UnitIsOnQuest(unit, npcId)
     end
-    NP.FillExtras(f, UnitIsUnit(unit, "target"), tn, r, g, b, showQuest)
+    NP.FillExtras(f, UnitIsUnit(unit, "target"), tn, r, g, b, showQuest, tank)
 end
 
 -- The extras from the facts: is it the target, who the mob is hitting
 -- (and their colour; nil = nobody, or not shown), whether a quest wants
--- it. The switches are read here, so the settings preview's samples obey
--- them exactly as a live plate does.
-function NP.FillExtras(f, isTarget, tn, r, g, b, showQuest)
+-- it, and what the tank check says of who it is hitting ("tank", "not",
+-- nil). The switches are read here, so the settings preview's samples
+-- obey them exactly as a live plate does.
+function NP.FillExtras(f, isTarget, tn, r, g, b, showQuest, tank)
     local d = DB()
     -- target arrows - never on a name-only plate: they anchor to the
     -- health bar, and a friendly showing just a name has no bar to flank
@@ -404,9 +408,19 @@ function NP.FillExtras(f, isTarget, tn, r, g, b, showQuest)
     if wantArrows then TintArrows(f, ArrowColor(d)) end
     ShowArrows(f, wantArrows)
 
-    if tn and d.extras.targetName and not f.isFriend then
-        if f.targetName:GetText() ~= tn then
-            f.targetName:SetText(tn)
+    -- (the name alone, or dressed by the tank check: a shield, or a sword
+    -- and the warning colour; with names off the mark stands by itself)
+    local text, pulse = "", false
+    if tn and not f.isFriend then
+        if NP.Tanks then
+            text, r, g, b, pulse = NP.Tanks.Dress(tn, r, g, b, tank, isTarget, d)
+        elseif d.extras.targetName then
+            text = tn
+        end
+    end
+    if text ~= "" then
+        if f.targetName:GetText() ~= text then
+            f.targetName:SetText(text)
             -- a longer or shorter name may now meet the icons, or no longer
             NP.AnchorTargetName(f)
         end
@@ -414,6 +428,7 @@ function NP.FillExtras(f, isTarget, tn, r, g, b, showQuest)
     else
         f.targetName:SetText("")
     end
+    if NP.Tanks then NP.Tanks.Pulse(f, pulse) end
     f.quest:SetShown((showQuest and d.extras.questIcon) and true or false)
 end
 

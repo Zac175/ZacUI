@@ -28,6 +28,29 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.36", date = "2026-12-26", title = "A tank check on nameplates, smoother windows, and your hits on WoW Forever",
+        titles = { era = "A tank check on nameplates and smoother windows", tbc = "A tank check on nameplates and smoother windows" },
+        sections = {
+            { type = "added", items = {
+                { "Nameplates: the name of who a mob is on now says whether that is a tank. A shield for a tank, a sword and a warning colour for anyone else in your group, and NOT A TANK on your target. Tanks are known from raid marks, tank abilities seen, and a list you keep with /zui tank. Nameplates page, \"Who has the mob: tank or not\".", feature = "nameplates" },
+                "Windows, menus and Edit Mode open and close with a short fade, and windows rise into place. Appearance, Motion has \"Windows open with\" for a plain fade.",
+                "Edit Mode: resting the mouse on a box shows its actions without a click, and a drag starts the moment you press and move.",
+                { "Scrolling combat text shows your own hits and misses on the mob you are fighting, as plain numbers (the game gives addons no ability names there). In a group a hit shows only when the game reports that you acted, and \"Show your hits while in a group\" turns that off.", only = { "forever", "retail" } },
+                { "Snowball button: an option to throw only one Snowball each time you are in the air.", feature = "snowball" },
+            } },
+            { type = "changed", items = {
+                "Windows the game lets you close in a fight (trade, vendor, mail, the flight map and the rest) close from their X in a fight. A button that cannot open a game window in a fight now says so.",
+                { "Game looks: the gryphons at the ends of the action bar stand on the bottom edge of the screen at every bar size.", feature = "bars" },
+                { "Pick your layout: where the game keeps its own menu and bags, bar 1 joins their row, and under a look with no frame round the bar it is as tall as the bag slots.", only = "forever" },
+            } },
+            { type = "fixed", items = {
+                { "Classic WoW UI style: a black box round the player and target frames.", feature = "unitframes" },
+                { "Pick your layout: Big screen and Small screen now look like their pictures. Bars keep their own sizes, switched-off bars are left out, and nothing is placed over the game's own menu and bags.", feature = "tutorial" },
+                { "Scrolling combat text: hits, heals and misses on you did not show in a fight.", only = { "forever", "retail" } },
+            } },
+        },
+    },
+    {
         version = "3.0.35", date = "2026-12-18", title = "Heroic Strike or Cleave",
         sections = {
             { type = "added", items = {

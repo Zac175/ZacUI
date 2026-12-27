@@ -174,8 +174,11 @@ end
 
 local function OpenInLog(i)
     if not i then return end
-    QuestLog_SetSelection(i)
     local f = _G.QuestLogFrame
+    -- (the quest log is one of the game's panels: an addon cannot open it
+    -- in combat, its key can. With the log open the quest is picked in it.)
+    if f and not f:IsShown() and not ns.NotInCombat() then return end
+    QuestLog_SetSelection(i)
     if f and not f:IsShown() then
         ShowUIPanel(f)
     end

@@ -414,14 +414,7 @@ end
 -- ============================================================
 -- zoning in without the cloak anywhere: say so once (until Nefarian dies)
 do
-    local function InBags()
-        for bag = 0, 4 do
-            for slot = 1, C_Container.GetContainerNumSlots(bag) do
-                if C_Container.GetContainerItemID(bag, slot) == CLOAK then return true end
-            end
-        end
-        return false
-    end
+    local function InBags() return ns.BagItems.Find(CLOAK) ~= nil end
     B["CH:[BWL] Cloak Check on Zone"] = {
         ["init"] = function() _G.FJI_CLOAK_NOTIFIED = _G.FJI_CLOAK_NOTIFIED or false end,
         ["triggers.1.trigger"] = function(env, allstates, event, ...)

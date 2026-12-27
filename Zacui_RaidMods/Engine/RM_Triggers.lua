@@ -574,46 +574,25 @@ end
 -- ============================================================
 -- ITEMS
 -- ============================================================
--- Where each watched item was last seen (an equipment slot, or a bag
--- and slot). The 0.5 s poll checks that spot first and only walks the
--- 18 slots and the five bags again when the item moved or the bags
--- changed (BAG_UPDATE_DELAYED / PLAYER_EQUIPMENT_CHANGED wipe this).
-local itemLoc = {}
-local function ItemCooldownRaw(item)
-    local GetNum = C_Container and C_Container.GetContainerNumSlots or GetContainerNumSlots
-    local GetId = C_Container and C_Container.GetContainerItemID or GetContainerItemID
-    local GetCd = C_Container and C_Container.GetContainerItemCooldown or GetContainerItemCooldown
-    local loc = itemLoc[item]
-    if loc then
-        if loc.bag then
-            if GetId(loc.bag, loc.slot) == item then return GetCd(loc.bag, loc.slot) end
-        elseif GetInventoryItemID("player", loc.slot) == item then
-            return GetInventoryItemCooldown("player", loc.slot)
-        end
-        itemLoc[item] = nil
-    end
-    -- equipped first, then the bags (no GetItemCooldown on this client)
-    for slot = 1, 18 do
-        if GetInventoryItemID("player", slot) == item then
-            itemLoc[item] = { slot = slot }
-            local start, duration, enable = GetInventoryItemCooldown("player", slot)
-            return start, duration, enable
-        end
-    end
-    for bag = 0, 4 do
-        for slot = 1, (GetNum(bag) or 0) do
-            if GetId(bag, slot) == item then
-                itemLoc[item] = { bag = bag, slot = slot }
-                return GetCd(bag, slot)
-            end
-        end
-    end
-    return 0, 0, 1
-end
--- (a cooldown that began before this PC started: Core_Flavor's correction)
+-- A watched item's cooldown: worn first, then the bags. Which equipment
+-- slot holds it (or that none does) is remembered until the gear or the
+-- bags change (BAG_UPDATE_DELAYED / PLAYER_EQUIPMENT_CHANGED wipe this);
+-- where it sits in the bags comes from ZacUI's one read of them
+-- (ns.BagItems). A cooldown that began before this PC started is brought
+-- back (Core_Flavor's correction; ns.BagItems applies it to its own).
+local wornSlot = {}           -- item id -> equipment slot, or false: not worn
 local function ItemCooldown(item)
-    if ns.CooldownFix then return ns.CooldownFix(ItemCooldownRaw(item)) end
-    return ItemCooldownRaw(item)
+    local slot = wornSlot[item]
+    if slot and GetInventoryItemID("player", slot) ~= item then slot = nil end
+    if slot == nil then
+        slot = false
+        for s = 1, 18 do
+            if GetInventoryItemID("player", s) == item then slot = s break end
+        end
+        wornSlot[item] = slot
+    end
+    if slot then return ns.CooldownFix(GetInventoryItemCooldown("player", slot)) end
+    return ns.BagItems.Cooldown(item)
 end
 
 local function EvalItem(e)
@@ -875,7 +854,7 @@ frame:SetScript("OnEvent", function(_, event, a1, a2, ...)
         if #live.aura > 0 then MarkDirty(nil) end
         if #live.unit > 0 or #live.item > 0 then PollSoon() end
     elseif event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED" then
-        wipe(itemLoc)
+        wipe(wornSlot)
         if #live.item > 0 then PollSoon() end
     elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then
         if #live.item > 0 then PollSoon() end

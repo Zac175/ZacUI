@@ -421,7 +421,10 @@ local function Build()
         name = "ZacUIMerchantWindow",
         title = MERCHANT or "Merchant",
         insetName = "MerchantFrame",
-        onClose = function() HideUIPanel(MerchantFrame) end,
+        closeButton = rawget(MerchantFrame, "CloseButton") or _G.MerchantFrameCloseButton,
+        -- (no close button of the game's found: ending the session makes
+        -- the game close its window itself, in a fight too)
+        onClose = function() if CloseMerchant then CloseMerchant() else HideUIPanel(MerchantFrame) end end,
     })
 
     tabs = Kit.Tabs(win, {

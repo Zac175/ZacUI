@@ -826,7 +826,7 @@ local function KeepOnScreen()
     local us = UIParent:GetEffectiveScale() or 1
     local screenW = (UIParent:GetWidth() or 0) * us
     if screenW <= 0 or not ANCHOR_X[p] or not ANCHOR_X[rp] then return end
-    local s = (window._zPopBase or window:GetScale() or 1) * us
+    local s = (window:GetScale() or 1) * us
     local w = window:GetWidth() or 0
     local left = ANCHOR_X[rp] * screenW + ((x or 0) - ANCHOR_X[p] * w) * s
     local shift = 0

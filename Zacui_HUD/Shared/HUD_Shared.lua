@@ -46,12 +46,7 @@ HUD.UnitAura = UnitAura or (C_UnitAuras and function(unit, index, filter)
         a.sourceUnit, a.isStealable, a.nameplateShowPersonal, a.spellId
 end)
 
-local GetContainerNumSlots_C = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
-local GetContainerItemID_C   = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
 local GetContainerItemCooldown_C = (C_Container and C_Container.GetContainerItemCooldown) or GetContainerItemCooldown
-HUD.GetContainerNumSlots     = GetContainerNumSlots_C
-HUD.GetContainerItemID       = GetContainerItemID_C
-HUD.GetContainerItemCooldown = GetContainerItemCooldown_C
 
 HUD.GetSpellCooldown = GetSpellCooldown or (C_Spell and function(spell)
     local c = C_Spell.GetSpellCooldown(spell)
@@ -114,7 +109,6 @@ if issecretvalue ~= nil then
         end
     end
     GetContainerItemCooldown_C = Keep(GetContainerItemCooldown_C)
-    HUD.GetContainerItemCooldown = GetContainerItemCooldown_C
 end
 -- A cooldown that began before this PC started comes back with its start
 -- far in the future (Core_Flavor's ns.CooldownFix): every HUD's spell and
@@ -123,10 +117,7 @@ if ns.CooldownFix then
     local Fix = ns.CooldownFix
     local spell, item = HUD.GetSpellCooldown, GetContainerItemCooldown_C
     if spell then HUD.GetSpellCooldown = function(a, b) return Fix(spell(a, b)) end end
-    if item then
-        GetContainerItemCooldown_C = function(a, b) return Fix(item(a, b)) end
-        HUD.GetContainerItemCooldown = GetContainerItemCooldown_C
-    end
+    if item then GetContainerItemCooldown_C = function(a, b) return Fix(item(a, b)) end end
 end
 
 HUD.IsUsableSpell = IsUsableSpell or (C_Spell and C_Spell.IsSpellUsable)
@@ -360,48 +351,17 @@ migrator:SetScript("OnEvent", function(self, _, name)
     HUD.Migrate()
 end)
 
--- Cached item cooldowns -----------------------------------------------
--- GetItemCooldown is retail-only; Classic Era reads item cooldowns per
--- bag/slot. Scanning all bags per icon per tick is wasteful, so each
--- consumer creates its own tracker: slots are found once and cached
--- until the consumer calls MarkDirty() on BAG_UPDATE_DELAYED.
-local MISSING = {}    -- sentinel: item known absent until the bags change
-function HUD.NewItemCDTracker()
-    local slots = {}          -- itemId -> { bag = b, slot = s } | MISSING
-    local tracker = {}
-    function tracker.MarkDirty()
-        wipe(slots)
-    end
-    -- Returns start, duration (0, 0 when absent or API unavailable).
-    function tracker.Get(itemId)
-        if not (GetContainerNumSlots_C and GetContainerItemID_C
-                and GetContainerItemCooldown_C) then
-            return 0, 0
-        end
-        local e = slots[itemId]
-        if e == MISSING then return 0, 0 end
-        -- Bags can shift before the dirty event lands; re-verify the slot.
-        if e and GetContainerItemID_C(e.bag, e.slot) ~= itemId then
-            e = nil
-        end
-        if not e then
-            for bag = 0, 4 do
-                local n = GetContainerNumSlots_C(bag) or 0
-                for slot = 1, n do
-                    if GetContainerItemID_C(bag, slot) == itemId then
-                        e = { bag = bag, slot = slot }
-                        break
-                    end
-                end
-                if e then break end
-            end
-            slots[itemId] = e or MISSING
-            if not e then return 0, 0 end
-        end
-        local start, duration = GetContainerItemCooldown_C(e.bag, e.slot)
-        return start or 0, duration or 0
-    end
-    return tracker
+-- Item cooldowns --------------------------------------------------------
+-- GetItemCooldown is retail-only; Classic Era reads an item's cooldown
+-- from its bag slot. Where the item sits comes from ZacUI's one read of
+-- the bags (ns.BagItems), shared by every HUD and every other part.
+-- Returns start, duration (0, 0 when the bags do not hold it).
+function HUD.ItemCooldown(itemId)
+    if not GetContainerItemCooldown_C then return 0, 0 end
+    local bag, slot = ns.BagItems.Find(itemId)
+    if not bag then return 0, 0 end
+    local start, duration = GetContainerItemCooldown_C(bag, slot)
+    return start or 0, duration or 0
 end
 
 -- Shared look and motion ----------------------------------------------

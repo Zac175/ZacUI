@@ -61,7 +61,7 @@ local NOT_OURS = rawget(_G, "__stubFieldKeys") or {}
 -- What the motion driver keeps on a frame while it moves it is its own
 -- (a widget handed back is stopped first, see Release).
 local MOTION_KEYS = { _zAnim = true, _zFadeSerial = true, _zFadeTo = true, _zFadeWait = true,
-    _zMotion = true, _zMotionProtected = true, _zPopBase = true }
+    _zMotion = true, _zMotionProtected = true, _zPopDrag = true }
 -- What the font keeper (Core_Fonts) notes on a string is about the face
 -- it wears now, which a change of ZacUI's font moves while it waits here.
 local HOUSE_KEYS = { _zHouseFace = true, _zHouseOrig = true }

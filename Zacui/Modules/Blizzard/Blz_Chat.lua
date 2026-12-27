@@ -2724,6 +2724,19 @@ end
 Chat.PutBackNow = PutBackNow
 function Chat.PutBackCount() return putCount end
 
+-- Is the chat window the game's to place? On a client with the game's own
+-- position manager (the FACT above) a spot given to the window from outside
+-- lasts until the manager next runs, unless ZacUI is holding it there
+-- ("same spot on every character"). Whatever arranges the screen (the
+-- setup's layouts) asks this BEFORE it plans to move the chat: a window
+-- that will not stay is drawn where it is and gone round, never planned for
+-- somewhere else.
+function Chat.GameHolds()
+    local em = _G.EditModeManagerFrame
+    if not (em and type(em.SetToLayoutAnchor) == "function") then return false end
+    return not DB().sameSpot
+end
+
 -- the game's manager anchors a frame through this one call
 local managerHooked = false
 local function HookManager()

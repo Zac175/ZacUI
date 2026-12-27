@@ -31,6 +31,19 @@ local sizing = false            -- a grip is being dragged: the drag sizes the w
 local moveAny = false           -- Move Any moves and sizes the window: OpenMap leaves it be
 local dragging = false          -- the window is being moved by its title bar: the drag places it, the drop saves it
 
+-- The map up, for a button, command or key of ours that works on it: true when it is (already,
+-- or just opened). The game refuses an addon's opening of its windows in combat (the map's own
+-- key still opens it then): the game's "can't do that in combat" line, and false.
+function mod:ShowMap()
+	local m = _G.WorldMapFrame
+	if not m then return false end
+	if m:IsShown() then return true end
+	local z = _G.ZacUI
+	if z and z.NotInCombat and not z.NotInCombat() then return false end
+	ToggleWorldMap()
+	return m:IsShown() and true or false
+end
+
 -- Move Any loaded, or on to load for this character (it may load after OpenMap sets the window up)
 local function MoveAnyOn()
 	local loaded = C_AddOns and C_AddOns.IsAddOnLoaded or IsAddOnLoaded

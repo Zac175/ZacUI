@@ -316,6 +316,7 @@ local function Build()
         name = "ZacUILootWindow",
         title = Str("LOOT", "Loot"),
         insetName = "LootFrame",
+        closeButton = rawget(LootFrame, "CloseButton") or _G.LootFrameCloseButton or _G.LootCloseButton,
         onClose = function() CloseLoot() end,
     })
     -- The cover IS the loot frame's rectangle; LootFrame is resized to

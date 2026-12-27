@@ -5,8 +5,9 @@
 -- Deliberately NOT AnimationGroups. Groups are cheaper, but they own the
 -- frame's alpha and scale for the duration, which fights every other
 -- thing in this addon that writes alpha (the classifier, the hide-forever
--- hooks, the mover proxies). A ticker that interpolates and then stops
+-- hooks, the mover proxies). A step that interpolates and then stops
 -- leaves the frame in a plain, writable state the moment it finishes.
+-- Every step is taken once per drawn frame, by THE DRIVER below.
 --
 -- HOUSE TIMINGS - short. This is a config window, not a cutscene:
 --   fade   0.20s   pop in 0.15s   pop out 0.10s
@@ -20,8 +21,6 @@
 -- Both are read at the moment an animation starts, never cached.
 
 local ADDON_NAME, ns = ...
-
-local STEP = 0.016 -- ~60fps; matches the client's own frame cadence
 
 -- Every curve takes 0..1 and returns 0..1 at the ends (the overshooting
 -- ones pass beyond 1 on the way).
@@ -77,17 +76,85 @@ local function MotionSpeed()
 end
 
 -- ============================================================
--- THE TICKER
+-- THE DRIVER (2026-12-20, Zac: another UI "just looks and feels smoother")
 -- ============================================================
--- One ticker per frame, cancelled on replacement: starting a second
--- animation on a frame mid-flight must not leave two tickers fighting
--- over the same alpha (the classic "it flickers when you spam Escape").
+-- One OnUpdate, shown only while something moves, steps every animation
+-- in ZacUI once per drawn frame: the Animate ones here (every pop, fade
+-- and Play) and the tweens further down. Before, each Animate ran on a
+-- timer of its own every 0.016 s whatever the frame rate - on a screen
+-- drawing 144 frames a second a pop-in took a step on about every third
+-- frame, unevenly, and looked it.
+--
+-- One animation per frame, cancelled on replacement: starting a second
+-- on a frame mid-flight must not leave two fighting over the same alpha
+-- (the classic "it flickers when you spam Escape"). frame._zAnim is the
+-- running one (nil at rest; callers read it as "not settled yet").
+local anims, animN = {}, 0      -- the running ones, in the order they began
+local driver = CreateFrame("Frame", "ZacUIMotionDriver")
+driver:Hide()
+local DriveTweens               -- set below (TWEEN)
+
+-- (settle: a pop cancelled mid-flight puts its frame back on its anchors)
+local function CancelAnim(self)
+    self.dead = true
+    if self.settle then self.settle() end
+end
+
 local function Stop(frame)
     if frame._zAnim then
         frame._zAnim:Cancel()
         frame._zAnim = nil
     end
 end
+
+-- BY HAND OR BY A GROUP, NEVER BOTH (2026-12-21). For one night a window
+-- opening also rose into its place, drawn there by the game's own
+-- Translation animation while its alpha and scale were written by hand
+-- here. Zac: "something flashes on my screen looks like an artifact",
+-- opening the settings. The game draws a frame under a playing animation
+-- group from what it was when the group began, so the hand-written alpha
+-- and scale and the group's drawing take turns. A frame is animated by
+-- hand (Animate, the tweens) or by a group alone. PopIn / PopOut are by
+-- hand; which group animations draw cleanly in this client is what the
+-- motion test card at the end of this file is for.
+
+-- REAL TIME, not a count of steps: a fade lasts what it says at any frame
+-- rate, and one that sat through a loading spike is simply at its end.
+local function DriveAnims(now)
+    -- (one begun by a step or an onDone here is at the end of the list and
+    -- takes its first step on the next frame)
+    for i = 1, animN do
+        local rec = anims[i]
+        if not rec.dead then
+            local t = (now - rec.started) / rec.dur
+            if t >= 1 then
+                t = 1
+                rec.dead = true
+                -- only clear the slot if it is still ours
+                if rec.frame._zAnim == rec then rec.frame._zAnim = nil end
+            end
+            rec.apply(rec.ease(t))
+            if t >= 1 and rec.onDone then rec.onDone() end
+        end
+    end
+    local keep = 0
+    for i = 1, animN do
+        local rec = anims[i]
+        anims[i] = nil
+        if not rec.dead then
+            keep = keep + 1
+            anims[keep] = rec
+        end
+    end
+    animN = keep
+    return keep > 0
+end
+
+driver:SetScript("OnUpdate", function()
+    local busy = DriveAnims(GetTime())
+    if DriveTweens and DriveTweens() then busy = true end
+    if not busy then driver:Hide() end
+end)
 
 local function Animate(frame, dur, easing, apply, onDone)
     if not frame then return end
@@ -98,58 +165,131 @@ local function Animate(frame, dur, easing, apply, onDone)
         if onDone then onDone() end
         return
     end
-    -- REAL TIME, not tick count. Accumulating STEP assumes the ticker
-    -- fires at exactly 60fps; at 30fps a "0.2s" fade takes 0.4s, and
-    -- through a loading spike it visibly stalls. GetTime is the clock the
-    -- client itself uses.
-    local started = GetTime()
-    local ticker
-    ticker = C_Timer.NewTicker(STEP, function(self)
-        local t = (GetTime() - started) / dur
-        if t >= 1 then
-            t = 1
-            self:Cancel()
-            -- only clear the slot if it is still ours: onDone below may
-            -- already have started the next animation on this frame
-            if frame._zAnim == self or frame._zAnim == ticker then frame._zAnim = nil end
-        end
-        apply(ease(t))
-        if t >= 1 and onDone then onDone() end
-    end)
-    frame._zAnim = ticker
+    local rec = { frame = frame, started = GetTime(), dur = dur, ease = ease, apply = apply, onDone = onDone,
+        Cancel = CancelAnim }
+    animN = animN + 1
+    anims[animN] = rec
+    frame._zAnim = rec
+    driver:Show()
+    return rec
 end
 
--- PopIn/PopOut scale as well as fade, and finish on the frame's OWN
--- scale - the one it had before the pop began - exactly. Not 1: the
--- config window carries a scale of its own (its +/- buttons), and every
--- open used to put it back to 100%. Not the interpolated value either: a
--- frame parked at 0.9999 scale renders its 1px borders blurry. The base
--- is kept on the frame until a pop completes, so a reopen that lands
--- mid-close starts from the true scale, not the half-shrunk one.
-local function PopBase(frame)
-    local base = frame._zPopBase or frame:GetScale() or 1
-    frame._zPopBase = base
-    return base
-end
+-- A WINDOW OPENING AND CLOSING (PopIn / PopOut; 2026-12-21). Zac, after
+-- Edit Mode's opening was rebuilt to a measured clip: "that looks so much
+-- better", "do the rest of it". A window used to fade and grow from 94 %
+-- in 0.15 s: over before the eye caught it, and growing redraws every
+-- text in the window at each step and pulls a window that is not dead
+-- centre toward its anchor. Now it fades in over POP_IN seconds while it
+-- rises POP_RISE into its place, and fades out over POP_OUT while it
+-- sinks POP_SINK; with the Motion page's "Windows open with" set to a
+-- fade, the fade alone. No scale is touched: a window keeps the size it
+-- follows (UIF_Controls, ApplyWindowScale) the whole way.
+--   By hand, like everything here: the rise is the frame's own anchors,
+-- lifted and put back. They are put back EXACTLY when the pop ends, is
+-- replaced or is stopped (rec.settle). And the frame is LET BE the
+-- moment anything else places it - a caller that anchors a window after
+-- opening it, an OnUpdate that keeps it by the mouse, the player picking
+-- it up (StartMoving): the pop then only fades, and what placed the
+-- frame has the last word. A protected frame in a fight only fades, and
+-- a fight starting puts every pop on its anchors at once.
+local POP_IN, POP_OUT, POP_RISE, POP_SINK = 0.3, 0.2, 14, 8
 
 local function PopDur(dur)
     if not MotionEnabled() then return 0 end
     return dur / MotionSpeed()
 end
 
+local function PopRises()
+    local m = ZacUIDB and ZacUIDB.motion
+    return not (m and m.window == "fade")
+end
+
+-- where the frame rests: its anchors as they are now
+local function PopRest(frame)
+    local st = { frame = frame, dy = 0 }
+    if not PopRises() or (frame.IsProtected and frame:IsProtected() and InCombatLockdown and InCombatLockdown()) then
+        st.free = true
+        return st
+    end
+    for i = 1, frame:GetNumPoints() do
+        local p, rel, rp, x, y = frame:GetPoint(i)
+        st[i] = { p, rel, rp, x or 0, y or 0 }
+    end
+    return st
+end
+-- the frame dy above its rest; let be for good once something else has placed it
+local function PopLift(st, dy)
+    if st.free then return end
+    local f = st.frame
+    local moved = f:GetNumPoints() ~= #st
+    for i = 1, #st do
+        if moved then break end
+        local p, rel, rp, x, y = f:GetPoint(i)
+        local r = st[i]
+        moved = p ~= r[1] or rel ~= r[2] or rp ~= r[3]
+            or math.abs((x or 0) - r[4]) > 0.05 or math.abs((y or 0) - (r[5] + st.dy)) > 0.05
+    end
+    if moved then
+        st.free = true
+        return
+    end
+    if dy == st.dy then return end
+    for i = 1, #st do
+        local r = st[i]
+        f:SetPoint(r[1], r[2], r[3], r[4], r[5] + dy)
+    end
+    st.dy = dy
+end
+-- picked up mid-pop: the mouse has it from here
+local function PopDragged(frame)
+    local rec = frame._zAnim
+    if rec and rec.st then rec.st.free = true end
+end
+local function PopStart(frame, st, d, easing, step, onDone)
+    if frame.StartMoving and not frame._zPopDrag then
+        frame._zPopDrag = true
+        hooksecurefunc(frame, "StartMoving", PopDragged)
+    end
+    local rec = Animate(frame, d, easing, step, onDone)
+    if rec then
+        rec.st = st
+        rec.settle = function() PopLift(st, 0) end
+    end
+end
+
+-- a fight is starting: every window still rising or sinking is put on its
+-- anchors while it still can be (one that holds secure buttons cannot be
+-- placed once the fight has begun), and only fades from here
+driver:RegisterEvent("PLAYER_REGEN_DISABLED")
+driver:SetScript("OnEvent", function()
+    for i = 1, animN do
+        local rec = anims[i]
+        if rec.st and not rec.dead then
+            PopLift(rec.st, 0)
+            rec.st.free = true
+        end
+    end
+end)
+
 local function PopIn(frame, dur)
     if not frame then return end
-    local base = PopBase(frame)
-    frame:SetAlpha(0)
-    frame:SetScale(base * 0.94)
+    Stop(frame)
+    -- (opened again while it was closing: it comes back from where it is)
+    local from = frame:IsShown() and frame:GetAlpha() or 0
+    if from >= 1 then from = 0 end
+    frame:SetAlpha(from)
     frame:Show()
-    Animate(frame, PopDur(dur or 0.15), "easeOutCubic", function(p)
-        frame:SetAlpha(p)
-        frame:SetScale(base * (0.94 + 0.06 * p))
-    end, function()
+    local d = PopDur(dur or POP_IN)
+    if d <= 0 then
         frame:SetAlpha(1)
-        frame:SetScale(base)
-        frame._zPopBase = nil
+        return
+    end
+    local st = PopRest(frame)
+    local rise = POP_RISE * (1 - from)
+    PopLift(st, -rise)
+    PopStart(frame, st, d, "easeOutCubic", function(p)
+        frame:SetAlpha(from + (1 - from) * p)
+        PopLift(st, -rise * (1 - p))
     end)
 end
 
@@ -158,17 +298,24 @@ local function PopOut(frame, dur, onDone)
         if onDone then onDone() end
         return
     end
-    local base = PopBase(frame)
-    Animate(frame, PopDur(dur or 0.1), "easeInOutQuad", function(p)
-        frame:SetAlpha(1 - p)
-        frame:SetScale(base * (1 - 0.06 * p))
-    end, function()
+    Stop(frame)
+    local from = frame:GetAlpha()
+    local st = PopRest(frame)
+    local function Gone()
+        PopLift(st, 0)
         frame:Hide()
         frame:SetAlpha(1)
-        frame:SetScale(base)
-        frame._zPopBase = nil
         if onDone then onDone() end
-    end)
+    end
+    local d = PopDur(dur or POP_OUT)
+    if d <= 0 then
+        Gone()
+        return
+    end
+    PopStart(frame, st, d, "easeInOutQuad", function(p)
+        frame:SetAlpha(from * (1 - p))
+        PopLift(st, -POP_SINK * p)
+    end, Gone)
 end
 
 -- ============================================================
@@ -664,6 +811,23 @@ function Motion.FadeTo(frame, target, spec, delay)
     return true
 end
 
+-- A frame just shown comes up over `dur` (0.18 s) instead of all at once:
+-- a dropdown's list, a right-click menu, Edit Mode's pieces. Alpha only;
+-- it ends at 1 whether or not the frame is still shown, so one hidden
+-- mid-fade is whole the next time something shows it.
+function Motion.FadeIn(frame, dur)
+    if not frame then return end
+    local d = PopDur(dur or 0.18)
+    if d <= 0 then
+        Stop(frame)
+        frame:SetAlpha(1)
+        return
+    end
+    frame:SetAlpha(0)
+    Animate(frame, d, "easeOutQuad", function(p) frame:SetAlpha(p) end)
+end
+Motion.Dur = PopDur     -- a duration as the Motion switch and speed make it (0 = at once)
+
 function Motion.FadeBusy(frame)
     return (frame and (frame._zFadeWait or frame._zAnim ~= nil)) and true or false
 end
@@ -685,9 +849,9 @@ end
 -- writes one. A new target for a channel in flight starts a fresh glide
 -- from where it is; the same target again is left alone.
 --
--- ONE DRIVER for every tween in ZacUI, an OnUpdate shown only while
--- something moves (forty plates gliding cost one script, and nothing runs
--- at rest). A frame that is hidden mid-glide jumps to its target and its
+-- ONE DRIVER for every tween in ZacUI (THE DRIVER, above: the one that
+-- steps Animate too), an OnUpdate shown only while something moves (forty
+-- plates gliding cost one script, and nothing runs at rest). A frame that is hidden mid-glide jumps to its target and its
 -- channel ends: nothing ticks unseen. spec nil / "none" / Motion off /
 -- a hidden frame = set at once (the spec's duration, delay and easing are
 -- used; its style only matters as "none"). Positions and sizes are
@@ -695,7 +859,6 @@ end
 -- nothing at all and return false - the caller decides what happens
 -- after combat (alpha has FadeTo, which is always allowed).
 local tweens = {}            -- frame -> { key -> channel }
-local driver
 -- the setters that move or size a frame (MoveTo / SizeTo), filled below;
 -- a channel using one on a protected frame is marked `secure`
 local GEO_SET = {}
@@ -728,8 +891,9 @@ local function Drive()
         end
         if live then any = true else tweens[f] = nil end
     end
-    if not any and driver then driver:Hide() end
+    return any
 end
+DriveTweens = Drive
 
 function Motion.Tween(frame, key, to, spec, get, set)
     if not (frame and key and type(set) == "function") then return false end
@@ -758,10 +922,6 @@ function Motion.Tween(frame, key, to, spec, get, set)
     ch.on, ch.from, ch.to, ch.set, ch.secure = true, cur, to, set, secure
     ch.start, ch.dur = GetTime() + s.delay / speed, dur
     ch.ease = EASE[s.easing] or EASE.easeOutQuad
-    if not driver then
-        driver = CreateFrame("Frame")
-        driver:SetScript("OnUpdate", Drive)
-    end
     driver:Show()
     return true
 end

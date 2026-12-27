@@ -148,7 +148,6 @@ local dirty = { bags = true, target = true }
 local counts = {}           -- item id -> count
 local buffs = {}            -- lower name -> aura entry (this tick)
 local debuffs = {}          -- lower name -> { icon, count, duration, expirationTime }
-local itemCD = HUD.NewItemCDTracker()
 
 local function W() return ns.WarriorHUD.Widgets end
 
@@ -228,7 +227,7 @@ local function UpdateIcon(icon, e, row)
         local n = counts[e.id] or 0
         if n <= 0 then return false end
         icon:SetIconTexture(HUD.GetItemIcon(e.id) or 134400)
-        local start, duration = itemCD.Get(e.id)
+        local start, duration = HUD.ItemCooldown(e.id)
         local cooling = duration > GCD_MAX
         local when = Val(row, "cdWhen") or "always"
         if (when == "cooldown" and not cooling) or (when == "ready" and cooling) then return false end
@@ -335,7 +334,6 @@ local function Tick()
     if dirty.bags then
         dirty.bags = false
         ScanCounts()
-        if itemCD then itemCD.MarkDirty() end
     end
     if dirty.target then dirty.target = false ScanDebuffs() end
     ScanBuffs()

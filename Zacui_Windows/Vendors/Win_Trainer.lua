@@ -531,8 +531,10 @@ local function Build()
         title = TRAINER or "Trainer",
         insetName = "ClassTrainerFrame",
         height = HEIGHT,
-        -- An addon's HideUIPanel is refused in combat; ending the session
-        -- makes Blizzard hide the frame from its own close event instead.
+        closeButton = rawget(ClassTrainerFrame, "CloseButton") or _G.ClassTrainerFrameCloseButton,
+        -- (no close button of the game's found:) an addon's HideUIPanel is
+        -- refused in combat; ending the session makes Blizzard hide the
+        -- frame from its own close event instead.
         onClose = function()
             if InCombatLockdown() and CloseTrainer then CloseTrainer()
             else HideUIPanel(ClassTrainerFrame) end

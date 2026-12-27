@@ -28,9 +28,6 @@ local CompatUnitAura     = HUD.UnitAura
 -- Container API (still needed directly here: ScanBags caches bag/slot
 -- pairs for the whole tracked-item set, a wider net than the shared
 -- per-item tracker).
-local GetContainerNumSlots_C     = HUD.GetContainerNumSlots
-local GetContainerItemID_C       = HUD.GetContainerItemID
-local GetContainerItemCooldown_C = HUD.GetContainerItemCooldown
 
 local GetSpellCooldown_C = HUD.GetSpellCooldown
 local IsUsableSpell_C    = HUD.IsUsableSpell
@@ -895,50 +892,19 @@ local function ScanBags()
         local entry = S.items[id]
         if not entry then entry = {} S.items[id] = entry end
         entry.count = GetItemCount and GetItemCount(id) or 0
-        entry.bag, entry.slot = nil, nil
     end
     for id in pairs(TRACKED_ITEMS) do
         local entry = S.items[id]
         if not entry then entry = {} S.items[id] = entry end
         entry.count = GetItemCount and GetItemCount(id) or 0
-        entry.bag, entry.slot = nil, nil
-    end
-    if not (GetContainerNumSlots_C and GetContainerItemID_C) then return end
-    for bag = 0, 4 do
-        local slots = GetContainerNumSlots_C(bag) or 0
-        for slot = 1, slots do
-            local itemId = GetContainerItemID_C(bag, slot)
-            if itemId and (TRACKED_ITEMS[itemId] or EXTRA_ITEMS[itemId]) then
-                local entry = S.items[itemId]
-                if entry and not entry.bag then
-                    entry.bag, entry.slot = bag, slot
-                end
-            end
-        end
     end
 end
 
--- Item cooldown via container slot (GetItemCooldown is retail-only).
--- The 0.1 s text tick and the 0.2 s core tick both ask; one read per
--- item per 0.2 s serves both (a cooldown's start/duration do not move
--- between reads, only the remaining time, which the caller derives).
-local itemCdCache = {}
+-- Item cooldown via its bag slot (GetItemCooldown is retail-only); where
+-- the item sits comes from ZacUI's one read of the bags (HUD.ItemCooldown).
 function WH.GetItemCD(itemId)
-    local entry = S.items[itemId]
-    if not (entry and entry.bag and GetContainerItemCooldown_C) then return 0, 0 end
-    local now = GetTime()
-    local c = itemCdCache[itemId]
-    if c and (now - c.t) < 0.2 then return c.s, c.d end
-    -- Re-check the slot still holds the item; bags may have shifted.
-    if GetContainerItemID_C and GetContainerItemID_C(entry.bag, entry.slot) ~= itemId then
-        dirty.bags = true
-        return 0, 0
-    end
-    local start, duration = GetContainerItemCooldown_C(entry.bag, entry.slot)
-    start, duration = start or 0, duration or 0
-    if not c then c = {} itemCdCache[itemId] = c end
-    c.s, c.d, c.t = start, duration, now
-    return start, duration
+    if not S.items[itemId] then return 0, 0 end
+    return HUD.ItemCooldown(itemId)
 end
 
 function WH.FirstAvailable(list)

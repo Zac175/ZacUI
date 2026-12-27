@@ -50,6 +50,22 @@
 -- Only BUTTON3/4/5 can be gated: the game can pass exactly five buttons
 -- (left, right, middle, 4, 5) through a frame.
 --
+-- ONE SNOWBALL EACH TIME IN THE AIR (snowball.oncePerAir; 2026-12-24,
+-- Zac: "any way to limit it to throwing 1 snowball currently with my ahk
+-- and im holding the key down it might throw 2 or 3 snowballs"). A held
+-- key that repeats, or a spam-clicked icon, is a run of full clicks, and
+-- every one of them in the air threw. The secure button cannot count
+-- them out: its own code has no clock, cannot see that you are falling
+-- and may not be changed from here in a fight (checked against the
+-- game's RestrictedEnvironment: no GetTime, no IsFalling). The lock and
+-- the gate can - they are ordinary frames. The moment a throw's click
+-- has run they shut again, in that same frame, and stay shut until you
+-- land; the next press finds them in the way, as on the ground. If the
+-- game says that throw did not happen (its error, or the cast failing)
+-- they open again while you are still in the air, so a held key still
+-- gets its one Snowball. A key binding or a "/click ZacUISnowball" macro
+-- goes past both, as it always has, and is not limited.
+--
 -- WHEN IT IS UP: switched on, and (by default) only inside a raid.
 -- Showing and hiding a secure button waits for the end of a fight.
 --
@@ -85,6 +101,10 @@ function SB.Cfg()
     local d = QoL.DB()
     if type(d.snowball) ~= "table" then d.snowball = {} end
     local c = d.snowball
+    -- one Snowball each time in the air: on for a setup that starts here,
+    -- off for one that was already there (it throws as it always has
+    -- until it is ticked)
+    if c.oncePerAir == nil then c.oncePerAir = (c.enabled == nil) end
     if c.enabled == nil then c.enabled = false end
     -- raidsOnly took over from naxxOnly (10-26): the same tick, any raid
     if c.raidsOnly == nil then
@@ -204,18 +224,11 @@ local ALL = { "LeftButton", "RightButton", "MiddleButton", "Button4", "Button5" 
 local STOCK = { ACTIONBUTTON = "ActionButton", MULTIACTIONBAR1BUTTON = "MultiBarBottomLeftButton",
     MULTIACTIONBAR2BUTTON = "MultiBarBottomRightButton", MULTIACTIONBAR3BUTTON = "MultiBarRightButton",
     MULTIACTIONBAR4BUTTON = "MultiBarLeftButton", BONUSACTIONBUTTON = "PetActionButton", SHAPESHIFTBUTTON = "StanceButton" }
--- the Snowball's own cooldown, read from its bag slot (Classic Era has
--- no item-ID cooldown call)
-local NumSlots = (C_Container and C_Container.GetContainerNumSlots) or GetContainerNumSlots
-local SlotItem = (C_Container and C_Container.GetContainerItemID) or GetContainerItemID
-local SlotCD = (C_Container and C_Container.GetContainerItemCooldown) or GetContainerItemCooldown
--- (a cooldown that began before this PC started: Core_Flavor's correction)
-if SlotCD and ns.CooldownFix then
-    local raw, Fix = SlotCD, ns.CooldownFix
-    SlotCD = function(bag, slot) return Fix(raw(bag, slot)) end
-end
-local cdBag, cdSlot
-local air = nil
+local air = nil                  -- the lock is open (nil: not decided yet)
+-- one Snowball each time in the air (snowball.oncePerAir)
+local spent = false              -- this time in the air has had its Snowball
+local confirmed = false          -- ... and the game has said it was thrown
+local inClick, clickErr = false, false   -- a throwing click is being handled / the game turned it down on the spot
 local watchUntil = 0
 local lastPress, saidGround, saidOther = 0, 0, 0   -- the diagnostics' clocks
 local clickedInAir = false
@@ -335,21 +348,11 @@ local function Wanted()
     return TargetListed(c)
 end
 
-local function FindSlot()
-    cdBag, cdSlot = nil, nil
-    if not (NumSlots and SlotItem) then return end
-    for b = 0, 4 do
-        for sl = 1, (NumSlots(b) or 0) do
-            if SlotItem(b, sl) == ITEM then cdBag, cdSlot = b, sl return end
-        end
-    end
-end
-
--- start, duration of the Snowball's cooldown (0, 0 when none / none carried)
+-- start, duration of the Snowball's cooldown (0, 0 when none / none
+-- carried), from its bag slot: Classic Era has no cooldown by item id, and
+-- where it sits comes from ZacUI's one read of the bags (ns.BagItems)
 local function SnowCD()
-    if not cdBag then FindSlot() end
-    if not (cdBag and SlotCD) then return 0, 0 end
-    local st, du = SlotCD(cdBag, cdSlot)
+    local st, du = ns.BagItems.Cooldown(ITEM)
     return st or 0, du or 0
 end
 
@@ -362,7 +365,6 @@ local QueueCD = ns.Coalescer(UpdateCD, 0.1)
 
 local function UpdateCount()
     if not btn then return end
-    FindSlot()
     local n = GetItemCount(ITEM) or 0
     local c = SB.Cfg()
     SB.StyleFace(btn, c, false, n)
@@ -408,15 +410,19 @@ local function LockTick()
     else
         airSince = nil
         falling = false
+        -- landed: the next time in the air has its Snowball again
+        spent, confirmed = false, false
     end
-    if falling ~= air then
-        air = falling
-        lock:EnableMouse(not falling)
-        SB.SetLock(lock, not falling, SB.Cfg().lockAnim)
+    -- open: in the air, and this time in the air has not had its Snowball
+    local open = falling and not spent
+    if open ~= air then
+        air = open
+        lock:EnableMouse(not open)
+        SB.SetLock(lock, not open, SB.Cfg().lockAnim)
     end
     if gate and gateButton then
-        -- on the ground, with the modifiers (if any) held: take the button
-        local take = (not falling) and ModsHeld()
+        -- shut, with the modifiers (if any) held: take the button
+        local take = (not open) and ModsHeld()
         if take ~= gateTaking then
             gateTaking = take
             if gate.SetMouseClickEnabled then gate:SetMouseClickEnabled(take)
@@ -429,6 +435,30 @@ local function LockTick()
         -- EXPERIMENT (snowball.rearm): the same every frame
         if take and rearm then gate:Hide() gate:Show() end
     end
+end
+
+-- This time in the air has had its Snowball: the lock and the gate shut
+-- now, not on the next frame - a held key's next press can be one frame
+-- behind this one.
+local function Spend()
+    if spent then return end
+    spent = true
+    if drv and drv:IsShown() and lock then LockTick() end
+end
+SB.Spent = function() return spent end
+
+-- the Snowball's own spell (the item's), whatever the client's language
+local function IsSnow(spellID)
+    if not spellID then return false end
+    local _, sid = GetItemSpell(ITEM)
+    if sid then return sid == spellID end
+    return GetSpellInfo(spellID) == "Snowball"
+end
+
+-- a click that can throw begins / has run (both the icon and the wide button)
+local function ClickBegins(_, _, down)
+    if down then return end
+    inClick, clickErr = true, false
 end
 
 -- The lock on (the ground) or off (the air). Without an animation it
@@ -762,7 +792,9 @@ local function ApplyGate(active)
         wide:SetAttribute("useOnKeyDown", false)
         wide:EnableMouseWheel(false)
         if wide.SetMouseMotionEnabled then wide:SetMouseMotionEnabled(false) end
+        wide:HookScript("PreClick", ClickBegins)
         wide:HookScript("PostClick", function(self, mouseButton, down)
+            if not down then inClick = false end
             -- PostClick gets the real button name (the snippet's renaming
             -- is for OnClick only); the press's modifiers are in the
             -- attribute the snippet stored them in (17:48: the "did not
@@ -859,9 +891,12 @@ Explain = function(mouseButton, down)
     watchUntil = GetTime() + 0.6
     clickedInAir = IsFalling() and true or false
     lastPress = GetTime()
+    -- thrown (the game did not turn the click down on the spot): that was
+    -- this time in the air's Snowball
+    if clickedInAir and not clickErr and SB.Cfg().oncePerAir then Spend() end
     -- the icon's lid swallows ground clicks, so a ground press came
     -- through the mouse button or a /click macro: say so
-    if not air and lastPress - saidGround > 10 then
+    if not clickedInAir and lastPress - saidGround > 10 then
         saidGround = lastPress
         Chat("Snowball: pressed while on the ground - that came from the mouse button or a /click macro, not the icon.")
     end
@@ -902,7 +937,9 @@ local function Build()
     cdFrame:SetAllPoints()
     btn:Hide()
     -- after the secure click has run: say why when nothing was thrown
+    btn:HookScript("PreClick", ClickBegins)
     btn:HookScript("PostClick", function(_, mouseButton, down)
+        if not down then inClick = false end
         if mouseButton == "RightButton" then return end
         Explain(mouseButton, down)
     end)
@@ -1023,8 +1060,18 @@ ev:RegisterEvent("UI_ERROR_MESSAGE")
 ev:RegisterEvent("UPDATE_BINDINGS")     -- the wide button copies the button's other bindings
 ev:RegisterEvent("PLAYER_TARGET_CHANGED") -- "only while targeting" (out of combat)
 ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+ev:RegisterUnitEvent("UNIT_SPELLCAST_FAILED", "player")
+ev:RegisterUnitEvent("UNIT_SPELLCAST_FAILED_QUIET", "player")
 ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
+    if event == "UNIT_SPELLCAST_FAILED" or event == "UNIT_SPELLCAST_FAILED_QUIET" then
+        -- the throw did not happen: this time in the air still has its
+        -- Snowball (not once one has been thrown: a second press that got
+        -- in behind it failing is no reason to open again)
+        if spent and not confirmed and IsSnow(a3) then spent = false end
+        return
+    end
     if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if spent and IsSnow(a3) then confirmed = true end
         -- a Snowball thrown without the button being pressed: a bar macro
         if a3 and GetSpellInfo(a3) == "Snowball" then
             local now = GetTime()
@@ -1036,12 +1083,16 @@ ev:SetScript("OnEvent", function(_, event, a1, a2, a3)
         return
     end
     if event == "UI_ERROR_MESSAGE" then
+        -- an error while the throwing click itself runs is that click's
+        if inClick then clickErr = true end
         if watchUntil > 0 and GetTime() <= watchUntil then
             watchUntil = 0
             local msg = type(a2) == "string" and a2 or (type(a1) == "string" and a1) or nil
             -- only an item's error is the Snowball's: "Not enough rage" in
             -- the same half second is Heroic Strike's (14:08)
             if msg and (msg == ERR_ITEM_COOLDOWN or msg:find("Snowball") or msg:find("[Ii]tem")) then
+                -- the throw did not happen: open again (while still in the air)
+                if spent and not confirmed then spent = false end
                 -- where you were, and whether the Snowball itself was on
                 -- cooldown: tells a real cooldown from the game refusing
                 local st, du = SnowCD()

@@ -388,6 +388,10 @@ local function Build()
         name = "ZacUITaxiWindow",
         title = Str("FLIGHT_MAP", "Flight Map"),
         width = width, height = height,
+        closeButton = rawget(TaxiFrame, "CloseButton") or _G.TaxiCloseButton,
+        -- (no close button of the game's found: leaving the flight master
+        -- makes the game close its map itself, in a fight too)
+        onClose = function() if CloseTaxiMap then CloseTaxiMap() else HideUIPanel(TaxiFrame) end end,
     })
     local function Place()
         win:ClearAllPoints()

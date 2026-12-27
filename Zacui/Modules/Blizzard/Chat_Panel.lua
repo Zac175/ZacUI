@@ -397,13 +397,7 @@ rail = {}                  -- the frame and its buttons, once built
 CP.Rail = rail
 
 local function InCombat() return InCombatLockdown and InCombatLockdown() end
-local function NotInCombat()
-    if not InCombat() then return true end
-    if UIErrorsFrame then
-        UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or "You can't do that while in combat.", 1, 0.1, 0.1)
-    end
-    return false
-end
+local NotInCombat = ns.NotInCombat
 local function OnlineFriends()
     local n = 0
     if C_FriendList and C_FriendList.GetNumOnlineFriends then

@@ -7,11 +7,16 @@
 -- colour and on/off; sct.events stores only what you changed.
 --
 -- Where the numbers come from:
---   Classic Era: the combat log, read once per event, nothing kept but
---     a short merge buffer.
+--   Classic Era: the combat log, through ZacUI's one reader (ns.CLEU):
+--     the line arrives already read, nothing kept but a short merge
+--     buffer.
 --   WoW Classic Forever: there is no combat log there. Hits and heals
 --     you take come from UNIT_COMBAT (the event the game's own floating
---     text uses); your own outgoing numbers are not available there yet.
+--     text uses). What you deal comes from UNIT_COMBAT on the mobs you
+--     are fighting (see "what you deal" below): numbers and misses, no
+--     ability names.
+--     In a fight the amounts are hidden from addons: such a line is
+--     handed to the game's own formatter (ShowHidden), never read here.
 --     Extra attacks (Windfury, Hand of Justice...) come from
 --     COMBAT_TEXT_UPDATE, which says "EXTRA_ATTACKS" - a kind the game's
 --     own text never draws.
@@ -147,10 +152,13 @@ function S.SetEvent(key, field, value, g, b)
         own[field] = value
     end
     if next(own) == nil then events[key] = nil end
+    -- (Forever listens to every unit only while a line of yours is on)
+    if S.FOREVER and S.FOREVER_OUT and S.FOREVER_OUT[key] and S.ArmEvents then S.ArmEvents() end
 end
 
 function S.ResetEvent(key)
     S.Cfg().events[key] = nil
+    if S.FOREVER and S.FOREVER_OUT and S.FOREVER_OUT[key] and S.ArmEvents then S.ArmEvents() end
 end
 
 -- ============================================================
@@ -393,9 +401,7 @@ local function Plate(kind, dGUID, amount, crit, icon)
     return PT and PT.Take and PT.Take(kind, dGUID, amount, crit, icon) or false
 end
 
-local function OnCombatLog()
-    local _, sub, _, sGUID, sName, _, _, dGUID, dName, _, _, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12 =
-        CombatLogGetCurrentEventInfo()
+local function OnCombatLog(_, sub, _, sGUID, sName, _, _, dGUID, dName, _, _, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12)
     if not me then RefreshGUIDs() end
     local fromMe, toMe = sGUID == me, dGUID == me
     local fromPet, toPet = pet ~= nil and sGUID == pet, pet ~= nil and dGUID == pet
@@ -520,37 +526,283 @@ end
 -- UNIT_COMBAT (WoW Classic Forever) - what you take
 -- ============================================================
 local secret = _G.issecretvalue
+local IsSecret = ns.IsSecret
 local UC_MISS = { DODGE = true, PARRY = true, MISS = true, BLOCK = true, ABSORB = true,
     RESIST = true, IMMUNE = true, EVADE = true, REFLECT = true, DEFLECT = true }
+local UC_LINE = { WOUND = "in_hit", HEAL = "in_heal", ENERGIZE = "n_power" }
 
-local function SecretLine(key, prefix, amount, crit)
-    -- a number we may not read can still be shown: no sums, no
-    -- thresholds, just the text
-    if not S.EventOn(key) then return end
-    local ok, text = pcall(function() return prefix .. amount end)
-    if not ok then return end
-    local r, g, b = S.EventColor(key)
-    pcall(S.Display, S.EventArea(key), text, { r = r, g = g, b = b, crit = crit })
+-- An event's format with the amount's place left to the game's own
+-- formatter ("-%a" -> "-%s"). Nothing else comes with a hidden amount
+-- (no ability, no name, no power type), so those places are dropped.
+local hiddenFmt = {}
+local function HiddenFormat(def)
+    local fmt = hiddenFmt[def.key]
+    if not fmt then
+        fmt = def.fmt:gsub("%%(%a)", function(code) return code == "a" and "\1" or "" end)
+        fmt = fmt:gsub("%%", "%%%%"):gsub("\1", "%%s"):gsub("^%s+", ""):gsub("%s+$", "")
+        hiddenFmt[def.key] = fmt
+    end
+    return fmt
 end
+
+-- A line whose amount the addon may not read: no sums, no thresholds, no
+-- short numbers - the event's colour, size, area and sound, and the
+-- amount put into the text by the game. Returns true when it was shown.
+local function ShowHidden(key, amount, crit)
+    local def = BY_KEY[key]
+    if not def or not S.EventOn(key) then return false end
+    local fmt = HiddenFormat(def)
+    local r, g, b = S.EventColor(key)
+    S.Display(S.EventArea(key), string_format(fmt, "000"), {
+        fmt = fmt, value = amount, number = true,
+        r = r, g = g, b = b, crit = crit,
+        size = S.EventSize(key), sound = S.EventSound(key), soundKey = key,
+    })
+    return true
+end
+S.ShowHiddenEvent = ShowHidden
+
+-- what UNIT_COMBAT has sent this session, for /zui combattext
+local ucHeard = { total = 0, hidden = 0 }
+S.UnitCombatHeard = ucHeard
 
 local function OnUnitCombat(unit, action, descriptor, amount)
     if unit ~= "player" then return end
-    local crit = descriptor == "CRITICAL"
-    local hidden = secret and (secret(amount) or secret(action))
-    if hidden then
-        if action == "WOUND" then SecretLine("in_hit", "-", amount, crit)
-        elseif action == "HEAL" then SecretLine("in_heal", "+", amount, crit) end
+    ucHeard.total = ucHeard.total + 1
+    -- (the kind and its flag are plain text in the game's own
+    -- description of the event; one that hid them leaves nothing to say)
+    if IsSecret(action) then return end
+    if UC_MISS[action] then
+        -- (before any look at the amount: a dodge carries one too, and in
+        -- a fight it is hidden like the rest)
+        Show("in_miss", { miss = MISS_WORD[action] or action })
         return
     end
-    if action == "WOUND" then
-        if (amount or 0) > 0 then Show("in_hit", { amount = amount, crit = crit }) end
-    elseif action == "HEAL" then
-        if (amount or 0) >= (S.Cfg().healMin or 0) then Show("in_heal", { amount = amount, crit = crit }) end
-    elseif UC_MISS[action] then
-        Show("in_miss", { miss = MISS_WORD[action] or action })
-    elseif action == "ENERGIZE" then
-        if (amount or 0) > 0 then Show("n_power", { amount = amount, power = "" }) end
+    local key = UC_LINE[action]
+    if not key then return end
+    local crit = not IsSecret(descriptor) and descriptor == "CRITICAL"
+    if IsSecret(amount) then
+        ucHeard.hidden = ucHeard.hidden + 1
+        ShowHidden(key, amount, crit)
+        return
     end
+    amount = tonumber(amount) or 0
+    if key == "in_heal" then
+        if amount >= (S.Cfg().healMin or 0) then Show("in_heal", { amount = amount, crit = crit }) end
+    elseif amount > 0 then
+        if key == "n_power" then
+            Show("n_power", { amount = amount, power = "" })
+        else
+            Show("in_hit", { amount = amount, crit = crit })
+        end
+    end
+end
+
+-- ============================================================
+-- UNIT_COMBAT on other units (WoW Classic Forever) - what you deal
+-- ============================================================
+-- The game says what happened to a unit, never who did it or with what.
+-- A hit is taken as yours when it lands on a mob you are fighting:
+--   your target (one someone else tagged only when it is on you or your
+--   pet), or a mob with a nameplate up whose target is you or your pet.
+-- Alone that is enough. In a group it also needs a sign from the game
+-- that you acted at that moment, used up by one hit:
+--   a swing of yours (PLAYER_SWING), for a physical hit or miss on your
+--   target within SWING_TIME after it;
+--   a line of your own actions in the game's Combat Log (its "My
+--   actions" filter, the default). The line's text is hidden from
+--   addons; that it arrived is not. It vouches for a hit within
+--   LINE_TIME of it.
+-- No ability names, no pet hits told apart, and in a group a groupmate's
+-- hit landing with your sign can show in place of yours: the game gives
+-- addons nothing better. (The way of reading it follows BattleText
+-- Forever's published notes, MIT; the code here is ZacUI's own.)
+S.FOREVER_OUT = { out_hit = true, out_spell = true, out_miss = true }
+local SWING_TIME, LINE_TIME = 1.2, 0.15
+local PHYSICAL = 1
+
+-- a yes that is never read from a hidden value
+local function Yes(v)
+    if IsSecret(v) then return false end
+    return v and true or false
+end
+-- UnitIsUnit, which the game may refuse to answer: true, false, or nil
+local function Same(a, b)
+    local ok, v = pcall(UnitIsUnit, a, b)
+    if not ok or IsSecret(v) then return nil end
+    return v and true or false
+end
+
+local tokenKind, targetOf = {}, {}
+local function TokenKind(unit)
+    local k = tokenKind[unit]
+    if k == nil then
+        if unit == "target" then k = "target"
+        elseif type(unit) == "string" and unit:find("^nameplate%d+$") then k = "plate"
+        else k = false end
+        tokenKind[unit] = k
+        if k then targetOf[unit] = unit .. "target" end
+    end
+    return k
+end
+
+local function OnMe(unit)
+    local tt = targetOf[unit]
+    if Same(tt, "player") == true then return true end
+    return Yes(UnitExists("pet")) and Same(tt, "pet") == true
+end
+
+local function Fighting(unit, kind)
+    if not Yes(UnitCanAttack("player", unit)) then return false end
+    if kind == "target" then
+        -- (someone else's mob that is not on you is their fight)
+        if Yes(UnitIsTapDenied(unit)) and not OnMe(unit) then return false end
+        return true
+    end
+    -- a nameplate: the target has its own event, so it is left to that
+    -- one (a hit is one line). When the game will not say whether this
+    -- plate is the target, a missing line is better than a doubled one.
+    if Same(unit, "target") ~= false then return false end
+    return OnMe(unit)
+end
+
+-- signs that you acted: times, oldest first
+local swings, lines = {}, {}
+local outHeard = { hits = 0, shown = 0, swings = 0, lines = 0, noSign = 0 }
+S.ForeverOutHeard = outHeard
+
+local function Take(list, at, before, after)
+    for i = 1, #list do
+        local d = at - list[i]
+        if d >= -after and d <= before then
+            table.remove(list, i)
+            return true
+        end
+    end
+    return false
+end
+local function Prune(list, now)
+    while list[1] and now - list[1] > SWING_TIME do table.remove(list, 1) end
+end
+
+local function Vouched(h)
+    if h.kind == "target" and h.physical and Take(swings, h.at, SWING_TIME, 0) then return true end
+    return Take(lines, h.at, LINE_TIME, LINE_TIME)
+end
+
+local function ShowOut(h)
+    outHeard.shown = outHeard.shown + 1
+    if h.miss then
+        Show("out_miss", { miss = h.miss })
+        return
+    end
+    local key = h.physical and "out_hit" or "out_spell"
+    if IsSecret(h.amount) then
+        ShowHidden(key, h.amount, h.crit)
+        return
+    end
+    local amount = tonumber(h.amount) or 0
+    if amount > 0 then
+        Show(key, { amount = amount, crit = h.crit })
+    else
+        -- (a hit that did nothing: the flag says how, else it missed)
+        Show("out_miss", { miss = MISS_WORD[h.flag] or MISS_WORD.MISS })
+    end
+end
+
+-- this frame's hits, worked out when the frame is over so a sign that
+-- arrives just behind its hit still counts
+local hits, hitN, resolveDue = {}, 0, false
+local function ResolveHits()
+    resolveDue = false
+    local now = GetTime()
+    local grouped = Yes(IsInGroup())
+    local groupOn = S.Cfg().groupHits ~= false
+    for i = 1, hitN do
+        local h = hits[i]
+        if not grouped then
+            ShowOut(h)
+        elseif groupOn and Vouched(h) then
+            ShowOut(h)
+        else
+            outHeard.noSign = outHeard.noSign + 1
+        end
+        h.amount = nil
+    end
+    hitN = 0
+    Prune(swings, now)
+    Prune(lines, now)
+end
+S.ResolveForeverHits = ResolveHits
+
+local function OnUnitHit(unit, action, flag, amount, school)
+    local kind = TokenKind(unit)
+    if not kind then return end
+    if IsSecret(action) then return end
+    local miss = UC_MISS[action] and (MISS_WORD[action] or action) or nil
+    if not miss and action ~= "WOUND" then return end
+    if not Fighting(unit, kind) then return end
+    outHeard.hits = outHeard.hits + 1
+    hitN = hitN + 1
+    local h = hits[hitN]
+    if not h then
+        h = {}
+        hits[hitN] = h
+    end
+    h.kind, h.miss, h.amount, h.at = kind, miss, amount, GetTime()
+    h.flag = (not IsSecret(flag)) and flag or nil
+    h.crit = h.flag == "CRITICAL"
+    -- (a school the game hides or leaves out reads as physical)
+    h.physical = IsSecret(school) or school == nil or school == 0 or school == PHYSICAL
+    if not resolveDue then
+        resolveDue = true
+        C_Timer.After(0, ResolveHits)
+    end
+end
+
+local function OnSwing()
+    local now = GetTime()
+    Prune(swings, now)
+    swings[#swings + 1] = now
+    outHeard.swings = outHeard.swings + 1
+end
+
+local OLDEST = _G.Enum and _G.Enum.CombatLogMessageOrder and _G.Enum.CombatLogMessageOrder.Oldest or 1
+local function OnLogLine(_, _, _, _, order)
+    -- (the text is never looked at; a refill of old lines is not an action)
+    if not IsSecret(order) and order == OLDEST then return end
+    local now = GetTime()
+    Prune(lines, now)
+    lines[#lines + 1] = now
+    outHeard.lines = outHeard.lines + 1
+end
+
+-- The game stops making its Combat Log lines while that window is
+-- hidden; an addon may ask for them again. Asked for only in a group
+-- (alone no sign is needed), and put back when the text is switched off.
+local askedLines = false
+local function KeepLines(want)
+    local CL = _G.C_CombatLog
+    if not (CL and CL.SetFilteredEventsEnabled and CL.AreFilteredEventsEnabled) then return end
+    local ok, on = pcall(CL.AreFilteredEventsEnabled)
+    if not ok or IsSecret(on) then return end
+    if want then
+        if not on then
+            askedLines = pcall(CL.SetFilteredEventsEnabled, true) or askedLines
+        end
+    elseif askedLines then
+        askedLines = false
+        local window = _G.COMBATLOG
+        local shown = window and window.IsShown and window:IsShown()
+        if on and not shown then pcall(CL.SetFilteredEventsEnabled, false) end
+    end
+end
+
+local function OutgoingOn()
+    return S.EventOn("out_hit") or S.EventOn("out_spell") or S.EventOn("out_miss")
+end
+local function WantLines()
+    return S.IsOn() and OutgoingOn() and S.Cfg().groupHits ~= false and Yes(IsInGroup())
 end
 
 -- ============================================================
@@ -583,14 +835,9 @@ local function OnCombatText(kind)
         local ok, a = pcall(get)
         if ok then n = a end
     end
-    if n ~= nil and secret and secret(n) then
-        -- a count we may not read is shown as it is, or left out
-        if not S.EventOn("n_extra") then return end
-        local ok, text = pcall(function() return "+" .. n .. " extra attack" end)
-        if not ok then text = "Extra attack" end
-        local r, g, b = S.EventColor("n_extra")
-        pcall(S.Display, S.EventArea("n_extra"), text, { r = r, g = g, b = b,
-            size = S.EventSize("n_extra"), sound = S.EventSound("n_extra"), soundKey = "n_extra" })
+    if IsSecret(n) then
+        -- a count we may not read: the game puts it into the line
+        ShowHidden("n_extra", n)
         return
     end
     Show("n_extra", { amount = tonumber(n) or 1 })
@@ -604,6 +851,14 @@ function S.CombatTextReport()
             .. "Extra attacks (Windfury) is " .. (S.EventOn("n_extra") and "on." or "OFF: tick it in Combat Text, Events."))
         return
     end
+    P(string_format("Combat text: hits, heals and misses on you heard from the game this session: %d "
+        .. "(%d with the amount hidden). Hits you take are %s, heals %s, misses %s.",
+        ucHeard.total, ucHeard.hidden, S.EventOn("in_hit") and "on" or "OFF",
+        S.EventOn("in_heal") and "on" or "OFF", S.EventOn("in_miss") and "on" or "OFF"))
+    P(string_format("Combat text: your hits: %d heard on mobs you are fighting, %d shown, %d left out in a group "
+        .. "with no sign they were yours. Signs this session: %d swings, %d Combat Log lines. In a group: %s.",
+        outHeard.hits, outHeard.shown, outHeard.noSign, outHeard.swings, outHeard.lines,
+        S.Cfg().groupHits ~= false and "on" or "OFF"))
     P("Combat text: scrolling text " .. (S.IsOn() and "on" or "OFF") .. ", extra attacks (Windfury) "
         .. (S.EventOn("n_extra") and "on" or "OFF") .. ". Kinds the game has sent this session:")
     if #heardOrder == 0 then
@@ -670,37 +925,59 @@ end
 -- EVENTS
 -- ============================================================
 local ev = CreateFrame("Frame")
-local cleuOn = false
+local CLEU_KEY = "SBT"
 
 local function Arm()
     local on = S.IsOn()
-    -- the combat log only exists on Classic Era; registering it on
-    -- Forever is an error
+    -- the combat log only exists on Classic Era. ns.CLEU is ZacUI's one
+    -- reader of it: every line is read once there and handed to whoever
+    -- asked, so the text costs no second read next to the meter, the
+    -- crosshair or the raid mods.
     if not S.FOREVER then
-        if on and not cleuOn then
-            ev:RegisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-            cleuOn = true
-        elseif not on and cleuOn then
-            ev:UnregisterEvent("COMBAT_LOG_EVENT_UNFILTERED")
-            cleuOn = false
-        end
+        if on then ns.CLEU.On(CLEU_KEY, "*", OnCombatLog) else ns.CLEU.Off(CLEU_KEY) end
     else
-        if on then ev:RegisterUnitEvent("UNIT_COMBAT", "player") else ev:UnregisterEvent("UNIT_COMBAT") end
+        -- every unit while a line of what you deal is on, else you alone
+        local out = on and OutgoingOn()
+        ev:UnregisterEvent("UNIT_COMBAT")
+        if out then ev:RegisterEvent("UNIT_COMBAT")
+        elseif on then ev:RegisterUnitEvent("UNIT_COMBAT", "player") end
+        for _, e in ipairs({ "PLAYER_SWING", "COMBAT_LOG_MESSAGE", "GROUP_ROSTER_UPDATE" }) do
+            if out then pcall(ev.RegisterEvent, ev, e) else pcall(ev.UnregisterEvent, ev, e) end
+        end
+        KeepLines(WantLines())
         -- (pcall: an event name a client does not know is an error)
         if on then pcall(ev.RegisterEvent, ev, "COMBAT_TEXT_UPDATE") else pcall(ev.UnregisterEvent, ev, "COMBAT_TEXT_UPDATE") end
+        -- COMBAT_TEXT_UPDATE is sent for one unit, the one the game's own
+        -- floating text names when it loads. With that text off nobody
+        -- has named one, so the player is named here - never over a unit
+        -- that is already set (the game's text swaps it in a vehicle).
+        local CT = on and _G.C_CombatText
+        if CT and CT.SetActiveUnit and CT.GetActiveUnit then
+            local okU, cur = pcall(CT.GetActiveUnit)
+            if okU and cur == nil then pcall(CT.SetActiveUnit, "player") end
+        end
     end
 end
 S.ArmEvents = Arm
 
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:SetScript("OnEvent", function(self, event, ...)
-    if event == "COMBAT_LOG_EVENT_UNFILTERED" then
-        OnCombatLog()
-    elseif event == "UNIT_COMBAT" then
-        OnUnitCombat(...)
+    if event == "UNIT_COMBAT" then
+        -- (fires for every unit token while what you deal is on: one
+        -- compare, one table lookup, and out for all but a few)
+        local unit = ...
+        if IsSecret(unit) then return end
+        if unit == "player" then OnUnitCombat(...) else OnUnitHit(...) end
+    elseif event == "PLAYER_SWING" then
+        OnSwing()
+    elseif event == "COMBAT_LOG_MESSAGE" then
+        OnLogLine(...)
+    elseif event == "GROUP_ROSTER_UPDATE" then
+        KeepLines(WantLines())
     elseif event == "COMBAT_TEXT_UPDATE" then
         OnCombatText(...)
     elseif event == "PLAYER_REGEN_DISABLED" then
+        if S.FOREVER then KeepLines(WantLines()) end
         Show("n_combat_in", {})
     elseif event == "PLAYER_REGEN_ENABLED" then
         Show("n_combat_out", {})

@@ -639,26 +639,12 @@ local function NewWindow(A)
         SyncTabs()
     end
 
-    -- THE X, SECURELY, and the tabs. Built together and only out of
-    -- combat: the first secure child is what makes the window protected.
+    -- THE TABS, SECURELY. Built only out of combat: the first secure
+    -- child is what makes the window protected. (The X needs none of
+    -- this: it is the game's own close button, Kit.AdoptClose.)
     local function BuildSecure()
         if W.secureBuilt or InCombatLockdown() or not win then return end
         W.secureBuilt = true
-        local blizzClose = _G[A.closeName]
-        if blizzClose then
-            local sx = CreateFrame("Button", nil, win.titleBar, "SecureActionButtonTemplate")
-            sx:SetAllPoints(win.closeButton)
-            sx:SetFrameLevel(win.closeButton:GetFrameLevel() + 2)
-            sx:SetAttribute("useOnKeyDown", false)
-            sx:RegisterForClicks("AnyUp")
-            sx:SetAttribute("type", "click")
-            sx:SetAttribute("clickbutton", blizzClose)
-            local x = win.closeButton
-            sx:SetScript("OnEnter", function() x._zHot = true; x:_zPaint() end)
-            sx:SetScript("OnLeave", function() x._zHot = nil; x:_zPaint() end)
-            x:EnableMouse(false)
-            W.secureX = sx
-        end
         BuildTabs()
     end
 
@@ -1152,10 +1138,10 @@ local function NewWindow(A)
             title = A.title,
             insetName = A.hostName,
             width = WIN_W,
-            -- Only until the secure X exists (out of combat), which then
-            -- sits over this one and clicks Blizzard's close button. An
-            -- addon's HideUIPanel is refused in combat, so a fight ends
-            -- the session instead and Blizzard's close event hides it.
+            closeButton = _G[A.closeName] or rawget(host, "CloseButton"),
+            -- (no close button of the game's found:) an addon's HideUIPanel
+            -- is refused in combat, so a fight ends the session instead
+            -- and Blizzard's close event hides it.
             onClose = function()
                 if InCombatLockdown() then A.EndSession() else HideUIPanel(host) end
             end,

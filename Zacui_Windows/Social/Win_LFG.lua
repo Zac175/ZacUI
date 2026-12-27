@@ -1685,13 +1685,27 @@ local function Leftovers()
     return t
 end
 
+-- The game's close button of this window. Classic Era gives it no name
+-- and no key: it is the one button on the window that has no name (the
+-- two tabs have theirs).
+local function GameClose()
+    local f = LFGParentFrame
+    local c = rawget(f, "CloseButton")
+    if type(c) == "table" then return c end
+    for _, child in ipairs({ f:GetChildren() }) do
+        if child.IsObjectType and child:IsObjectType("Button") and child.GetName and not child:GetName() then
+            return child
+        end
+    end
+end
+
 local function Build()
     if win then return win end
     win = Kit.Cover(LFGParentFrame, {
         name = "ZacUILFGWindow",
         title = Str("LFG_TITLE", "Looking For Group"),
         insetName = "LFGParentFrame",
-        onClose = function() HideUIPanel(LFGParentFrame) end,
+        closeButton = GameClose(),
     })
     win.Reanchor = function() ns.AnchorPanel(win, LFGParentFrame, Inset()) end
     win.Reanchor()

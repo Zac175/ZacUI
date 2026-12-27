@@ -87,18 +87,19 @@ end
 -- Side by side (x), for the settings preview strip: the page sizes the
 -- canvas to whatever the plates draw.
 -- facts: what NP.UpdateColor reads instead of the unit (combat, tanking,
--- status, pct, grouped, otherTank, isPlayer, class, tapped, reaction)
+-- status, pct, grouped, otherTank, isPlayer, class, tapped, reaction);
+-- tank: what the tank check says of who the mob is on ("tank" / "not")
 S.SCENES = {
     -- a mob you are fighting, not your target; a second one under the
     -- cursor, about to change hands
     enemy = {
         { name = "Deathknight Captain", level = 61, hp = 62, mark = 8, combat = true,
           facts = { combat = true, status = 0, pct = 45, grouped = true },
-          threat = { pct = 45 }, targetName = "Zaccw", targetClass = "WARRIOR",
+          threat = { pct = 45 }, targetName = "Zaccw", targetClass = "WARRIOR", tank = "tank",
           debuffs = true, pack = true, auras = true, x = -105, y = 0 },
         { name = "Skeletal Smith", level = 60, hp = 88, combat = true, hover = true,
           facts = { combat = true, status = 1, pct = 92, grouped = true },
-          threat = { pct = 92 }, targetName = "Zacp", targetClass = "PALADIN",
+          threat = { pct = 92 }, targetName = "Zacp", targetClass = "PALADIN", tank = "not",
           quest = true, x = 105, y = 0 },
     },
     -- your target (with the BT/WW row) and the
@@ -107,11 +108,11 @@ S.SCENES = {
         { name = "Deathknight Captain", level = 61, hp = 62, mark = 8, combat = true,
           target = true, anyTarget = true,
           facts = { combat = true, status = 0, pct = 45, grouped = true },
-          threat = { pct = 45 }, targetName = "Zaccw", targetClass = "WARRIOR",
+          threat = { pct = 45 }, targetName = "Zaccw", targetClass = "WARRIOR", tank = "not",
           debuffs = true, pack = true, auras = true, row = true, x = -110, y = 0 },
         { name = "Skeletal Smith", level = 60, hp = 88, combat = true, anyTarget = true,
           facts = { combat = true, status = 0, pct = 30, grouped = true },
-          threat = { pct = 30 }, targetName = "Zacp", targetClass = "PALADIN",
+          threat = { pct = 30 }, targetName = "Zacp", targetClass = "PALADIN", tank = "tank",
           x = 110, y = 0 },
     },
     -- the three cast bar colours: a cast, a channel, one that can't be
@@ -240,7 +241,7 @@ function S.Fill(f, s, animate, castEntrance)
     -- the mob's target, the target box / arrows, the quest mark
     local tr, tg, tb = ClassRGB(s.targetClass)
     NP.FillExtras(f, s.target and true or false, s.combat and s.targetName or nil, tr, tg, tb,
-        s.quest and not f.isFriend)
+        s.quest and not f.isFriend, s.tank)
 
     -- a cast, looping
     local c = s.cast

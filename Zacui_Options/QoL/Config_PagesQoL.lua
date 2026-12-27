@@ -1683,6 +1683,11 @@ local function SnowballTab(L, QoL)
         .. "mouse is held back by the lock (the game gives macros no way to know you are "
         .. "falling).")
     BindCheck(L, sc, "raidsOnly", "  ... only in raids", nil)
+    BindCheck(L, sc, "oncePerAir", "  ... one Snowball each time you are in the air",
+        "After a throw the button locks again until you land, so a key held down (or the icon "
+        .. "clicked many times) throws one Snowball a jump, not two or three. If the game "
+        .. "refuses the throw it opens again while you are still in the air. A key binding or a "
+        .. "/click ZacUISnowball macro goes past the lock and is not limited.")
     BindCheck(L, sc, "chatty", "  ... explain in chat",
         "Chat lines on why a throw did not happen (locked on the ground, no Snowballs, the game's own error), "
         .. "and what a press of the mouse button did. Off by default.")

@@ -163,9 +163,6 @@ local function RealScale(e)
     local vs = ref and ref.GetEffectiveScale and ref:GetEffectiveScale() or 1
     local us = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
     if not (vs and vs > 0) then vs = 1 end
-    -- the window's resting scale, not where its opening pop is right now
-    local ws = window and window.GetScale and window:GetScale()
-    if ws and ws > 0 and window._zPopBase then vs = vs / ws * window._zPopBase end
     local k = 1
     if e and e.spec and type(e.spec.gameScale) == "function" then
         local ok, v = pcall(e.spec.gameScale, e.P)

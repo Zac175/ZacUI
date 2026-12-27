@@ -245,6 +245,25 @@ local DEFAULTS = {
         castTargetName = true, -- "Cast Target on Spell Name"
         questIcon = true,      -- "Extra Quest Icon"
     },
+    -- the tank check (NP_TankCheck): the name of who a mob is on, under
+    -- the bar, says whether that is a tank
+    tankCheck = {
+        enabled = true,
+        mark = true,                       -- a shield before a tank's name
+        warn = true,                       -- a sword before anyone else's, the name in notColor
+        words = true,                      -- ... and NOT A TANK after it on your target
+        pulse = true,                      -- ... which pulses
+        flags = true,                      -- a tank: the raid's Main Tank mark, or the tank role
+        told = true,                       -- a tank, or not one: what their own ZacUI or Readycheck says
+        seen = true,                       -- a tank: seen tanking in the last five minutes
+        learned = true,                    -- a tank, or not one: what earlier nights showed
+        names = "",                        -- a tank: these players (comma between each)
+        never = "",                        -- never a tank: these players
+        tankIcon = "INV_Shield_06",        -- the game's own icons (NP_TankCheck's two lists)
+        notIcon = "INV_Sword_27",
+        iconSize = 12,
+        notColor  = { 0.996, 0.298, 0.310 },
+    },
     -- castAlerts: [spellID] = {r,g,b} bar color override while that
     -- spell is cast (the native form of the profile's cast-alert
     -- script tiers, whose retail spell lists are dead on era).
@@ -1777,6 +1796,8 @@ function NP.RefreshAll()
     -- plate keep a layout from before it
     seeded = nil
     layoutEpoch = layoutEpoch + 1
+    -- (the tank check's own list and its combat log listener follow the switches)
+    if NP.Tanks then NP.Tanks.Changed() end
     if not NP.enabled then return end
     NP.ApplyCVars()
     for unit, f in pairs(active) do

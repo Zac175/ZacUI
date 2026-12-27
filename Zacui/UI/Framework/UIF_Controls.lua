@@ -991,6 +991,97 @@ local function FadeStep(self, dt)
     self:_zPaint()
     if p == want then self:SetScript("OnUpdate", nil) end
 end
+-- A HOVER THAT FADES, for every control whose paint picks its colours by
+-- _zHot (2026-12-20: the plate buttons faded, FadeHover above; checkboxes,
+-- sliders, dropdowns, the scroll thumb, the close X and colour swatches
+-- switched at once). UI.HoverPaint(host) in place of host:_zPaint() when
+-- _zHot changes: it notes how every texture and text of the control (and
+-- of its child frames) is drawn, paints the new look, and brings each one
+-- that changed from the old colour to the new over a tenth of a second,
+-- on the motion driver. The paint itself is untouched. A region somebody
+-- else repaints meanwhile (a click, a value) is left to them from then on.
+-- Motion off, or the control not on screen: painted at once.
+local HOVER_SPEC = { style = "fade", duration = 0.1, delay = 0, easing = "easeOutQuad" }
+local function Look(r, text)
+    local cr, cg, cb, ca
+    if text then cr, cg, cb, ca = r:GetTextColor() else cr, cg, cb, ca = r:GetVertexColor() end
+    return cr or 1, cg or 1, cb or 1, ca or 1, r:GetAlpha() or 1
+end
+local function SetLook(r, text, cr, cg, cb, ca, al)
+    if text then r:SetTextColor(cr, cg, cb, ca) else r:SetVertexColor(cr, cg, cb, ca) end
+    r:SetAlpha(al)
+end
+local function Regions(f, out)
+    local n = select("#", f:GetRegions())
+    for i = 1, n do
+        local r = select(i, f:GetRegions())
+        local kind = r.GetObjectType and r:GetObjectType()
+        if kind == "Texture" then out[#out + 1] = { r, false }
+        elseif kind == "FontString" then out[#out + 1] = { r, true } end
+    end
+end
+local function HoverGet(f) return f._zHoverP or 1 end
+local function HoverSet(f, p)
+    f._zHoverP = p
+    local moves = f._zHoverMoves
+    if not moves then return end
+    for i = 1, #moves do
+        local m = moves[i]
+        if not m.dead then
+            local r, text, last, to, from = m.r, m.text, m.last, m.to, m.from
+            local a1, a2, a3, a4, a5 = Look(r, text)
+            if math.abs(a1 - last[1]) > 0.004 or math.abs(a2 - last[2]) > 0.004 or math.abs(a3 - last[3]) > 0.004
+                or math.abs(a4 - last[4]) > 0.004 or math.abs(a5 - last[5]) > 0.004 then
+                m.dead = true       -- (repainted by its owner: theirs now)
+            elseif p >= 1 then
+                SetLook(r, text, to[1], to[2], to[3], to[4], to[5])
+                m.dead = true
+            else
+                for k = 1, 5 do last[k] = from[k] + (to[k] - from[k]) * p end
+                SetLook(r, text, last[1], last[2], last[3], last[4], last[5])
+                -- (as the client hands it back)
+                last[1], last[2], last[3], last[4], last[5] = Look(r, text)
+            end
+        end
+    end
+    if p >= 1 then f._zHoverMoves = nil end
+end
+function UI.HoverPaint(host, paint)
+    paint = paint or host._zPaint
+    if not paint then return end
+    local M = ns.Motion
+    if not (M and M.Dur and M.Dur(0.1) > 0 and host:IsVisible()) then
+        if M then M.TweenStop(host, "hover") end
+        return paint(host)
+    end
+    local regs = {}
+    Regions(host, regs)
+    local nk = select("#", host:GetChildren())
+    for i = 1, nk do Regions((select(i, host:GetChildren())), regs) end
+    local was = {}
+    for i = 1, #regs do was[i] = { Look(regs[i][1], regs[i][2]) } end
+    -- (a fade still on its way ends here: the new one starts from how it
+    -- looks now)
+    host._zHoverMoves = nil
+    M.TweenStop(host, "hover")
+    paint(host)
+    local moves = {}
+    for i = 1, #regs do
+        local r, text, w = regs[i][1], regs[i][2], was[i]
+        local n1, n2, n3, n4, n5 = Look(r, text)
+        if math.abs(n1 - w[1]) > 0.004 or math.abs(n2 - w[2]) > 0.004 or math.abs(n3 - w[3]) > 0.004
+            or math.abs(n4 - w[4]) > 0.004 or math.abs(n5 - w[5]) > 0.004 then
+            SetLook(r, text, w[1], w[2], w[3], w[4], w[5])
+            moves[#moves + 1] = { r = r, text = text, from = w, to = { n1, n2, n3, n4, n5 },
+                last = { Look(r, text) } }
+        end
+    end
+    if #moves == 0 then return end
+    host._zHoverMoves = moves
+    host._zHoverP = 0
+    M.Tween(host, "hover", 1, HOVER_SPEC, HoverGet, HoverSet)
+end
+
 function UI.FadeHover(f)
     f:HookScript("OnEnter", function(self)
         self._zHot = true
@@ -1218,8 +1309,8 @@ function UI.CloseX(parent, size, onClick)
         self._zA:SetVertexColor(c.r, c.g, c.b, 1)
         self._zB:SetVertexColor(c.r, c.g, c.b, 1)
     end
-    b:HookScript("OnEnter", function(self) self._zHot = true; self:_zPaint() end)
-    b:HookScript("OnLeave", function(self) self._zHot = nil; self:_zPaint() end)
+    b:HookScript("OnEnter", function(self) self._zHot = true UI.HoverPaint(self) end)
+    b:HookScript("OnLeave", function(self) self._zHot = nil UI.HoverPaint(self) end)
     if onClick then b:SetScript("OnClick", onClick) end
     b:_zPaint()
     return b
@@ -1384,8 +1475,8 @@ function UI.Checkbox(parent, label, checked, onToggle, opts)
         if r then self:_zFit(r) end
     end
 
-    host:HookScript("OnEnter", function(self) self._zHot = true; self:_zPaint() end)
-    host:HookScript("OnLeave", function(self) self._zHot = nil; self:_zPaint() end)
+    host:HookScript("OnEnter", function(self) self._zHot = true UI.HoverPaint(self) end)
+    host:HookScript("OnLeave", function(self) self._zHot = nil UI.HoverPaint(self) end)
     host:SetScript("OnClick", function(self)
         local now = not self._zChecked
         self:SetChecked(now)
@@ -1714,8 +1805,8 @@ local function SetSlider(parent, opts)
         local _ = off
     end
     box._zPaint = function() host:_zPaint() end
-    slider:HookScript("OnEnter", function() host._zHot = true host:_zPaint() end)
-    slider:HookScript("OnLeave", function() host._zHot = nil host:_zPaint() end)
+    slider:HookScript("OnEnter", function() host._zHot = true UI.HoverPaint(host) end)
+    slider:HookScript("OnLeave", function() host._zHot = nil UI.HoverPaint(host) end)
     slider:HookScript("OnMouseDown", function() host._zDrag = true host:_zPaint() end)
     slider:HookScript("OnMouseUp", function() host._zDrag = nil host:_zPaint() end)
     if slider.EnableMouseWheel then
@@ -1945,8 +2036,8 @@ function UI.Slider(parent, opts)
         value:_zPaint()
         if label then label:_zPaint() end
     end
-    slider:HookScript("OnEnter", function() host._zHot = true host:_zPaint() end)
-    slider:HookScript("OnLeave", function() host._zHot = nil host:_zPaint() end)
+    slider:HookScript("OnEnter", function() host._zHot = true UI.HoverPaint(host) end)
+    slider:HookScript("OnLeave", function() host._zHot = nil UI.HoverPaint(host) end)
     slider:HookScript("OnMouseDown", function() host._zDrag = true host:_zPaint() end)
     slider:HookScript("OnMouseUp", function() host._zDrag = nil host:_zPaint() end)
     -- THE WHEEL, ONE RULE EVERYWHERE: with Shift held it moves the slider
@@ -2259,6 +2350,7 @@ function UI.Dropdown(parent, opts)
             menu:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -2)
         end
         menu:Show()
+        ns.Motion.FadeIn(menu)
         arrow:SetTexCoord(0, 1, 1, 0)
         open = true
         UI._openDropdown = self
@@ -2274,8 +2366,8 @@ function UI.Dropdown(parent, opts)
             for _, t in ipairs(self._zBorder) do t:SetVertexColor(1, 1, 1, S.DD_BRD_A) end
         end
         menu:_zPaint()
-        dd:HookScript("OnEnter", function(self) self._zHot = true self:_zPaint() end)
-        dd:HookScript("OnLeave", function(self) self._zHot = nil self:_zPaint() end)
+        dd:HookScript("OnEnter", function(self) self._zHot = true UI.HoverPaint(self) end)
+        dd:HookScript("OnLeave", function(self) self._zHot = nil UI.HoverPaint(self) end)
     end
     dd._zPaint = function(self)
         if look then
@@ -2305,6 +2397,13 @@ function UI.CloseAllDropdowns()
         if menu:IsShown() and menu._zClose then pcall(menu._zClose) end
     end
     UI._openDropdown = nil
+end
+-- a dropdown list or a right-click menu is up
+function UI.AnyMenuOpen()
+    for _, menu in ipairs(openMenus) do
+        if menu:IsShown() then return true end
+    end
+    return false
 end
 
 -- ============================================================
@@ -2537,6 +2636,7 @@ CtxShow = function(items, opts)
         m:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / scale - 4, y / scale + 4)
     end
     m:Show()
+    ns.Motion.FadeIn(m)
     return m
 end
 UI.ContextMenu = CtxShow
@@ -2988,8 +3088,8 @@ function UI.ScrollArea(parent, opts)
         end)
     end
     bar:EnableMouse(true)
-    bar:HookScript("OnEnter", function() bar._zHot = true PaintThumb() end)
-    bar:HookScript("OnLeave", function() bar._zHot = nil PaintThumb() end)
+    bar:HookScript("OnEnter", function() bar._zHot = true UI.HoverPaint(bar, PaintThumb) end)
+    bar:HookScript("OnLeave", function() bar._zHot = nil UI.HoverPaint(bar, PaintThumb) end)
     bar:HookScript("OnMouseDown", function() bar._zDrag = true PaintThumb() end)
     bar:HookScript("OnMouseUp", function() bar._zDrag = nil PaintThumb() end)
 
@@ -3593,8 +3693,8 @@ function UI.Swatch(parent, cat, key, onChange)
             PaintBox(self)
             for _, t in ipairs(self._zBorder) do t:SetVertexColor(1, 1, 1, self._zHot and 1 or 0.85) end
         end
-        sw:HookScript("OnEnter", function(self) self._zHot = true self:_zPaint() end)
-        sw:HookScript("OnLeave", function(self) self._zHot = nil self:_zPaint() end)
+        sw:HookScript("OnEnter", function(self) self._zHot = true UI.HoverPaint(self) end)
+        sw:HookScript("OnLeave", function(self) self._zHot = nil UI.HoverPaint(self) end)
     end
 
     sw:SetScript("OnClick", function(self)
@@ -4918,8 +5018,7 @@ function ns.WindowScale()
 end
 local followers = setmetatable({}, { __mode = "k" })
 local function ApplyWindowScale(f)
-    -- (mid-pop the frame is between two scales: the pop ends on its base)
-    if not followers[f] or f._zPopBase then return end
+    if not followers[f] then return end
     local v = ns.WindowScale()
     -- a window that is a child of a scaled one is sized against the
     -- screen, not twice
@@ -4941,8 +5040,6 @@ function UI.FollowsWindowScale(f) return followers[f] == true end
 -- the settings window's -/+ : what is on screen follows at once
 function ns.RescaleWindows()
     for f in pairs(followers) do
-        -- (one in the middle of its pop finishes it as it began; its next
-        -- opening takes the new scale)
         if f.IsShown and f:IsShown() then ApplyWindowScale(f) end
     end
 end
@@ -4953,17 +5050,14 @@ function UI.OpenWindow(f)
     -- that lands mid-close - click the X, type /zui, and nothing happens.
     -- An in-flight animation means "not settled", not "already open".
     if f:IsShown() and not f._zAnim then return end
-    ns.StopAnim(f)
-    -- (the scale it follows, before the pop takes its base from it)
-    if followers[f] then
-        f._zPopBase = nil
-        ApplyWindowScale(f)
-    end
-    ns.PopIn(f, 0.15)
+    -- (the scale it follows: its OnShow sets it, but one opened again
+    -- mid-close is shown already)
+    ApplyWindowScale(f)
+    ns.PopIn(f)
 end
 
 function UI.CloseWindow(f)
-    PopOut(f, 0.1)
+    PopOut(f)
 end
 
 UI.M, UI.F = M, F

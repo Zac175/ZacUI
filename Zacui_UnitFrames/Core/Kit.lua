@@ -1047,11 +1047,11 @@ function K.Apply(frame)
         frame:SetSize(G.w, G.h)
         if G.hit and frame.SetHitRectInsets then pcall(frame.SetHitRectInsets, frame, G.hit[1], G.hit[2], G.hit[3], G.hit[4]) end
     end
-    -- ZacUI's box steps back: no backdrop at all, so a later border tint
+    -- ZacUI's box steps back: no fill and no border, so a later border tint
     -- (the dispel highlight) has nothing to colour. Every restyle lays the
-    -- frame's own backdrop first (LeanRestyle, the preview's Style), so
-    -- ZacUI's look gets it back on its own.
-    if frame.SetBackdrop then pcall(frame.SetBackdrop, frame, nil) end
+    -- frame's own box first (LeanRestyle, the preview's Style), so ZacUI's
+    -- look gets it back on its own.
+    ns.UI:FrameBoxOff(frame)
 
     local base = frame:GetFrameLevel()
     local af = ArtFrame(frame)

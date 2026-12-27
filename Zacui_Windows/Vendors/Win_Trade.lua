@@ -24,8 +24,8 @@
 --                   "will not be traded" slot; shift / ctrl-click as above
 --   Trade           AcceptTrade, disabled whenever Blizzard's is (more
 --                   money typed than you have, already accepted)
---   Cancel          Blizzard's cancel: takes back an accept first, then
---                   closes the trade
+--   Cancel          as Blizzard's cancel: takes back an accept first, then
+--                   ends the trade (works in combat, as the X does)
 
 local ADDON_NAME = ...
 -- Zacui_Windows is a part of ZacUI: one namespace, published by Core_Boot.
@@ -380,8 +380,15 @@ local function Build()
     title:SetPoint("LEFT", 10, 0)
     title:SetPoint("RIGHT", -34, 0)
     title:SetWordWrap(false)
-    local close = UI.CloseX(bar, 20, function() HideUIPanel(TradeFrame) end)
+    -- THE X is the game's own close button (Kit.AdoptClose), as on every
+    -- cover: an addon's HideUIPanel is refused in combat, so an X that
+    -- called it did nothing in a fight. (A client whose trade window has
+    -- no close button: ending the trade makes the game close the window
+    -- from its own TRADE_CLOSED, in a fight too.)
+    local close = UI.CloseX(bar, 20, function() CloseTrade() end)
     close:SetPoint("RIGHT", -4, 0)
+    win.closeButton = close
+    Kit.AdoptClose(win, rawget(TradeFrame, "CloseButton") or _G.TradeFrameCloseButton)
     if ns.AttachWindowDrag then ns.AttachWindowDrag(bar, host) end
     -- (2026-11-14, Zac: "the trade window still has the old style when i pick
     -- zui style") This bar is built by hand - the window is cut around the
@@ -429,9 +436,13 @@ local function Build()
     local foot = Kit.Footer(win, FOOT_H)
     cancelBtn = UI.Button(foot, Str("CANCEL", "Cancel"), { width = 90, height = 24 })
     cancelBtn:SetPoint("RIGHT", foot, "RIGHT", -8, 0)
+    -- What Blizzard's Cancel does: an accept is taken back first; otherwise
+    -- the trade ends. The trade is ended, not the window hidden: Blizzard's
+    -- own handler hides it with HideUIPanel, which the game refuses when
+    -- an addon's button is what called it in combat. Ending the trade
+    -- makes the game close its window itself (TRADE_CLOSED).
     cancelBtn:SetScript("OnClick", function()
-        if TradeFrameCancelButton_OnClick then TradeFrameCancelButton_OnClick()
-        else HideUIPanel(TradeFrame) end
+        if TradeFrame.acceptState == 1 then CancelTradeAccept() else CloseTrade() end
     end)
     tradeBtn = UI.Button(foot, Str("TRADE", "Trade"), { width = 100, height = 24 })
     tradeBtn:SetPoint("RIGHT", cancelBtn, "LEFT", -6, 0)

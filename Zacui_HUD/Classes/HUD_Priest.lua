@@ -354,8 +354,7 @@ end
 -- ScanBags cache): slots are found once and reused every tick, and the
 -- cache is invalidated on BAG_UPDATE_DELAYED instead of re-scanning all
 -- bags per icon per tick.
-local itemCD = HUD.NewItemCDTracker()
-local FindItemCooldown = itemCD.Get
+local FindItemCooldown = HUD.ItemCooldown
 
 -- Classic's GCD is ~1.5s; the small margin excludes pure-GCD cooldowns
 -- from the desat/swipe/text logic below.
@@ -2011,7 +2010,6 @@ local function StartTicker()
     -- The world moved on while the HUD was off; rescan everything.
     dirty.auras, dirty.targetAuras, dirty.bags, dirty.spells =
         true, true, true, true
-    itemCD.MarkDirty()
 end
 
 local function StopTicker()
@@ -2116,7 +2114,6 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
         dirty.targetAuras = true
     elseif event == "BAG_UPDATE_DELAYED" then
         dirty.bags = true
-        itemCD.MarkDirty()
     elseif event == "SPELLS_CHANGED" then
         dirty.spells = true
     elseif event == "PLAYER_REGEN_DISABLED" then
@@ -2126,7 +2123,6 @@ ev:SetScript("OnEvent", function(_, event, arg1, arg2, arg3)
     elseif event == "PLAYER_ENTERING_WORLD" then
         dirty.auras, dirty.targetAuras, dirty.bags, dirty.spells =
             true, true, true, true
-        itemCD.MarkDirty()
     end
 end)
 

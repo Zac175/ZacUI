@@ -330,10 +330,7 @@ local function BFBuild()
         name = "ZacUIBattlefieldWindow",
         title = BATTLEFIELDS or "Battlegrounds",
         insetName = "BattlefieldFrame",
-        -- Only reached if the secure X below could not be made.
-        onClose = function()
-            if blizzClose then blizzClose:Click() else HideUIPanel(BattlefieldFrame) end
-        end,
+        closeButton = blizzClose,
     })
     bf.win = win
     win.Reanchor = BFPlace
@@ -395,9 +392,6 @@ local function BFBuild()
     end
     if _G.BattlefieldFrameCancelButton then
         SecureDelegate(bf.cancel, _G.BattlefieldFrameCancelButton)
-    end
-    if blizzClose then
-        SecureDelegate(win.closeButton, blizzClose)
     end
 
     local ev = CreateFrame("Frame", nil, win)
@@ -905,10 +899,7 @@ local function SWBuild()
         insetName = "WorldStateScoreFrame",
         -- Blizzard's close button: its onCloseCallback plays the sound and
         -- hides the panel through Blizzard's own path.
-        onClose = function()
-            local c = _G.WorldStateScoreFrameCloseButton
-            if c then c:Click() else HideUIPanel(WorldStateScoreFrame) end
-        end,
+        closeButton = rawget(WorldStateScoreFrame, "CloseButton") or _G.WorldStateScoreFrameCloseButton,
     })
     sw.win = win
     win.Reanchor = SWPlace

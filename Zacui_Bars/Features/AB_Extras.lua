@@ -1478,11 +1478,20 @@ local function ApplyStatus(profile)
         -- (WoW Forever's row: the micro menu and the bags continue bar 1, and
         -- the game's XP bar runs over the whole row - AB.KitStripEnd says
         -- how far the row reaches past bar 1; nothing in the row: 0)
+        -- (2026-12-26, Zac's picture of Small screen: the XP bar lying across
+        -- the tops of the menu and the bags. It was seated on bar 1's top
+        -- alone; with bar 1 smaller than the game's menu and bags - a smaller
+        -- Scale, the 36 px looks - the rest of the row stands higher than bar
+        -- 1 does. The strip says how far, and the seat clears all of it.)
+        local rise = 0
         if AB.KitStripEnd then
-            local okS, reach = pcall(AB.KitStripEnd)
-            if okS and type(reach) == "number" and reach > 0 then w = w + reach end
+            local okS, reach, up = pcall(AB.KitStripEnd)
+            if okS and type(reach) == "number" and reach > 0 then
+                w = w + reach
+                if type(up) == "number" and up > 0 then rise = up end
+            end
         end
-        local lift = seatFramed and (F.t * k) or 0
+        local lift = (seatFramed and (F.t * k) or 0) + rise
         -- bar 1's units to the holder's (bar 1 may be scaled; the holder is not)
         status:SetScale(1)
         local ss = status:GetEffectiveScale() or 1

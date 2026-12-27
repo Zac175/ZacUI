@@ -15,16 +15,15 @@
 -- ZacUI skin flattens them to 22px, Blizzard's art is 32px) and never
 -- covers them. Win_Paperdoll's cover follows the same rule.
 --
--- THE X IS SECURE, SO EVERY COVER IS PROTECTED. Win_Paperdoll's secure
--- slot buttons make CharacterFrame a protected frame, and an addon's
--- HideUIPanel on it is refused in combat. So each cover's X is a secure
--- "click" on Blizzard's own CharacterFrameCloseButton (as in
--- Win_Paperdoll and Win_Spellbook). That secure child makes the cover,
--- and its page frame, protected too: every cover is built, shown, hidden
--- and re-anchored only out of combat, and anything asked for in a fight
--- (a /zui toggle, a re-anchor, a first build) runs when it ends. The
--- lists, search and detail boxes inside are plain frames and stay live
--- in combat. All three modules are combat-sensitive.
+-- THE X IS THE GAME'S OWN CLOSE BUTTON (Kit.AdoptClose). Win_Paperdoll's
+-- secure slot buttons make CharacterFrame a protected frame, and an
+-- addon's HideUIPanel on any panel is refused in combat; your own click
+-- on the game's CharacterFrameCloseButton is not. A cover has no secure
+-- child of its own, but it sits in a protected window: every cover is
+-- built, shown, hidden and re-anchored out of combat, and anything asked
+-- for in a fight (a /zui toggle, a re-anchor, a first build) runs when
+-- it ends. The lists, search and detail boxes inside are plain frames
+-- and stay live in combat. All three modules are combat-sensitive.
 --
 -- Every click calls the same API Blizzard's widget does, and the one
 -- destructive action - unlearning a profession - goes through Blizzard's
@@ -276,25 +275,10 @@ local function Page(page)
         page.win = win
         page.build(page)
 
-        -- THE X, SECURELY. A secure "click" on Blizzard's own close button
-        -- runs their handler with their credentials, so the X works in
-        -- combat even though CharacterFrame is protected.
-        local blizzClose = _G.CharacterFrameCloseButton
-        if blizzClose then
-            local sx = CreateFrame("Button", nil, win.titleBar, "SecureActionButtonTemplate")
-            sx:SetAllPoints(win.closeButton)
-            sx:SetFrameLevel(win.closeButton:GetFrameLevel() + 2)
-            sx:SetAttribute("useOnKeyDown", false)
-            sx:RegisterForClicks("AnyUp")
-            sx:SetAttribute("type", "click")
-            sx:SetAttribute("clickbutton", blizzClose)
-            -- The drawn X underneath still lights up on hover.
-            local x = win.closeButton
-            sx:SetScript("OnEnter", function() x._zHot = true; x:_zPaint() end)
-            sx:SetScript("OnLeave", function() x._zHot = nil; x:_zPaint() end)
-            x:EnableMouse(false)
-            if ns.ZUI and ns.ZUI.skinned then ns.ZUI.skinned[sx] = true end
-        end
+        -- THE X is the game's own close button (Kit.AdoptClose): an addon's
+        -- HideUIPanel is refused in combat, your click on the game's button
+        -- is not, and it runs the game's own handler.
+        Kit.AdoptClose(win, _G.CharacterFrameCloseButton)
 
         local ev = CreateFrame("Frame", nil, win)
         for _, e in ipairs(page.events or {}) do pcall(ev.RegisterEvent, ev, e) end

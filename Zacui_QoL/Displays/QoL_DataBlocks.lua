@@ -262,8 +262,10 @@ local CLICK = {
         if type(ToggleTimeManager) == "function" then ToggleTimeManager()
         elseif _G.TimeManagerClockButton and TimeManagerClockButton.Click then TimeManagerClockButton:Click() end
     end,
-    location = function() if type(ToggleWorldMap) == "function" then ToggleWorldMap() end end,
-    xp = function() if type(ToggleCharacter) == "function" then ToggleCharacter("ReputationFrame") end end,
+    -- (the map and the character window are the game's panels: an addon's
+    -- ask to open or shut one is refused in combat, their keys are not)
+    location = function() if type(ToggleWorldMap) == "function" and ns.NotInCombat() then ToggleWorldMap() end end,
+    xp = function() if type(ToggleCharacter) == "function" and ns.NotInCombat() then ToggleCharacter("ReputationFrame") end end,
     supplies = function() if type(ToggleAllBags) == "function" then ToggleAllBags() end end,
 }
 local TEXT = { clock = DBK.ClockText, location = DBK.LocationText, xp = DBK.XPText, supplies = DBK.SuppliesText }

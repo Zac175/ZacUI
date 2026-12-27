@@ -944,7 +944,6 @@ local function Zone()
 end
 local function OnEvent(_, event, a1, a2, a3)
     if event == "BAG_UPDATE_DELAYED" then
-        CB.Bags.Mark()
         CB.ClearBagEnchantCache()
         if Live.stable then Live.Request() end
     elseif event == "BAG_UPDATE_COOLDOWN" or event == "SPELL_UPDATE_COOLDOWN" then

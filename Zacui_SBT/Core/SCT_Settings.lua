@@ -77,6 +77,7 @@ local DEFAULTS = {
     overheal    = false,      -- show only the part of a heal that landed
     stickyCrits = false,      -- crits pop in the middle of their area instead of moving
     sounds      = true,       -- alerts that have a sound play it
+    groupHits   = true,       -- WoW Forever: your hits while in a group (shown only with a sign from the game that you acted)
     areas       = {},         -- filled from AREA_DEFAULTS
     events      = {},         -- per-event changes over the catalogue
     alerts      = {},         -- per-alert changes over SCT_Alerts' catalogue

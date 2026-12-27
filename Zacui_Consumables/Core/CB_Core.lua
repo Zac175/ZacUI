@@ -6,8 +6,8 @@
 -- a made-up world.
 -- Part of ZacUI; load order is set by the TOC.
 --
--- COST. Nothing here runs from a hot event. The bags are scanned when
--- they changed (BAG_UPDATE_DELAYED marks them, the next read scans), the
+-- COST. Nothing here runs from a hot event. The bags come from ZacUI's
+-- one read of them (ns.BagItems: walked once after they changed), the
 -- buffs come from the shared aura read (ns.PlayerAuras), the weapon
 -- enchants are held half a second, a bag weapon's tooltip two.
 
@@ -175,58 +175,8 @@ end
 local function IsRogue() return UnitClass and select(2, UnitClass("player")) == "ROGUE" end
 CB.IsRogue = IsRogue
 
--- ============================================================
--- THE GAME - the bags
--- ============================================================
-local Bags = { dirty = true, version = 0, counts = {}, loc = {} }
-CB.Bags = Bags
 local CC = C_Container
-local function NumSlots(bag)
-    if CC and CC.GetContainerNumSlots then return CC.GetContainerNumSlots(bag) or 0 end
-    return GetContainerNumSlots and GetContainerNumSlots(bag) or 0
-end
-local function SlotItem(bag, slot)
-    if CC and CC.GetContainerItemInfo then
-        local info = CC.GetContainerItemInfo(bag, slot)
-        if type(info) == "table" then return info.itemID, info.stackCount or 1 end
-        return nil
-    end
-    if GetContainerItemInfo then
-        local _, count, _, _, _, _, link = GetContainerItemInfo(bag, slot)
-        local id = link and tonumber(link:match("item:(%d+)"))
-        return id, count or 1
-    end
-end
-function Bags.Mark() Bags.dirty = true end
-function Bags.Fresh()
-    if not Bags.dirty then return end
-    Bags.dirty = false
-    local counts, loc = {}, {}
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
-        for slot = 1, NumSlots(bag) do
-            local id, n = SlotItem(bag, slot)
-            if id then
-                counts[id] = (counts[id] or 0) + (n or 1)
-                if not loc[id] then loc[id] = { bag, slot } end
-            end
-        end
-    end
-    Bags.counts, Bags.loc = counts, loc
-    Bags.version = Bags.version + 1
-end
-function Bags.Count(id)
-    Bags.Fresh()
-    return Bags.counts[id] or 0
-end
--- each bag slot: fn(bag, slot, itemId)
-function Bags.Each(fn)
-    for bag = 0, (NUM_BAG_SLOTS or 4) do
-        for slot = 1, NumSlots(bag) do
-            local id = SlotItem(bag, slot)
-            if id then fn(bag, slot, id) end
-        end
-    end
-end
+local BagItems = ns.BagItems
 
 -- ============================================================
 -- THE LIVE WORLD - what CB.Collect and the buttons read
@@ -234,25 +184,15 @@ end
 local W = {}
 CB.World = W
 function W.Now() return GetTime() end
-function W.Count(id) return Bags.Count(id) end
+function W.Count(id) return BagItems.Count(id) end
 
 -- an item's cooldown from its bag slot (Classic has no cooldown by item id)
 function W.Cooldown(id)
     if not id or id > 900000 then return 0, 0 end
-    Bags.Fresh()
-    local l = Bags.loc[id]
-    if not (l and CC and CC.GetContainerItemCooldown) then return 0, 0 end
-    local s, d = CC.GetContainerItemCooldown(l[1], l[2])
-    s, d = tonumber(s) or 0, tonumber(d) or 0
-    -- a start from before this PC started reads as hours: brought back
-    -- (Core_Flavor's ns.CooldownFix - it keeps the start above zero, which
-    -- the "s > 0" tests on this reading need)
-    if ns.CooldownFix then
-        s, d = ns.CooldownFix(s, d)
-    elseif s > GetTime() + 1 then
-        s = s - 4294967.296
-    end
-    return s, d
+    -- (a start from before this PC started is already brought back there:
+    -- the start stays above zero, which the "s > 0" tests on this reading need)
+    local s, d = BagItems.Cooldown(id)
+    return tonumber(s) or 0, tonumber(d) or 0
 end
 
 -- the player's buffs: spell id -> { name, expirationTime }, and by name
@@ -468,10 +408,10 @@ end
 -- the weapons in the bags that take a stone (per bag change)
 local bagWeapons, bagWeaponsVer
 function W.BagWeapons()
-    Bags.Fresh()
-    if bagWeapons and bagWeaponsVer == Bags.version then return bagWeapons end
+    local ver = BagItems.Version()
+    if bagWeapons and bagWeaponsVer == ver then return bagWeapons end
     local out = {}
-    Bags.Each(function(bag, slot, id)
+    BagItems.Each(function(bag, slot, id)
         local _, _, _, loc, icon, classId
         if GetItemInfoInstant then _, _, _, loc, icon, classId = GetItemInfoInstant(id) end
         if classId ~= 2 or not D.WEAPON_SLOTS[loc] or not Takes(id, D.STONE_MAIN) then return end
@@ -480,7 +420,7 @@ function W.BagWeapons()
         out[#out + 1] = { bag = bag, slot = slot, link = link, itemId = id,
             name = (GetItemInfo and GetItemInfo(link)) or "Weapon", texture = icon or (GetItemIcon and GetItemIcon(id)) }
     end)
-    bagWeapons, bagWeaponsVer = out, Bags.version
+    bagWeapons, bagWeaponsVer = out, ver
     return out
 end
 

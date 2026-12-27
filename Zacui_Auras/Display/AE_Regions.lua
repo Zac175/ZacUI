@@ -982,6 +982,10 @@ end
 
 -- the fill: the bar texture cut to the filled part, hanging from the
 -- side the orientation starts from
+-- forward (below Bar.Show, which calls it): named after its caller it was a
+-- global nobody set, and a bar handed extra stretches raised a Lua error
+-- instead of drawing them (2026-12-20)
+local Overlays
 function Bar.Show(f, d, st, now)
     local p = R.Fill(f, st, now)
     local o = f.orientation or "HORIZONTAL"
@@ -1026,7 +1030,7 @@ end
 
 -- extra stretches on the bar a trigger can hand (state.additionalProgress:
 -- incoming heals, a cast's cost, latency...), coloured by d.overlays
-local function Overlays(f, d, st, p, now)
+Overlays = function(f, d, st, p, now)
     local list = st and type(st.additionalProgress) == "table" and st.additionalProgress or nil
     f.extra = f.extra or {}
     local used = 0

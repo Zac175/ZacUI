@@ -111,12 +111,29 @@ local function FrameLook()
     local L = Z and Z.Look
     return L and L.For("unitframes") or nil
 end
+-- the Classic edge off a frame (it is a child of the frame, UI:FrameBackdrop
+-- below): hidden, and border tints go to the frame's own backdrop again
+local function EdgeOff(frame)
+    frame._zuiEdge = nil
+    if frame._zuiEdgeFrame then frame._zuiEdgeFrame:Hide() end
+end
+-- NO BOX AT ALL: a frame drawn in the game's own art (Kit.lua) has neither
+-- ZacUI's fill nor its border, under any look. Both go here, the one place
+-- that knows what the box is made of - the kit used to clear the frame's
+-- own backdrop itself, which since 2026-12-16 is only the fill: the edge
+-- stayed, a rectangle round the art (2026-12-26, Zac: "what are these giant
+-- black borders around my classic frame styles?"). A later border tint
+-- (dispel, move mode) then has nothing to colour. The next
+-- UI:FrameBackdrop - every restyle lays it first - puts the box back.
+function UI:FrameBoxOff(frame)
+    EdgeOff(frame)
+    if frame.SetBackdrop then pcall(frame.SetBackdrop, frame, nil) end
+end
 function UI:FrameBackdrop(frame, bg, border)
     local look = FrameLook()
     local edge = look and look.border and look.border.style == "edge" and look.border or nil
     if not edge then
-        frame._zuiEdge = nil
-        if frame._zuiEdgeFrame then frame._zuiEdgeFrame:Hide() end
+        EdgeOff(frame)
         -- HD polish (2026-11-07): under ZacUI's look the edge is exactly one
         -- physical pixel (Core_Pixel), measured on every restyle; one unit
         -- wherever ns.Pixel is off, exactly as before

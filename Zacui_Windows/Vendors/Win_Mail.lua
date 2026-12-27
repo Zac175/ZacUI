@@ -695,9 +695,10 @@ local function Build()
         name = "ZacUIMailWindow",
         title = INBOX or "Inbox",
         insetName = "MailFrame",
-        -- MailFrame carries secure buttons once ZacUI's tab strip is on,
-        -- and an addon's HideUIPanel of it is refused in combat: ending the
-        -- session instead lets Blizzard's MAIL_CLOSED handler hide it.
+        closeButton = rawget(MailFrame, "CloseButton") or _G.MailFrameCloseButton or _G.InboxCloseButton,
+        -- (no close button of the game's found:) an addon's HideUIPanel is
+        -- refused in combat; ending the session instead lets Blizzard's
+        -- MAIL_CLOSED handler hide it.
         onClose = function()
             if InCombatLockdown() and CloseMail then CloseMail() else HideUIPanel(MailFrame) end
         end,

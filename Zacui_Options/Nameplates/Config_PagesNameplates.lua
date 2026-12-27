@@ -1029,6 +1029,71 @@ RegisterPage("Nameplates", function(L)
             function() NPRefresh() if ns.Nameplates and ns.Nameplates.UpdateCombo then ns.Nameplates.UpdateCombo() end end)
         L:EndCard()
 
+        -- (2026-12-21) the tank check: is the player a mob is on a tank
+        local tc = d.tankCheck
+        L:Card("Who has the mob: tank or not")
+        BindCheck(L, tc, "enabled", "Say whether a tank has each mob",
+            "On the name under the bar of who the mob is on: a shield when that is a tank, a sword "
+            .. "and a warning colour when it is anyone else in your group. Nothing is said of a mob "
+            .. "that is on you, or of a warrior, druid or paladin until at least one tank in the "
+            .. "group is known.")
+        -- the game's own icons, each shown in its row of the list
+        local TK = ns.Nameplates and ns.Nameplates.Tanks
+        local function IconItems(list)
+            local items = {}
+            for i, it in ipairs(list or {}) do
+                items[i] = { text = TK.Icon(it[1], list, 14) .. "  " .. it[2], value = it[1] }
+            end
+            return items
+        end
+        BindCheck(L, tc, "mark", "A shield by a tank's name")
+        BindDropdown(L, tc, "tankIcon", "A tank's icon", IconItems(TK and TK.TANK_ICONS))
+        BindCheck(L, tc, "warn", "A sword and a coloured name when it is not a tank")
+        BindDropdown(L, tc, "notIcon", "Anyone else's icon", IconItems(TK and TK.NOT_ICONS))
+        BindSlider(L, tc, "iconSize", "Icon size", { min = 8, max = 24, format = PX,
+            get = function(v) return v or 12 end })
+        BindColor(L, tc, "notColor", "The warning colour", { default = { 0.996, 0.298, 0.310 } })
+        BindCheck(L, tc, "words", "On your target, also the words NOT A TANK")
+        BindCheck(L, tc, "pulse", "... and it pulses")
+        L:Gap(4)
+        L:Row(UI.Font(L.current, F.LABEL, { text = "Who counts as a tank" }), 16)
+        BindCheck(L, tc, "flags", "Anyone the raid has marked Main Tank",
+            "The raid leader's Main Tank mark; where the game has roles, the tank role too.")
+        BindCheck(L, tc, "told", "Anyone whose own ZacUI or Readycheck says they are one",
+            "Each copy tells the group whether its player is a tank, from their talents. It is taken both "
+            .. "ways: a warrior whose addon says he is not a tank is flagged even if he puts a shield on.")
+        BindCheck(L, tc, "seen", "Anyone seen tanking in the last five minutes",
+            "A warrior using Revenge, Shield Block or Shield Slam, a druid in bear form, a paladin "
+            .. "under Righteous Fury - unless they have been doing three times as much Whirlwind.")
+        BindCheck(L, tc, "learned", "Anyone it has learned is one on earlier nights",
+            "It remembers each player: what their addon said, nights they were marked Main Tank, and "
+            .. "nights the combat log made plain. A tank you have raided with is known from the first "
+            .. "second of a pull, and a damage warrior you have raided with is flagged at once.")
+        L:Row(UI.Font(L.current, F.LABEL, { text = "These players (comma between each)" }), 16)
+        local tkBox = UI.EditBox(L.current, { width = 300, text = tc.names or "",
+            hint = "Tankone, Tanktwo",
+            onChange = function(v) tc.names = v; NPRefresh() end,
+            onEnter = function(v) tc.names = v; NPRefresh() end })
+        L:Row(tkBox, (M.EDIT_H or 20) + 8)
+        L:Desc("With a player targeted, /zui tank puts them on this list or takes them off it.")
+        L:Row(UI.Font(L.current, F.LABEL, { text = "Never these players" }), 16)
+        local nvBox = UI.EditBox(L.current, { width = 300, text = tc.never or "",
+            hint = "Dpsone, Dpstwo",
+            onChange = function(v) tc.never = v; NPRefresh() end,
+            onEnter = function(v) tc.never = v; NPRefresh() end })
+        L:Row(nvBox, (M.EDIT_H or 20) + 8)
+        L:Desc("Not tanks, whatever else says so. /zui tank learned lists what is known of everyone in "
+            .. "your group, and why.")
+        local forget = UI.Button(L.current, "Forget what it has learned", { width = 200,
+            tooltip = "Everything remembered from earlier nights goes. Your two lists are kept.",
+            onClick = function()
+                local T = ns.Nameplates and ns.Nameplates.Tanks
+                if T and T.Forget then T.Forget() end
+                NPRefresh()
+            end })
+        L:Row(forget, M.BUTTON_H + 6)
+        L:EndCard()
+
         -- (2026-12-07) your focus's plate: only where the game has a focus
         local NPm = ns.Nameplates
         if NPm and NPm.HasFocus and NPm.HasFocus() then

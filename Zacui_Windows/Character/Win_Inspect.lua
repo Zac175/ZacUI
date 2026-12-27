@@ -847,9 +847,10 @@ end
 -- ============================================================
 -- BUILD
 -- ============================================================
--- The X runs Blizzard's close button handler (UIPanelCloseButton_OnClick
--- -> HideUIPanel). That is refused for any addon in combat, so there it
--- points at Escape instead of raising "Interface action blocked".
+-- The X is the game's own close button (Kit.AdoptClose), in a fight and
+-- out of one. This is only for a client whose inspect window has no such
+-- button: an addon's HideUIPanel is refused in combat, so there it points
+-- at Escape instead of raising "Interface action blocked".
 local function CloseInspect()
     if InCombatLockdown() then
         if UIErrorsFrame then
@@ -858,12 +859,7 @@ local function CloseInspect()
         end
         return
     end
-    local blizzClose = InspectFrame.CloseButton or _G.InspectFrameCloseButton
-    if blizzClose then
-        blizzClose:Click()
-    else
-        HideUIPanel(InspectFrame)
-    end
+    HideUIPanel(InspectFrame)
 end
 
 local function HotSpot(parent, region, fn)
@@ -883,6 +879,7 @@ local function Build()
         insetName = "InspectFrame",
         width = WIN_W,
         height = WIN_H,
+        closeButton = rawget(InspectFrame, "CloseButton") or _G.InspectFrameCloseButton,
         onClose = CloseInspect,
     })
 

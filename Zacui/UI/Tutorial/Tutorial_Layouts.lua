@@ -247,12 +247,90 @@ function LP.Targets()
         local keys = {}
         for k in pairs(AB.headers) do keys[#keys + 1] = k end
         table.sort(keys)
+        -- BAR 1 AS TALL AS THE GAME'S ROW (2026-12-26, Zac, the 2004 look on
+        -- WoW Forever: "compared to the rest of the ui on the bottom the
+        -- classic action bar is a bit small"). Where the game keeps its own
+        -- menu and bags, bar 1 is part of their row, and the game's bag
+        -- slots are bigger than a 36-unit button. Under the Forever look the
+        -- bar's frame art makes up the difference; a look that draws no
+        -- frame round the bar left the bare buttons a fifth shorter than
+        -- the row. So bar 1's size for a layout is never under the one at
+        -- which it is DRAWN as tall as a bag slot (`tall`: its buttons, or
+        -- the look's frame round them). "Bigger" and "smaller" are then
+        -- measured from that. The bar's own size is still what is kept for
+        -- later (cfg.layoutScale.base), so another look gets it back.
+        local function RowSlot()
+            if not (AB.GameExtras and AB.GameExtraRows and AB.GameExtras()) then return nil end
+            local rows = AB.GameExtraRows()
+            local hs = {}
+            for _, btn in ipairs((rows and rows[2]) or {}) do
+                local _, _, _, bh = RectOf(btn)
+                if bh and bh > 0 then hs[#hs + 1] = bh end
+            end
+            if #hs == 0 then return nil end
+            table.sort(hs)
+            return hs[math.ceil(#hs / 2)]      -- (the usual slot, not the backpack)
+        end
         for _, k in ipairs(keys) do
             local h = AB.headers[k]
             if h and h.cfg then
+                -- THE BAR'S OWN SIZE (what "bigger" and "smaller" are measured
+                -- from): the size it has, unless a layout sized it - then the
+                -- size it had before that (cfg.layoutScale = { base, to },
+                -- kept only while the bar is still at `to`: a size set by hand
+                -- afterwards is the bar's own again). Not the shipped number:
+                -- a look's starting layout sizes the bars for that look.
+                local function OwnScale()
+                    local cur = h.cfg.scale or 1
+                    local r = h.cfg.layoutScale
+                    if type(r) == "table" and tonumber(r.base) and tonumber(r.to) and math.abs(cur - r.to) < 0.005 then
+                        return tonumber(r.base)
+                    end
+                    return cur
+                end
                 Add({
                     key = "bar:" .. k, label = h.label or k, group = "bars", scalable = true, secure = true,
                     scale = function() return h.cfg.scale or 1 end,
+                    ownScale = OwnScale,
+                    rowSlot = (k == "bar1") and RowSlot or nil,
+                    -- how tall the bar is drawn at size 1: its buttons, or the
+                    -- look's frame art round them while that is shown
+                    tall = function()
+                        local _, _, _, bh = RectOf(AB.BoxOf and AB.BoxOf(h) or h)
+                        local st = rawget(h, "_zChrome")
+                        if type(st) == "table" and st.under and st.frame and st.under.IsShown and st.under:IsShown() then
+                            local _, _, _, fh = RectOf(st.frame)
+                            if fh and fh > (bh or 0) then bh = fh end
+                        end
+                        local cur = h.cfg.scale or 1
+                        if not bh or cur <= 0 then return nil end
+                        return bh / cur
+                    end,
+                    -- IS THE BAR ON THE SCREEN? (2026-12-26, Zac after picking Big
+                    -- screen: "it looks nothing like the picture".) What a layout
+                    -- measures is the bar's box of buttons, a child of the bar -
+                    -- and a child of a hidden bar still says it is shown. So every
+                    -- bar that is switched off (bars 7 to 10 as shipped; ZacUI's
+                    -- own menu and bags where the game's are kept) was given a
+                    -- place, drawn in the picture, and stood in the way: under Big
+                    -- screen the micro menu was pushed across the whole screen by
+                    -- a bar nobody can see. The bar itself answers.
+                    shown = function() return (h.IsShown and h:IsShown()) and true or false end,
+                    -- (the XP / reputation bar seated on bar 1 under a game look:
+                    -- the strip itself, for the room it takes over bar 1)
+                    -- (and how much of that room is the lift over a row taller
+                    -- than bar 1, as it stands now: the bars' own number)
+                    band = (k == "status") and function()
+                        if not (h.IsShown and h:IsShown() and rawget(h, "owned") and h.content) then return nil end
+                        local l, b, w, hh = RectOf(h.content)
+                        local st = AB.headers.bar1 and rawget(AB.headers.bar1, "_zChrome")
+                        local up = 0
+                        if l and type(st) == "table" and tonumber(st.stripRise) and st.host then
+                            local us = UIParent:GetEffectiveScale() or 1
+                            up = st.stripRise * ((st.host:GetEffectiveScale() or us) / ((us > 0) and us or 1))
+                        end
+                        return l, b, w, hh, up
+                    end or nil,
                     -- THE MAIN BAR'S END CAPS ARE PART OF IT (2026-12-05, Zac's
                     -- Healer picture: bar 1's gryphon lying over the raid
                     -- frames). Under a game look bar 1 wears a cap at each end,
@@ -300,9 +378,14 @@ function LP.Targets()
                     -- what they are off. A bar that is switched off is left alone.
                     place = function(point, x, y, scale)
                         if not (h.IsShown and h:IsShown()) then return end
-                        if scale then h.cfg.scale = scale end
+                        if scale then
+                            local own = OwnScale()
+                            h.cfg.scale = scale
+                            h.cfg.layoutScale = (math.abs(scale - own) >= 0.005) and { base = own, to = scale } or nil
+                        end
                         h.cfg.point, h.cfg.x, h.cfg.y = point, x, y
                         if not AB.Place then return end
+                        LP.barsPlaced = true         -- (the bars redraw once when the layout is done: LP.Apply)
                         pcall(AB.Place, h, h.cfg)
                         local box = AB.BoxOf and AB.BoxOf(h) or h.overlay or h
                         local l, b, bw, bh = RectOf(box)
@@ -352,6 +435,13 @@ function LP.Targets()
     if cf and ns.Chat and ns.Chat.DB then
         Add({
             key = "chat", label = "Chat", group = "windows",
+            -- (2026-12-26, Zac's picture after Big screen: the stance bar lying on
+            -- the chat. Where the game's own position manager holds the chat, a
+            -- place given to it lasts a moment and the game puts it back - after
+            -- the layout has measured it and gone on. The chat says so
+            -- beforehand (Blz_Chat): it is then furniture that stays, in the
+            -- picture and in the working-out.)
+            game = (ns.Chat.GameHolds and ns.Chat.GameHolds()) or nil,
             size = function() return FrameSize(cf) end,
             current = function()
                 local l, b = cf:GetLeft(), cf:GetBottom()
@@ -510,8 +600,8 @@ LP.PRESETS = {
       short = "Big raid frames at the bottom, bars either side.",
       desc = "Big raid frames at the bottom in the middle, the action bars either side of them, the class HUD and you and your target just above, the party on the left." },
     { id = "big", name = "Big screen", arrange = { raid = "left", inset = 0.07, barScale = 1.15, raidFit = { w = 0.24, h = 0.265, rows = 2 } },
-      short = "Pulled in from the edges, bigger bars.",
-      desc = "For a large or distant screen: everything pulled in from the edges and the bars a little bigger." },
+      short = "Pulled in from the sides, bigger bars.",
+      desc = "For a large or distant screen: everything pulled in from the left and right edges and the bars a little bigger." },
     { id = "small", name = "Small screen", arrange = { raid = "left", inset = 0.002, barScale = 0.9, tight = true, raidFit = { w = 0.24, h = 0.265, rows = 2 } },
       short = "Tight to the edges, smaller bars.",
       desc = "For a small screen: everything tight to the edges and the bars a little smaller, so the middle stays clear." },
@@ -607,7 +697,14 @@ function RectOf(f)
     local ok, l, b, w, h = pcall(function() return f:GetLeft(), f:GetBottom(), f:GetWidth(), f:GetHeight() end)
     if not ok or not (l and b and w and h) or w < 1 or h < 1 then return nil end
     local us = UIParent and UIParent.GetEffectiveScale and UIParent:GetEffectiveScale() or 1
-    local fs = f.GetEffectiveScale and f:GetEffectiveScale() or us
+    -- (a texture has no scale of its own: its numbers are in its owner's
+    -- units. Read as the screen's they were off by the bar's Scale for a
+    -- bar's caps - how far the caps reach past and hang below the buttons.)
+    local fs = f.GetEffectiveScale and f:GetEffectiveScale()
+    if not fs then
+        local owner = f.GetParent and f:GetParent()
+        fs = owner and owner.GetEffectiveScale and owner:GetEffectiveScale() or us
+    end
     local k = (us > 0) and (fs / us) or 1
     return l * k, b * k, w * k, h * k
 end
@@ -841,7 +938,15 @@ function LP.Arrange(id, targets, fixed)
     fixed = fixed or LP.stubborn
     local sw, sh = Screen()
     local gap = math.max(4, math.floor(sh * (A.tight and 0.004 or 0.007) + 0.5))
+    -- THE MARGIN AT THE SIDES, AND THE ONE AT THE BOTTOM AND TOP (2026-12-26).
+    -- `inset` was one number for all four edges, a share of the screen's
+    -- WIDTH: Big screen's 7% stood the bars an eighth of the way up a 16:9
+    -- screen (more on a wider one), with you and your target on top of
+    -- that, a third of the way up. Pulled in means from the SIDES - what a
+    -- big screen needs is less far to look. The bottom and the top keep the
+    -- usual margin, or a layout's own when that is smaller (Small screen).
     local edge = math.max(2, math.floor(sw * (A.inset or 0.006) + 0.5))
+    local edgeY = math.max(2, math.floor(sw * math.min(A.inset or 0.006, 0.006) + 0.5))
     -- LESS AIR (2026-12-05, Zac: "and maybe just less space between things in
     -- general"). Between two things that are not bars there were three gaps;
     -- now two (`far`). The room kept under a unit frame for its cast bar was
@@ -868,6 +973,7 @@ function LP.Arrange(id, targets, fixed)
         local shown = f and f.IsShown and f:IsShown() or false
         local l, b, w, h = RectOf(f)
         if t.rect then l, b, w, h = t.rect() shown = l ~= nil end
+        if t.shown then shown = t.shown() end           -- (a bar: the bar itself, not its box of buttons)
         if kind == "group" then w, h = GroupSize(t)
         elseif not w then w, h = t.size() end
         -- (a bar's end caps: its width with them, see `pad` on the bar targets)
@@ -886,11 +992,33 @@ function LP.Arrange(id, targets, fixed)
             local _, _, _, fh = RectOf(f)
             e.cur = { l = l, b = (kind == "group" and fh) and (b + fh - h) or b, w = w, h = h }
         end
-        if kind == "bar" and A.barScale and t.scalable and w then
+        -- BIGGER AND SMALLER ARE MEASURED FROM EACH BAR'S OWN SIZE (2026-12-26).
+        -- `barScale` was the size itself, the same for every bar: under Big
+        -- screen ("bigger bars") the stance bar, at 1.5, came out SMALLER at
+        -- 1.15, and the micro menu, at 0.8, nearly half as big again. It is a
+        -- factor on the bar's own size (`ownScale` on the bar targets), so
+        -- every bar keeps its proportion to the others, picking a layout
+        -- twice changes nothing the second time, and a layout with no factor
+        -- (Classic, Healer) gives the bars their own size back after Big or
+        -- Small - each layout is the same picture whatever was picked before.
+        if kind == "bar" and t.scalable and t.ownScale and w and shown then
             local cur = (t.scale and t.scale()) or 1
             if cur <= 0 then cur = 1 end
-            e.w, e.h, e.scale = w / cur * A.barScale, h / cur * A.barScale, A.barScale
-            if padL then e.padL, e.padR = padL / cur * A.barScale, padR / cur * A.barScale end
+            local own = t.ownScale()
+            if t.rowSlot and t.tall then
+                -- (bar 1 beside the game's menu and bags: see RowSlot)
+                local okS, slot = pcall(t.rowSlot)
+                local okT, tall = pcall(t.tall)
+                if okS and okT and type(slot) == "number" and type(tall) == "number" and tall > 0
+                    and slot / tall > own + 0.02 then
+                    own = slot / tall
+                end
+            end
+            local to = own * (A.barScale or 1)
+            if math.abs(to - cur) >= 0.005 or A.barScale then
+                e.w, e.h, e.scale = w / cur * to, h / cur * to, to
+                if padL then e.padL, e.padR = padL / cur * to, padR / cur * to end
+            end
         end
         byKey[t.key] = e
         if t.key == "chat" and e.h then e.h = e.h + CHAT_TOP end
@@ -1052,7 +1180,17 @@ function LP.Arrange(id, targets, fixed)
     -- the bars: the flat ones in up to three columns from the bottom (three high
     -- in the middle, then three to its right, three to its left, the rest on
     -- top), the tall ones in from the right edge
-    local flat, y, stackTop, stackW, rightX = {}, edge, edge, 0, sw - edge
+    -- THE BARS' BOTTOM ROW (`barY`): the margin - one line for the whole row
+    -- (the columns, the stance bar, the menu and the bags) - and never so
+    -- low that a bar's own art (button borders, the bar's frame) is cut by
+    -- the screen's edge (ROW_FLOOR, times the bar's size). The row is NOT
+    -- placed by the caps any more (2026-12-26): three tries at moving the
+    -- bar to make the gryphons meet the edge gave a gap, then sunk
+    -- gryphons, then buttons off the screen. The caps stand on the edge by
+    -- themselves now (AB.KitSeatCaps), whatever line the bar is on.
+    local ROW_FLOOR = 5
+    local barY = math.max(edgeY, ROW_FLOOR)
+    local flat, y, stackTop, stackW, rightX = {}, barY, barY, 0, sw - edge
     for n = 1, 10 do
         local key = "bar:bar" .. n
         local e = byKey[key]
@@ -1080,14 +1218,14 @@ function LP.Arrange(id, targets, fixed)
         if SidesFit(rw) then
             -- (at the bottom, or just over what the game keeps there - its
             -- micro menu and bags on WoW Forever - but never lifted far)
-            local r = Put("uf:raid", cx - rw / 2, edge, "up")
+            local r = Put("uf:raid", cx - rw / 2, edgeY, "up")
             if r and r.b <= sh * 0.09 and math.abs(r.l - (cx - rw / 2)) < 1 then sideRaid = r
             elseif r then Unput("uf:raid") end
         end
     end
     local sideY
     if sideRaid then
-        sideY = { edge, edge }
+        sideY = { barY, barY }
         for i, key in ipairs(flat) do
             local e = byKey[key]
             local side = (math.floor((i - 1) / 3) % 2 == 0) and 1 or 2
@@ -1099,6 +1237,96 @@ function LP.Arrange(id, targets, fixed)
         stackTop = sideRaid.b + sideRaid.h
         log[#log + 1] = ("bars either side of the raid frames (%.0f wide, at the bottom)"):format(sideRaid.w)
     end
+    -- BAR 1 IN THE GAME'S OWN ROW (2026-12-26, Zac, two pictures after Big and
+    -- Small screen on WoW Forever: "why isnt this shit all within the blizzard
+    -- art? also why does 1 bar have to be above the stance icon"). Where the
+    -- game keeps its own micro menu and bags (AB.GameExtras) they stand in a
+    -- row at the bottom that nothing can move, and the game's own main bar
+    -- hangs off that row's left end: bar, menu and bags are ONE strip, a cap
+    -- at each end (the bars' starting layout puts bar 1 there, AB.DockRow).
+    -- The layouts built their block of bars in the middle of the screen as
+    -- if the row were not there: bar 1 ran into it, was lifted over it with
+    -- its own two caps, and the stance bar was left on the bottom line
+    -- below. Now, with that row on the bars' bottom line, bar 1 is seated
+    -- against the menu (AB.ROW_GAP clear, as the game has its own), its far
+    -- cap is the strip's (AB.KitStripEnd carries it to the row's end once
+    -- the bars are applied), the stance bar stands on the same line at bar
+    -- 1's other end, bars 2 and 3 go up from bar 1 and the next column up
+    -- from the menu.
+    -- ON THE ROW'S OWN LINE (the same day, Zac's next pictures: "almost just
+    -- some overlap issues now and the artwork not connected to the bottom of
+    -- the screen"). Bar 1 was seated on the layout's bottom margin - under
+    -- Small screen 5 off the screen's edge, with the game's menu 11 off it:
+    -- two heights in one strip, each piece's frame art cutting into the
+    -- next. The row is the game's and its line is the game's: bar 1's
+    -- buttons stand on the menu's own bottom line (as the game hangs its own
+    -- bar on it), whatever the layout's margin is.
+    local dock
+    do
+        local g, e1 = byKey["bar:game1"], byKey["bar:bar1"]
+        if not sideRaid and flat[1] == "bar:bar1" and g and g.fixed and e1 and e1.w and not e1.fixed then
+            local ABk = ns.Bars
+            local padL = e1.padL or 0
+            local bw = e1.w - padL - (e1.padR or 0)                  -- (the buttons)
+            local l = g.fixed.l - ((ABk and ABk.ROW_GAP) or 4.5) - bw
+            -- The row's line for bar 1: the menu's own bottom line, and never
+            -- lower than keeps the bar's own art on the screen (some looks'
+            -- menu buttons measure down to the screen's edge).
+            local line = math.max(g.fixed.b, ROW_FLOOR * (tonumber(e1.scale) or 1))
+            -- (a row at the bottom of the screen: one the player has put
+            -- somewhere else in the game's Edit Mode is not the bars' row)
+            if l - padL >= 0 and g.fixed.b < sh * 0.12 then
+                e1.padR, e1.w = nil, bw + padL
+                local r = { l = l - padL, b = line, w = e1.w, h = e1.h, key = "bar:bar1" }
+                taken[#taken + 1] = r
+                out["bar:bar1"] = { l = r.l, b = r.b, w = r.w, h = r.h, scale = e1.scale, padL = e1.padL }
+                local gb = byKey["bar:game2"]
+                local rowR = (gb and gb.fixed) and math.max(g.fixed.l + g.fixed.w, gb.fixed.l + gb.fixed.w) or (g.fixed.l + g.fixed.w)
+                dock = { l = l, bw = bw, left = r.l, b = line, top = line + e1.h, menuL = g.fixed.l, right = rowR }
+                barY = line
+                stackTop = math.max(stackTop, dock.top)
+                log[#log + 1] = ("bar:bar1: %.0f,%.0f %.0fx%.0f, in the game's row (against the menu at %.0f, on its line at %.0f)"):format(r.l, r.b, r.w, r.h, g.fixed.l, line)
+            end
+        end
+    end
+    -- THE XP BAR OVER BAR 1 IS IN THE WAY TOO (2026-12-26). Under a game look
+    -- the game's XP / reputation bar is seated on bar 1, over the whole row
+    -- where there is one (AB_Extras' seat), and goes where bar 1 goes. The
+    -- layouts stood bar 2 straight on bar 1's top: on the XP bar. The room
+    -- it takes over bar 1 (how far above bar 1's buttons it ends, as it
+    -- stands now) is kept clear over bar 1's new place, across the row.
+    local xpRoom
+    do
+        local xs, e1 = byKey["bar:status"], byKey["bar:bar1"]
+        if xs and xs.t.band and e1 and e1.cur and e1.shown then
+            local okB, bl, bb, bwid, bh, upNow = pcall(xs.t.band)
+            local f1 = TargetFrame(e1.t)
+            local _, b1, _, h1 = RectOf(f1)
+            if okB and bl and b1 and bb >= b1 + h1 - 1 and bb - (b1 + h1) < h1 * 2 then
+                local k1 = (h1 > 0) and (e1.h / h1) or 1               -- (bar 1's size after the layout)
+                -- (its seat over bar 1 grows with bar 1; its lift over a
+                -- taller row is that row's, worked out for bar 1's new place)
+                local seat = math.max(0, bb - (b1 + h1) - (upNow or 0)) * k1
+                local up = 0
+                if dock then
+                    local g, gb = byKey["bar:game1"], byKey["bar:game2"]
+                    local rowTop = g.fixed.b + g.fixed.h
+                    if gb and gb.fixed then rowTop = math.max(rowTop, gb.fixed.b + gb.fixed.h) end
+                    up = math.max(0, rowTop - (dock.b + e1.h))
+                end
+                xpRoom = seat + up + bh
+            end
+        end
+    end
+    local function XpBand(r1, right)
+        if not (xpRoom and r1) then return 0 end
+        local band = { l = r1.l, b = r1.b + r1.h, w = math.max(r1.w, (right or 0) - r1.l), h = xpRoom, key = "bar:status", held = true }
+        taken[#taken + 1] = band
+        stackTop = math.max(stackTop, band.b + band.h)
+        log[#log + 1] = ("the XP bar over bar 1: %.0f,%.0f %.0fx%.0f kept clear"):format(band.l, band.b, band.w, band.h)
+        return xpRoom
+    end
+    if dock then dock.top = dock.top + XpBand(out["bar:bar1"], dock.right) end
     -- (the columns stand side by side as one block in the middle of the screen,
     -- each as wide as its own widest bar)
     local nc = math.max(1, math.min(3, math.ceil(#flat / 3)))
@@ -1112,14 +1340,21 @@ function LP.Arrange(id, targets, fixed)
     end
     local colX, x0 = {}, cx - total / 2
     for c = 1, nc do colX[c] = x0 x0 = x0 + colW[c] + gap end
-    local colY = { edge, edge, edge }
+    local colY = { barY, barY, barY }
+    if dock then
+        -- (the first column over bar 1's buttons, the next ones from the menu's left end on)
+        colW[1], colX[1], colY[1] = dock.bw, dock.l, dock.top + gap
+        local x2 = dock.menuL
+        for c = 2, nc do colX[c] = x2 x2 = x2 + colW[c] + gap end
+    end
     for i, key in ipairs(flat) do
         local e = byKey[key]
         local col = ColOf(i)
-        local r = Put(key, colX[col] + (colW[col] - e.w) / 2, colY[col], "up")
+        local r = not (dock and i == 1) and Put(key, colX[col] + (colW[col] - e.w) / 2, colY[col], "up")
         if r then
             colY[col] = r.b + r.h + gap
             stackTop = math.max(stackTop, r.b + r.h)
+            if key == "bar:bar1" and not r.fixed then colY[col] = colY[col] + XpBand(r) end
         end
     end
     stackW = total
@@ -1142,21 +1377,23 @@ function LP.Arrange(id, targets, fixed)
     -- the screen is a bar that is somewhere it should not be, and nothing is
     -- stood on that)
     local base = math.min(stackTop, sh * 0.34)
-    log[#log + 1] = ("screen %.0fx%.0f, bars' top %.0f, base %.0f, gap %.0f, edge %.0f"):format(sw, sh, stackTop, base, gap, edge)
-    if not sideRaid then
-        Put("bar:stance", cx - stackW / 2 - gap * 2 - Wd("bar:stance"), edge, "left")
+    log[#log + 1] = ("screen %.0fx%.0f, bars' top %.0f, base %.0f, gap %.0f, edge %.0f at the sides, %.0f at the bottom and top"):format(sw, sh, stackTop, base, gap, edge, edgeY)
+    if dock then
+        Put("bar:stance", dock.left - gap * 2 - Wd("bar:stance"), dock.b, "left")
+    elseif not sideRaid then
+        Put("bar:stance", cx - stackW / 2 - gap * 2 - Wd("bar:stance"), barY, "left")
     end
     -- the corners
-    local bag = Put("bar:bagbar", sw - edge - Wd("bar:bagbar"), edge, "left")
-    local micro = Put("bar:micro", (bag and bag.l or (sw - edge)) - gap - Wd("bar:micro"), edge, "left")
-    Put("mover:minimap", sw - edge - Wd("mover:minimap"), sh - edge - Ht("mover:minimap"), "down")
-    local chat = Put("chat", edge, edge + CHAT_BOT, "up", CHAT_BOT)
-    local chatTop = edge
+    local bag = Put("bar:bagbar", sw - edge - Wd("bar:bagbar"), barY, "left")
+    local micro = Put("bar:micro", (bag and bag.l or (sw - edge)) - gap - Wd("bar:micro"), barY, "left")
+    Put("mover:minimap", sw - edge - Wd("mover:minimap"), sh - edgeY - Ht("mover:minimap"), "down")
+    local chat = Put("chat", edge, edgeY + CHAT_BOT, "up", CHAT_BOT)
+    local chatTop = edgeY
     if chat then
         if not (byKey.chat and byKey.chat.fixed) then chat.h = chat.h - CHAT_TOP end   -- (the window itself, under its tabs)
         chatTop = chat.b + chat.h + CHAT_TOP
     end
-    local my = edge + math.max(bag and bag.h or 0, micro and micro.h or 0) + gap
+    local my = barY + math.max(bag and bag.h or 0, micro and micro.h or 0) + gap
     local meters = {}
     for key in pairs(byKey) do if key:find("^meter:") then meters[#meters + 1] = key end end
     table.sort(meters)
@@ -1420,17 +1657,17 @@ function LP.Arrange(id, targets, fixed)
         if meterLater then PutMeters() end
         PutFirst("uf:party", {
             { edge, math.max(chatTop + far, sh * 0.42), "up" },
-            { edge, sh - edge - Ht("uf:party"), "right" } })
+            { edge, sh - edgeY - Ht("uf:party"), "right" } })
     else
         -- (the group frames are the biggest thing on the screen: the top-left
         -- corner, out of the way of everything round your character)
-        raid = Put("uf:raid", edge, sh - edge - Ht("uf:raid"), "down")
+        raid = Put("uf:raid", edge, sh - edgeY - Ht("uf:raid"), "down")
         -- (the party under the raid frames; no room down there: beside them,
         -- then over the chat - never left lying where it was, under the raid)
-        local pTop = (raid and raid.b or (sh - edge)) - far
+        local pTop = (raid and raid.b or (sh - edgeY)) - far
         PutFirst("uf:party", {
             { edge, pTop - Ht("uf:party") },
-            { (raid and (raid.l + raid.w) or edge) + far, sh - edge - Ht("uf:party"), "right" },
+            { (raid and (raid.l + raid.w) or edge) + far, sh - edgeY - Ht("uf:party"), "right" },
             { edge, chatTop + far, "up" } })
         PutHuds()
         local player, target
@@ -1630,9 +1867,17 @@ function LP.Boxes(id, targets)
         local kind = KindOf(t)
         local f = TargetFrame(t)
         local shown = f and f.IsShown and f:IsShown() or false
+        if t.shown then shown = t.shown() end           -- (a bar: the bar itself, not its box of buttons)
         -- where it is now
         local l, b, w, h
         if shown then l, b, w, h = RectOf(f) end
+        -- (a target that is a rectangle, not a frame - the game's own menu
+        -- and bag rows: on the screen when it has one. They were counted as
+        -- bars that are off, so the pictures had no menu and no bags in them.)
+        if t.rect and not f then
+            l, b, w, h = t.rect()
+            shown = l ~= nil
+        end
         if not l then
             local point, x, y
             if t.current then point, x, y = t.current() end
@@ -1684,6 +1929,23 @@ function LP.Boxes(id, targets)
             b = math.max(0, math.min(sh - h, b))
             out[#out + 1] = { key = t.key, label = t.label, group = t.group, kind = kind,
                 l = l, b = b, w = w, h = h, moves = moves }
+        end
+    end
+    -- THE GAME'S OWN PIECES ARE IN THE PICTURE TOO (2026-12-26). A piece the
+    -- movers leave to the game on this client (the minimap, the buffs: "is
+    -- managed by Edit Mode on this build") is not something a layout places,
+    -- so it was not drawn - a picture of the screen with no minimap on it.
+    -- It is furniture that stays: where it stands, as the working-out has it
+    -- (the same pieces, by the same test, are in every frame's way there).
+    for _, m in ipairs(ns.MOVERS or {}) do
+        local f = m.getFrame and m.getFrame()
+        if f and ns.MoverBlocked and ns.MoverBlocked(m.key, f) and Out(f) then
+            local l, b, w, h = RectOf(f)
+            local isMap = m.key == "minimap"
+            if l and w * h <= sw * sh * 0.12 and (isMap or w * h >= sw * sh * 0.004) then
+                out[#out + 1] = { key = "mover:" .. m.key, label = m.label or m.key, group = "frames",
+                    kind = isMap and "map" or "piece", l = l, b = b, w = w, h = h, moves = false }
+            end
         end
     end
     return out, sw, sh
@@ -1883,6 +2145,18 @@ function LP.Apply(id)
             local ok, err = pcall(t.place, point, x, y, t.scalable and scale or nil)
             if ok then n = n + 1 elseif Print then Print("layout: " .. t.label .. ": " .. tostring(err)) end
         end
+    end
+    -- THE BARS, ONCE, THEIR OWN WAY (2026-12-26). A layout seats each bar
+    -- (AB.Place: its size and spot) and nothing else of the bars ran - the
+    -- bars' own Scale control follows a change with their whole apply, which
+    -- is what fits the strip's far cap to where bar 1 now stands, the movers
+    -- to the new sizes, and tells the settings page. One apply for the whole
+    -- layout, after every bar is where it goes.
+    if LP.barsPlaced then
+        LP.barsPlaced = nil
+        local AB = ns.Bars
+        if AB and AB.ApplyAll then pcall(AB.ApplyAll) end
+        if ns.SettingsChanged then pcall(ns.SettingsChanged, "bars.scale") end
     end
     if ns.Hints then
         ns.Hints.Say("layout_applied", "A layout was applied. Every frame can still be dragged: /zui edit shows them all over a grid.")

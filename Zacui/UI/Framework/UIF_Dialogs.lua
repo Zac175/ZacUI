@@ -777,7 +777,7 @@ function UI.Callout(target, opts)
     end
     f:_zPaint()
     f:Show()
-    if ns.PopIn and not (ns.Motion and ns.Motion.Enabled and not ns.Motion.Enabled()) then pcall(ns.PopIn, f, 0.15) end
+    if ns.PopIn and not (ns.Motion and ns.Motion.Enabled and not ns.Motion.Enabled()) then pcall(ns.PopIn, f) end
     return f
 end
 

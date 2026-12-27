@@ -79,8 +79,10 @@ function TR.Unspent()
     return math.max(0, points)
 end
 
--- opens the talents the way the micro button does
+-- opens the talents the way the micro button does (not in combat: the game
+-- refuses an addon's opening of its windows then; the talents' key still works)
 function TR.OpenTalents()
+    if not ns.NotInCombat() then return false end
     if type(ToggleTalentFrame) == "function" then pcall(ToggleTalentFrame) return true end
     local PSU = _G.PlayerSpellsUtil
     if PSU and type(PSU.ToggleClassTalentOrSpecFrame) == "function" then pcall(PSU.ToggleClassTalentOrSpecFrame) return true end

@@ -468,6 +468,7 @@ local function BuildGossip()
         name = "ZacUIGossipWindow",
         title = "",
         insetName = "GossipFrame",
+        closeButton = rawget(GossipFrame, "CloseButton") or _G.GossipFrameCloseButton,
         onClose = CloseGossipWindow,
     })
 
@@ -1127,6 +1128,7 @@ local function BuildQuest()
         name = "ZacUIQuestDialogWindow",
         title = "",
         insetName = "QuestFrame",
+        closeButton = rawget(QuestFrame, "CloseButton") or _G.QuestFrameCloseButton,
         onClose = CloseQuestWindow,
     })
 

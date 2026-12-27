@@ -1093,24 +1093,10 @@ local function Build()
     end)
     win:HookScript("OnShow", Queue)
 
-    -- THE X, SECURELY. Our secure children make PlayerTalentFrame a
-    -- protected frame, so an addon's HideUIPanel on it is refused in
-    -- combat; clicking Blizzard's own close button from a secure button
-    -- runs their handler with their credentials instead.
-    local blizzClose = _G.PlayerTalentFrameCloseButton
-    if blizzClose then
-        local sx = CreateFrame("Button", nil, win.titleBar, "SecureActionButtonTemplate")
-        sx:SetAllPoints(win.closeButton)
-        sx:SetFrameLevel(win.closeButton:GetFrameLevel() + 2)
-        sx:SetAttribute("useOnKeyDown", false)
-        sx:RegisterForClicks("AnyUp")
-        sx:SetAttribute("type", "click")
-        sx:SetAttribute("clickbutton", blizzClose)
-        local x = win.closeButton
-        sx:SetScript("OnEnter", function() x._zHot = true; x:_zPaint() end)
-        sx:SetScript("OnLeave", function() x._zHot = nil; x:_zPaint() end)
-        x:EnableMouse(false)
-    end
+    -- THE X is the game's own close button (Kit.AdoptClose): an addon's
+    -- HideUIPanel is refused in combat, your click on the game's button
+    -- is not, and it runs the game's own handler.
+    Kit.AdoptClose(win, _G.PlayerTalentFrameCloseButton)
     return win
 end
 

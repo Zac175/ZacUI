@@ -1131,12 +1131,7 @@ end
 -- later Friends-page update Blizzard makes in combat. So: no tab, and not
 -- in combat.
 local function OpenSocial()
-    if InCombatLockdown() then
-        if UIErrorsFrame then
-            UIErrorsFrame:AddMessage(ERR_NOT_IN_COMBAT or "You can't do that while in combat.", 1, 0.1, 0.1)
-        end
-        return
-    end
+    if not ns.NotInCombat() then return end
     if ToggleFriendsFrame then ToggleFriendsFrame() end
 end
 

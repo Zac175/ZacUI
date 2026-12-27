@@ -309,6 +309,12 @@ function Kit.BoxRects(skip)
     end
     return out
 end
+-- every box's own see-through level at once, written by hand (Edit Mode's
+-- opening brings them all up together). Nothing else writes a box's alpha:
+-- its fill, edge and name are textures and text of its own.
+function Kit.BoxesAlpha(a)
+    for h in pairs(dressed) do h:SetAlpha(a) end
+end
 local LABEL_SPOTS = {
     { "BOTTOMLEFT", "TOPLEFT", 4, 4 }, { "TOPLEFT", "BOTTOMLEFT", 4, -4 },
     { "BOTTOMRIGHT", "TOPRIGHT", -4, 4 }, { "TOPRIGHT", "BOTTOMRIGHT", -4, -4 },
@@ -489,11 +495,11 @@ end
 Kit.SayLocked = SayLocked
 
 -- ------------------------------------------------------------
--- THE KIT'S OWN DRAG (Edit Mode only): the box follows the cursor from
--- where it was picked up, in UIParent units; Shift keeps it on the axis
--- it has moved furthest along, and Edit Mode's snap gets the last word.
--- Nothing happens until the cursor has actually moved, so picking a box
--- up and putting it down again leaves it exactly where it was.
+-- THE KIT'S OWN DRAG (Edit Mode only): the box follows the cursor, held
+-- by the point that was pressed, in UIParent units; Shift keeps it on the
+-- axis it has moved furthest along, and Edit Mode's snap gets the last
+-- word. A box is picked up by BeginDrag (below) once the cursor has gone
+-- PICKUP from the press, so a click never moves one.
 -- ------------------------------------------------------------
 local function HandleScale(h)
     local us = UIParent:GetEffectiveScale() or 1
@@ -508,12 +514,16 @@ local function CursorUI()
     return (x or 0) / s, (y or 0) / s
 end
 
-local WOBBLE = 6        -- UI units a drag must travel before the box moves (Edit Mode)
+local PICKUP = 4        -- UI units the cursor travels from a press before the box is picked up
+Kit.PICKUP = PICKUP
 local function ManualStart(h)
     local l, b, w, ht = h:GetRect()
     if not (l and b and w and ht) then return end
     local k = HandleScale(h)
-    local cx, cy = CursorUI()
+    -- (from where it was pressed: the box has not moved since)
+    local press = rawget(h, "_zPress")
+    local cx, cy
+    if press then cx, cy = press[1], press[2] else cx, cy = CursorUI() end
     rawset(h, "_zManual", { cx = cx, cy = cy, l = l * k, b = b * k, w = w * k, h = ht * k, k = k })
     h:ClearAllPoints()
     h:SetSize(w, ht)
@@ -525,15 +535,8 @@ local function ManualStep(h)
     if not st then return end
     local cx, cy = CursorUI()
     local dx, dy = cx - st.cx, cy - st.cy
-    if not st.moved then
-        -- (2026-11-10, Zac: "my target frame moved and is in the wrong spot")
-        -- A press that wobbles a few pixels is a click, not a move: until
-        -- the cursor has gone WOBBLE from where the drag began the box
-        -- stays put - before, half a pixel was enough, and snapping then
-        -- pulled the box up to 8 onto the nearest edge.
-        if math.abs(dx) < WOBBLE and math.abs(dy) < WOBBLE then return end
-        st.moved = true
-    end
+    -- (it moved under the cursor: the drop is a move, not a click)
+    if dx ~= 0 or dy ~= 0 then st.moved = true end
     if IsShiftKeyDown() then
         if math.abs(dx) >= math.abs(dy) then dy = 0 else dx = 0 end
     end
@@ -550,9 +553,26 @@ local function Changed(h)
     if edit and edit.changed then edit.changed(h) end
 end
 
--- live work while hovered or dragged: the owner's follow, then the readout
+-- live work while hovered, pressed or dragged: the pick-up, the owner's
+-- follow, then the readout
+local BeginDrag, EndDrag        -- forward (the drag, below)
+local function LeftHeld() return IsMouseButtonDown == nil or IsMouseButtonDown("LeftButton") end
 local function Tick(self, elapsed)
     local spec = Spec(self)
+    local press = rawget(self, "_zPress")
+    if press and not rawget(self, "_zDragging") then
+        if not LeftHeld() then
+            -- (let go where no frame heard it)
+            rawset(self, "_zPress", nil)
+            if not rawget(self, "_zHover") then self:SetScript("OnUpdate", nil) end
+        else
+            local cx, cy = CursorUI()
+            if math.abs(cx - press[1]) >= PICKUP or math.abs(cy - press[2]) >= PICKUP then BeginDrag(self) end
+        end
+    elseif rawget(self, "_zDragging") and not LeftHeld() then
+        EndDrag(self)
+        return
+    end
     if rawget(self, "_zDragging") and rawget(self, "_zManual") then ManualStep(self) end
     if rawget(self, "_zDragging") and spec and spec.onDrag then spec.onDrag(self) end
     self._zAcc = (self._zAcc or 1) + (elapsed or 0)
@@ -563,7 +583,7 @@ local function Tick(self, elapsed)
     end
 end
 local function Watch(h)
-    if rawget(h, "_zHover") or rawget(h, "_zDragging") then
+    if rawget(h, "_zHover") or rawget(h, "_zDragging") or rawget(h, "_zPress") then
         h._zAcc = 1
         h:SetScript("OnUpdate", Tick)
     else
@@ -662,26 +682,14 @@ local function Hover(h, on)
                 GameTooltip:AddLine("Holds secure buttons: it can move once combat ends.", 1, 0.3, 0.3, true)
             elseif Pinned(h) then
                 GameTooltip:AddLine("Locked, so it cannot be moved by accident. Click it, then Unlock.", 1, 0.82, 0, true)
-            else
+            elseif not Kit.edit then
+                -- (in Edit Mode the box wears its actions and the bar lists
+                -- every key and click once: the tip is the name alone)
                 GameTooltip:AddLine("Drag to move.", 0.8, 0.8, 0.8, true)
-                if Kit.edit then
-                    GameTooltip:AddLine("Shift keeps one direction; Alt places it without snapping.", 0.8, 0.8, 0.8, true)
-                end
                 if spec.nudge then
                     GameTooltip:AddLine("Arrow keys or mouse wheel nudge (Shift: 10, Ctrl + wheel: sideways).", 0.8, 0.8, 0.8, true)
                 end
-                if Kit.edit and Kit.edit.menu then
-                    GameTooltip:AddLine("Click it for its actions (attach, match size, reset, settings); right-click for the same as a menu.", 0.8, 0.8, 0.8, true)
-                    if Kit.edit.open then
-                        GameTooltip:AddLine("Double-click: its settings.", 0.8, 0.8, 0.8, true)
-                    end
-                    if Kit.edit.groupClick then
-                        GameTooltip:AddLine("Ctrl+click: pick several, then line them up.", 0.8, 0.8, 0.8, true)
-                    end
-                    if Kit.edit.beneath then
-                        GameTooltip:AddLine("Alt+click or Alt+wheel: the box underneath.", 0.8, 0.8, 0.8, true)
-                    end
-                elseif spec.reset then
+                if spec.reset then
                     GameTooltip:AddLine("Right-click: back to its default spot.", 0.8, 0.8, 0.8, true)
                 end
             end
@@ -697,8 +705,88 @@ local function Hover(h, on)
     end
     Paint(h)
     Watch(h)
+    -- (Edit Mode: the box the mouse rests on wears its actions)
+    local edit = Kit.edit
+    if edit and edit.hover then edit.hover(h, on and true or false) end
 end
 Kit.Hover = Hover
+
+-- ------------------------------------------------------------
+-- THE DRAG (2026-12-20). One way in, Edit Mode or not: a left press arms
+-- it (the handle's OnMouseDown), and the box is picked up once the cursor
+-- has gone PICKUP from where it was pressed - so it starts under the
+-- cursor at once, held by the point that was pressed, and a click that
+-- wobbles a pixel or two is still a click. It ends when the button comes
+-- up (the handle's OnMouseUp; a release no frame heard is seen by Tick).
+-- Before: the game's own drag start, which fires later and from further
+-- away, then a second wait on top of it in Edit Mode.
+-- ------------------------------------------------------------
+BeginDrag = function(self)
+    local s = Spec(self)
+    if not s or rawget(self, "_zDragging") then return end
+    if IsLocked(self) then rawset(self, "_zPress", nil) SayLocked(self) return end
+    if Pinned(self) then
+        rawset(self, "_zPress", nil)
+        SayPinned(self)
+        if Kit.edit and Kit.edit.select then Kit.edit.select(self) end
+        return
+    end
+    rawset(self, "_zDragging", true)
+    rawset(self, "_zDragged", true)
+    if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    local edit = Kit.edit
+    if edit then
+        -- the kit follows the cursor itself; an owner's dragStart still
+        -- runs, and the StartMoving it calls starts that follow
+        if edit.select then edit.select(self) end
+        if s.dragStart then
+            rawset(self, "StartMoving", ManualStart)
+            local ok, err = pcall(s.dragStart, self)
+            rawset(self, "StartMoving", nil)
+            if not ok and geterrorhandler then geterrorhandler()(err) end
+        else
+            ManualStart(self)
+        end
+    elseif s.dragStart then s.dragStart(self) else self:StartMoving() end
+    rawset(self, "_zPress", nil)
+    Paint(self)
+    Watch(self)
+end
+
+EndDrag = function(self)
+    if not rawget(self, "_zDragging") then return end
+    rawset(self, "_zDragging", nil)
+    self:StopMovingOrSizing()
+    if rawget(self, "_zManual") then
+        ManualStep(self)
+        local st = rawget(self, "_zManual")
+        local went = st.moved
+        if not went then
+            -- (moved by its owner rather than by the cursor: it did go)
+            local l, b = self:GetRect()
+            went = l and b and (math.abs(l * st.k - st.l) > 0.5 or math.abs(b * st.k - st.b) > 0.5) or false
+        end
+        rawset(self, "_zManual", nil)
+        if not went then
+            -- it never left its spot: nothing to save, nothing changed -
+            -- the box goes back onto its frame and the press was a click
+            Kit.Refresh(self)
+            Watch(self)
+            local edit = Kit.edit
+            if edit and edit.select then edit.select(self) end
+            return
+        end
+        local edit = Kit.edit
+        if edit and edit.dropped then edit.dropped(self) end
+    end
+    local s = Spec(self)
+    if s.onDrag then s.onDrag(self) end
+    if s.dragStop then s.dragStop(self) end
+    Kit.Refresh(self)
+    Watch(self)
+    Changed(self)
+end
+Kit.BeginDrag, Kit.EndDrag = BeginDrag, EndDrag
 
 -- Dress a drag handle. spec:
 --   label     string or function(h)  the plain name
@@ -722,7 +810,6 @@ function Kit.Dress(h, spec)
     h:SetFrameStrata(spec.strata or "FULLSCREEN")
     h:SetMovable(true)
     h:EnableMouse(true)
-    h:RegisterForDrag("LeftButton")
     if h.EnableMouseWheel then h:EnableMouseWheel(true) end
     if h.SetClampedToScreen then h:SetClampedToScreen(spec.clamp ~= false) end
     if not spec.paint and not h._zFill then
@@ -744,72 +831,24 @@ function Kit.Dress(h, spec)
     end
     h:SetScript("OnEnter", function(self) Hover(self, true) end)
     h:SetScript("OnLeave", function(self) Hover(self, false) end)
-    h:SetScript("OnDragStart", function(self)
-        local s = Spec(self)
-        if IsLocked(self) then SayLocked(self) return end
-        if Pinned(self) then
-            SayPinned(self)
-            if Kit.edit and Kit.edit.select then Kit.edit.select(self) end
-            return
+    h:SetScript("OnMouseDown", function(self, button)
+        rawset(self, "_zDragged", nil)
+        if button == "LeftButton" and not rawget(self, "_zDragging") then
+            local cx, cy = CursorUI()
+            rawset(self, "_zPress", { cx, cy })
+            Watch(self)
         end
-        rawset(self, "_zDragging", true)
-        rawset(self, "_zDragged", true)
-        if GameTooltip and GameTooltip.IsOwned and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-        local edit = Kit.edit
-        if edit then
-            -- the kit follows the cursor itself; an owner's dragStart still
-            -- runs, and the StartMoving it calls starts that follow
-            if edit.select then edit.select(self) end
-            if s.dragStart then
-                rawset(self, "StartMoving", ManualStart)
-                local ok, err = pcall(s.dragStart, self)
-                rawset(self, "StartMoving", nil)
-                if not ok and geterrorhandler then geterrorhandler()(err) end
-            else
-                ManualStart(self)
-            end
-        elseif s.dragStart then s.dragStart(self) else self:StartMoving() end
-        Paint(self)
-        Watch(self)
     end)
-    h:SetScript("OnDragStop", function(self)
-        if not rawget(self, "_zDragging") then return end
-        rawset(self, "_zDragging", nil)
-        self:StopMovingOrSizing()
-        if rawget(self, "_zManual") then
-            ManualStep(self)
-            local st = rawget(self, "_zManual")
-            local went = st.moved
-            if not went then
-                -- (moved by its owner rather than by the cursor: it did go)
-                local l, b = self:GetRect()
-                went = l and b and (math.abs(l * st.k - st.l) > 0.5 or math.abs(b * st.k - st.b) > 0.5) or false
-            end
-            rawset(self, "_zManual", nil)
-            if not went then
-                -- it never left its spot: nothing to save, nothing changed -
-                -- the box goes back onto its frame and the press was a click
-                Kit.Refresh(self)
-                Watch(self)
-                local edit = Kit.edit
-                if edit and edit.select then edit.select(self) end
-                return
-            end
-            local edit = Kit.edit
-            if edit and edit.dropped then edit.dropped(self) end
-        end
-        local s = Spec(self)
-        if s.onDrag then s.onDrag(self) end
-        if s.dragStop then s.dragStop(self) end
-        Kit.Refresh(self)
-        Watch(self)
-        Changed(self)
-    end)
-    h:SetScript("OnMouseDown", function(self) rawset(self, "_zDragged", nil) end)
     h:SetScript("OnMouseUp", function(self, button)
         local s = Spec(self)
         local edit = Kit.edit
+        if button == "LeftButton" then
+            rawset(self, "_zPress", nil)
+            if rawget(self, "_zDragging") then EndDrag(self) else Watch(self) end
+        end
         if button == "RightButton" then
+            -- (Edit Mode, Shift held: out of the way for now)
+            if edit and edit.hide and IsShiftKeyDown and IsShiftKeyDown() and edit.hide(self) then return end
             if not (edit and edit.menu and edit.menu(self)) then Kit.Reset(self) end
         elseif not rawget(self, "_zDragged") then
             -- (Edit Mode: Ctrl+click picks several; Alt+click the box under it)
@@ -851,6 +890,7 @@ function Kit.Dress(h, spec)
             self:StopMovingOrSizing()
         end
         rawset(self, "_zManual", nil)
+        rawset(self, "_zPress", nil)
         if Kit.selected == self then Kit.selected = nil end
         if Kit.raised == self then Kit.raised = nil rawset(self, "_zRaised", nil) end
         if rawget(self, "_zHover") then Hover(self, false) end

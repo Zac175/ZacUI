@@ -320,13 +320,127 @@ function Kit.ApplyLook()
 end
 
 -- ============================================================
+-- THE X IS THE GAME'S OWN CLOSE BUTTON
+-- ============================================================
+-- The game refuses an addon's ShowUIPanel / HideUIPanel in combat
+-- (UIParentPanelManager, CheckProtectedFunctionsAllowed), so an X of ours
+-- that calls HideUIPanel does nothing in a fight - and neither does our
+-- code clicking the game's button for the player. What the game never
+-- refuses is the player's own click on its own close button.
+--
+-- So a cover does not hide that button and put a second one in its
+-- place: the game's button stays the thing that is clicked. While a
+-- cover is on screen the button lies exactly over the cover's drawn X,
+-- above it, invisible; the drawn X underneath lights up under the mouse.
+-- The click runs the game's own handler, in a fight and out of one, for
+-- every window alike - and through the game's own panel bookkeeping.
+-- No secure frame is made for this, so it protects nothing.
+--
+--   Kit.AdoptClose(win, button)   win: a cover (win.closeButton is its
+--                                 drawn X); button: the game's close
+--                                 button of the panel the cover lies on
+--                                 (nil: the cover has none any more, and
+--                                 its drawn X is a button again).
+-- One game button can serve several covers of one panel (the character
+-- window's pages, the social window's tabs): the cover on screen has it,
+-- and it goes back to where the game had it when no cover does.
+--
+-- The drawn X takes the click itself (the cover's own way of closing)
+-- only while the game's button cannot: none adopted, or the game has it
+-- hidden (a page of the panel that is not up), or it is protected and
+-- could not be placed in a fight.
+local function CloseAim(win, b)
+    win.closeButton:EnableMouse(not (b and b._zKitCloseFor == win and b:IsVisible()))
+end
+local function CloseSpot(b)
+    local spot = { alpha = b:GetAlpha(), strata = b:GetFrameStrata(), level = b:GetFrameLevel(), points = {} }
+    for i = 1, b:GetNumPoints() do spot.points[i] = { b:GetPoint(i) } end
+    return spot
+end
+
+local function CloseTake(win, b)
+    if b._zKitCloseFor == win then return end
+    if b.IsProtected and b:IsProtected() and InCombatLockdown() then CloseAim(win, nil) return end
+    if not b._zKitCloseSpot then b._zKitCloseSpot = CloseSpot(b) end
+    local x = win.closeButton
+    b._zKitCloseFor = win
+    b:ClearAllPoints()
+    b:SetAllPoints(x)
+    b:SetFrameStrata(x:GetFrameStrata())
+    local lv = x:GetFrameLevel()
+    if Secret(lv) then lv = 0 end
+    b:SetFrameLevel(math.min(lv + 2, 10000))
+    b:SetAlpha(0)
+    b:EnableMouse(true)
+    CloseAim(win, b)
+end
+
+local function CloseGiveBack(win, b)
+    if b._zKitCloseFor ~= win then return end
+    if b.IsProtected and b:IsProtected() and InCombatLockdown() then return end
+    b._zKitCloseFor = nil
+    local spot = b._zKitCloseSpot
+    if not spot then return end
+    b:ClearAllPoints()
+    -- (five values each, given back as they came: an anchor to the screen
+    -- has no frame in the second place)
+    for _, pt in ipairs(spot.points) do b:SetPoint(pt[1], pt[2], pt[3], pt[4], pt[5]) end
+    b:SetFrameStrata(spot.strata)
+    b:SetFrameLevel(spot.level)
+    -- (a piece the cover's page has silenced stays silent: Kit.Unsilence
+    -- gives it its alpha back when the page lets go)
+    if not b._zKitQuiet then b:SetAlpha(spot.alpha) end
+    local x = win.closeButton
+    if x._zHot then x._zHot = nil x:_zPaint() end
+end
+
+function Kit.AdoptClose(win, b)
+    local x = win and win.closeButton
+    if not x then return false end
+    if not (type(b) == "table" and b.SetAllPoints and b.HookScript) then b = nil end
+    local had = win._zKitClose
+    if had == b then return b ~= nil end
+    -- a cover that moves to another panel (the social window on Forever)
+    -- lets the first panel's button go before it takes the next one's
+    if had then CloseGiveBack(win, had) end
+    win._zKitClose = b
+    if not b then CloseAim(win, nil) return false end
+    if not b._zKitCloseHooked then
+        b._zKitCloseHooked = true
+        b:HookScript("OnEnter", function(self)
+            local w = self._zKitCloseFor
+            if w then w.closeButton._zHot = true w.closeButton:_zPaint() end
+        end)
+        b:HookScript("OnLeave", function(self)
+            local w = self._zKitCloseFor
+            if w then w.closeButton._zHot = nil w.closeButton:_zPaint() end
+        end)
+        local function Aim(self) if self._zKitCloseFor then CloseAim(self._zKitCloseFor, self) end end
+        b:HookScript("OnShow", Aim)
+        b:HookScript("OnHide", Aim)
+    end
+    if not win._zKitCloseWatch then
+        win._zKitCloseWatch = true
+        win:HookScript("OnShow", function(self) if self._zKitClose then CloseTake(self, self._zKitClose) end end)
+        win:HookScript("OnHide", function(self) if self._zKitClose then CloseGiveBack(self, self._zKitClose) end end)
+    end
+    if win:IsVisible() then CloseTake(win, b) end
+    return true
+end
+
+-- ============================================================
 -- COVER WINDOW
 -- ============================================================
 -- opts.preview  a sample for the settings preview: laid over `host`
 --               exactly, no drag, never registered or scaled
 -- opts.name     global name (for /fstack and so other code can find it)
 -- opts.title    initial title text
--- opts.onClose  what the X does (close the Blizzard panel, normally)
+-- opts.closeButton  the game's own close button of the panel: it becomes
+--               the X's click (Kit.AdoptClose above) - every cover of a
+--               game panel gives it
+-- opts.onClose  what the X does where the panel has no close button of
+--               the game's (otherwise: HideUIPanel, which the game
+--               refuses an addon in combat)
 -- opts.insetName which panel inset preset to read (defaults to host name)
 -- opts.width/height  fixed size instead of the panel's own rectangle
 -- opts.minLevel  a frame level the cover never goes under (a modern host
@@ -462,6 +576,7 @@ function Kit.Cover(host, opts)
     end
 
     f.titleBar, f.titleText, f.closeButton, f.titleIcon = bar, title, close, icon
+    if opts.closeButton and not opts.preview then Kit.AdoptClose(f, opts.closeButton) end
     if opts.preview and ns.TagElement then
         -- the pick hook: the settings preview's title and icon
         ns.TagElement(title, "windows.title") ns.TagElement(icon, "windows.icon")
@@ -1127,7 +1242,9 @@ end
 function Kit.Silence(frames, opts)
     local once = opts and opts.once
     for _, f in ipairs(frames) do
-        if f and f.SetAlpha and not (once and f._zKitQuiet) then
+        -- (the game's close button a cover has adopted is its X: already
+        -- invisible, and it must keep the mouse)
+        if f and f.SetAlpha and not f._zKitCloseHooked and not (once and f._zKitQuiet) then
             if not f._zKitQuiet then
                 f._zKitQuiet = true
                 f._zKitAlpha = f:GetAlpha() or 1
@@ -1298,28 +1415,12 @@ function Kit.ModernHeader(host)
         height = M.TITLEBAR,
         minLevel = 600,
         headerOnly = true,
-        onClose = function() HideUIPanel(host) end,
+        closeButton = host.CloseButton,
     })
     h._zHeaderOnly = true
     headers[host] = h
     if tt and hooksecurefunc then
         hooksecurefunc(tt, "SetText", function(_, text) h:SetTitle(text) end)
-    end
-    -- the X, securely (the character window is protected)
-    local blizzClose = host.CloseButton
-    if blizzClose then
-        local sx = CreateFrame("Button", nil, h.titleBar, "SecureActionButtonTemplate")
-        sx:SetAllPoints(h.closeButton)
-        sx:SetFrameLevel(h.closeButton:GetFrameLevel() + 2)
-        sx:SetAttribute("useOnKeyDown", false)
-        sx:RegisterForClicks("AnyUp")
-        sx:SetAttribute("type", "click")
-        sx:SetAttribute("clickbutton", blizzClose)
-        local x = h.closeButton
-        sx:SetScript("OnEnter", function() x._zHot = true; x:_zPaint() end)
-        sx:SetScript("OnLeave", function() x._zHot = nil; x:_zPaint() end)
-        x:EnableMouse(false)
-        if ns.ZUI and ns.ZUI.skinned then ns.ZUI.skinned[sx] = true end
     end
     h:Hide()
     host:HookScript("OnShow", function() Kit.RecheckHeaders() end)

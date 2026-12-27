@@ -432,10 +432,11 @@ local function NextLine(st, only)
         st.idx = (st.idx or 0) % #FEED + 1
         local s = FEED[st.idx]
         local area, text, o
-        -- Forever (Core_Flavor): only what you take shows there - your own
-        -- hits and killing blows are only in the combat log it does not
-        -- give addons - so the sample has none of them either
-        if s.ev and S.FOREVER and (s.ev:find("^out_") or s.ev == "n_kb") then
+        -- Forever (Core_Flavor): what you take, and your hits and misses
+        -- as plain numbers (S.FOREVER_OUT). Heals you give, interrupts,
+        -- dispels and killing blows are only in the combat log it does
+        -- not give addons - so the sample has none of them either
+        if s.ev and S.FOREVER and ((s.ev:find("^out_") and not (S.FOREVER_OUT and S.FOREVER_OUT[s.ev])) or s.ev == "n_kb") then
             -- (skipped)
         elseif s.ev and S.EventLine then
             area, text, o = S.EventLine(s.ev, s.f)
@@ -688,9 +689,8 @@ local function TextPreview(L)
         width = 560, height = 110,
         modes = (function()
             local m = { { id = "all", label = "All" }, { id = "incoming", label = "Incoming" } }
-            -- (Forever shows only what you take, and has no nameplate
-            -- numbers: Core_Flavor)
-            if not S.FOREVER then m[#m + 1] = { id = "outgoing", label = "Outgoing" } end
+            -- (Forever has no nameplate numbers: Core_Flavor)
+            m[#m + 1] = { id = "outgoing", label = "Outgoing" }
             m[#m + 1] = { id = "notification", label = "Notices" }
             if S.PlateText then m[#m + 1] = { id = "plates", label = "Nameplate" } end
             return m
@@ -722,10 +722,12 @@ end
 -- show: their rows are not offered. Saved choices stay as they are.
 local LOG_ONLY = {
     in_spell = true, in_dot = true, in_env = true, in_hot = true,
-    out_hit = true, out_spell = true, out_dot = true, out_miss = true, out_heal = true, out_hot = true,
+    out_dot = true, out_heal = true, out_hot = true,
     out_interrupt = true, out_dispel = true,
     pet_hit = true, pet_miss = true, pet_in = true, pet_heal = true,
     n_kb = true, n_buff = true, n_buff_fade = true, n_debuff = true, n_debuff_fade = true,
+    -- (out_hit, out_spell and out_miss are not here: on Forever they come from UNIT_COMBAT on the
+    -- mobs you are fighting)
     -- (n_extra is not here: on Forever it comes from COMBAT_TEXT_UPDATE)
     overpower = true, revenge = true,
 }
@@ -743,8 +745,15 @@ local function Tab_general(L)
     end, "Hits and heals you take drift out of a box left of your character, the ones you deal "
         .. "out of one on the right, and notices stack above. Drag the boxes on the Areas tab.")
     if S.FOREVER then
-        L:Desc("WoW Classic Forever has no combat log for addons: hits and heals you take still show, "
-            .. "your own outgoing numbers do not.")
+        L:Desc("WoW Classic Forever has no combat log for addons. The game says what happened to a mob, not who "
+            .. "did it: hits and misses on the mob you are fighting show as yours, as plain numbers with no "
+            .. "ability names. Physical hits use the swings line, other schools the ability line.")
+        W.Check(L, "Show your hits while in a group", c.groupHits ~= false, function(v)
+            c.groupHits = v and true or false
+            if S.ArmEvents then S.ArmEvents() end
+        end, "In a group a hit is shown only when the game reports that you acted at that moment (a swing, or a "
+            .. "line under \"My actions\" in the game's Combat Log, so leave that filter selected). A groupmate's "
+            .. "hit landing at the same instant can still show as yours. Off: your hits show only while you are alone.")
     end
     W.Buttons(L, {
         { label = "Show a test", width = 110, onClick = function() S.TestAll() end },

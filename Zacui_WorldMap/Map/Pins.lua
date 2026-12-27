@@ -765,7 +765,7 @@ function mod:TogglePins(on)
 	if not list then return end
 	if on == nil then on = not list:IsShown() end
 	if on then
-		if not map:IsShown() then ToggleWorldMap() end
+		if not mod:ShowMap() then return end
 		RefreshList()
 		local at = mod.db.pinsAt                   -- (where it was dragged to)
 		if at then

@@ -117,6 +117,10 @@ local function Parts(r)
 	return #s > 0 and table.concat(s, ", ") or "-"
 end
 
+-- the frame cap settings as they were while a run has them off: name -> value
+-- (named here, above the report that reads it: named below it, the report read a
+-- global nobody set and never said what a run had switched off, 2026-12-20)
+local capped
 -- a part turned off: its regions that show now, hidden (and kept hidden) until Restore
 local function TurnOff(regions)
 	hidden = {}
@@ -290,7 +294,6 @@ end
 -- vsync and the frame cap, off while it runs, put back as it ends: with them a frame just over the
 -- screen's refresh waits for the next, so times snap to 16.7 or 33.3 ms and hide what each part costs
 local UNCAP = { vsync = "0", maxFPS = "200" }
-local capped                    -- the settings as they were: name -> value
 local function SetCVarSafe(name, value)
 	if C_CVar and C_CVar.SetCVar then pcall(C_CVar.SetCVar, name, value) elseif SetCVar then pcall(SetCVar, name, value) end
 end

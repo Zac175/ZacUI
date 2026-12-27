@@ -390,8 +390,8 @@ ns.FEATURE_FLAVORS = {
                   retail = "combat-log triggers never fire (an imported aura's combat-log trigger is dropped), auras and health "
                   .. "read as hidden in combat, and sharing waits outside instances" } },
     { id = "sbt", part = "Zacui_SBT", name = "Scrolling combat text",
-      changed = { forever = "only hits and heals you take show (the game's own combat text); the combat log Forever does not give addons carries the rest",
-                  retail = "only hits and heals you take show (the game's own combat text); the combat log Retail does not give addons carries the rest" } },
+      changed = { forever = "hits and heals you take, and your hits and misses on the mob you are fighting, show as plain numbers; ability names, heals you give and killing blows are in the combat log Forever does not give addons",
+                  retail = "hits and heals you take, and your hits and misses on the mob you are fighting, show as plain numbers; ability names, heals you give and killing blows are in the combat log Retail does not give addons" } },
     { id = "sbt_plates", part = "Zacui_SBT", name = "Your damage on enemy nameplates (scrolling text)",
       off = { forever = "your hits on each enemy are only in the combat log, which Forever does not give addons",
               retail = "your hits on each enemy are only in the combat log, which Retail does not give addons" },

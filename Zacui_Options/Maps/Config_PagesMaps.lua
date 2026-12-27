@@ -1240,7 +1240,7 @@ RegisterPage("Maps", function(L)
         end
         local function OnMap(fn)
             return function()
-                if _G.WorldMapFrame and not _G.WorldMapFrame:IsShown() and ToggleWorldMap then ToggleWorldMap() end
+                if not mod:ShowMap() then return end
                 C_Timer.After(0, function() pcall(fn) end)
             end
         end

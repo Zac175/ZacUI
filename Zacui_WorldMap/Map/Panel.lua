@@ -1485,12 +1485,9 @@ end
 -- the menu: OpenMap's settings, opened with the map if it isn't (/openmap, Blizzard's settings page)
 function mod:OpenMenu()
 	if not menu then return false end
-	if not map:IsShown() then
-		ToggleWorldMap()
-		C_Timer.After(0, function() if map:IsShown() then SetOpen(true) end end)
-	else
-		SetOpen(true)
-	end
+	if map:IsShown() then SetOpen(true) return true end
+	if not mod:ShowMap() then return false end
+	C_Timer.After(0, function() if map:IsShown() then SetOpen(true) end end)
 	return true
 end
 
@@ -1509,8 +1506,7 @@ function _G.ZacuiWorldMap_Binding(id)
 	for _, e in ipairs(Actions()) do if e.id == id then run = e.run end end
 	if not run then return end
 	if map:IsShown() then run("LeftButton") return end
-	if InCombatLockdown() then return end          -- (as the menu's own button: no opening the map in combat)
-	ToggleWorldMap()
+	if not mod:ShowMap() then return end
 	C_Timer.After(0, function() if map:IsShown() then run("LeftButton") end end)
 end
 
