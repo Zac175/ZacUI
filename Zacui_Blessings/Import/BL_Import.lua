@@ -98,6 +98,6 @@ boot:SetScript("OnEvent", function(self)
         end
     else
         local line = "blessings: PallyPower is still on, so ZacUI's blessings stand down. ZacUI > Combat > Blessings can switch it off."
-        if ns.Popups then ns.Popups.Say(line) else Print(line) end
+        ns.Popups.Say(line, "blessings.pallypower")
     end
 end)

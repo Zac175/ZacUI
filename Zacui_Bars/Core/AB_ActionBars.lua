@@ -758,6 +758,13 @@ local function CreateButton(header, n, i)
         btn:SetAttribute("pressAndHoldAction", false)
         btn:RegisterForDrag("LeftButton", "RightButton")
         btn:RegisterForClicks("AnyUp", "LeftButtonDown", "RightButtonDown", AB.WHEEL .. "Down")
+        -- the three templates must leave the secure click handler on top.
+        -- Asked before the wheel is set up: that wraps OnClick, and a
+        -- wrapped script no longer reads back as the handler itself.
+        if not warnedClick and btn:GetScript("OnClick") ~= SecureActionButton_OnClick then
+            warnedClick = true
+            Print("Bars: the click handler is not the secure one - report this with your client build.")
+        end
         AB.WheelReady(header, btn, true)        -- (the mouse wheel: above)
 
         -- the stock template's script wiring, OnClick excepted: that one
@@ -772,10 +779,6 @@ local function CreateButton(header, n, i)
         btn:SetScript("OnShow", btn.ActionBarActionButtonDerivedMixin_OnShow)
         btn:SetScript("OnHide", btn.ActionBarActionButtonDerivedMixin_OnHide)
         btn:SetScript("PostClick", PostClick)
-        if not warnedClick and btn:GetScript("OnClick") ~= SecureActionButton_OnClick then
-            warnedClick = true
-            Print("Bars: the click handler is not the secure one - report this with your client build.")
-        end
 
         btn:SetAttribute("action", absid)      -- OnAttributeChanged -> UpdateAction
         btn:UpdateAction()

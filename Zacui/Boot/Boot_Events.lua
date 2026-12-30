@@ -396,14 +396,43 @@ ZUI:SetScript("OnEvent", function(self, event, arg1, arg2)
         for _, m in ipairs(MODULE_ORDER) do
             if not ZacUIDB.modules[m] then off[#off + 1] = m end
         end
-        if #off > 0 then
-            Print("v" .. ZUI.VERSION .. " loaded - modules off: " .. table.concat(off, ", ")
-                .. "  (/zacui <module> on)")
-        else
-            Print("v" .. ZUI.VERSION .. " loaded.")
+        -- THE LOGIN LINES, ONCE PER VERSION (2026-12-27, Zac: "only show the
+        -- login messages on new versions installed then never again until
+        -- the next version"). They print on the first login after an
+        -- install or an update, on any character of the account, and stay
+        -- out of the chat after that (Core_Popups: ns.Popups.Due). /zacui
+        -- prints the same any time.
+        -- AFTER AN UPDATE the line says so (Zac: "make the login messages
+        -- smart or something with relevant info"): the version it was
+        -- updated from and, when the changelog has an entry for this
+        -- version on this game version, that entry's title and where the
+        -- rest is.
+        local due, from = ns.Popups.Due("loaded")
+        if due and from then
+            local CL = ns.Changelog
+            local top = CL and CL.Versions and CL.Versions()[1]
+            local line = "v" .. ZUI.VERSION .. " (updated from " .. from .. ")"
+            if type(top) == "table" and top.version == ZUI.VERSION and type(top.title) == "string" and top.title ~= "" then
+                line = line .. ": " .. top.title .. ". |cffffd100/zui changelog|r has the rest."
+            else
+                line = line .. "."
+            end
+            Print(line)
+            if #off > 0 then
+                Print("modules off: " .. table.concat(off, ", ") .. "  (/zacui <module> on)")
+            end
+        elseif due then
+            if #off > 0 then
+                Print("v" .. ZUI.VERSION .. " loaded - modules off: " .. table.concat(off, ", ")
+                    .. "  (/zacui <module> on)")
+            else
+                Print("v" .. ZUI.VERSION .. " loaded.")
+            end
         end
-        if ZUI._autoProfile and ZUI._autoProfile ~= (ns.Profiles and ns.Profiles.DEFAULT_NAME) then
-            Print("profile '" .. ZUI._autoProfile .. "' on this character.")
+        if due then
+            if ZUI._autoProfile and ZUI._autoProfile ~= (ns.Profiles and ns.Profiles.DEFAULT_NAME) then
+                Print("profile '" .. ZUI._autoProfile .. "' on this character.")
+            end
         end
     end
 end)

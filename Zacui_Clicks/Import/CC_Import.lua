@@ -110,6 +110,6 @@ boot:SetScript("OnEvent", function(self)
         end
     else
         local line = "click casting: Clique is still on, so ZacUI's click casting stands down. ZacUI > Combat > Click casting can switch Clique off."
-        if ns.Popups then ns.Popups.Say(line) else Print(line) end
+        ns.Popups.Say(line, "clicks.clique")
     end
 end)

@@ -8,6 +8,9 @@
 -- Deep Breath five. Which phase she is in cannot be read on Forever
 -- (her health is hidden in a fight), so each ability simply runs when
 -- it is seen: the Roar's countdown starts with the first Roar.
+-- Not here: her lair guards' Blast Nova and Ignite Weapon in the later
+-- phases. The cast reader only watches boss units, and a guard is not
+-- one.
 local ns = _G.ZacUI
 local RM = ns and ns.RaidMods
 local T = RM and RM.Own and RM.Own.TBC
@@ -18,7 +21,7 @@ T.facts.FOL = {
     bosses = {
         { short = "Onyxia", name = "Onyxia", enc = 1084, npc = 10184,
           timers = {
-            { name = "Flame Breath", spells = { 18435 }, role = "TANK", first = 10.2, every = 12.1, gap = 5,
+            { name = "Flame Breath", spells = { 18435 }, role = "TANK", first = 10.5, every = 12.1, gap = 5,
               shape = { cast = { 1.75, 2.6 }, len = 2.0 }, call = false, src = "BWF (12.1 s apart on the ground at the start)", conf = "medium" },
             { name = "Wing Buffet", spells = { 18500 }, role = "TANK", first = 10.5, every = 17.0, gap = 5,
               shape = { cast = { 0.5, 1.25 } }, call = false, src = "BWF", conf = "medium" },

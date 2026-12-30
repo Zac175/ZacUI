@@ -2004,7 +2004,7 @@ Modules.nameplates = function()
             .. "engine is standing down. Disable or delete Plater to "
             .. "switch over - your profile's look is already ported.")
         -- after the login popups (Core_Popups), not under them
-        if ns.Popups then ns.Popups.Say(line) else Print(line) end
+        ns.Popups.Say(line, "nameplates.plater")
         return
     end
     DB()

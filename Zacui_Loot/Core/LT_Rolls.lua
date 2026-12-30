@@ -6,8 +6,18 @@
 -- ON THE WIRE (facts, not Gargul's code):
 --   start (10)  content = { item = "item:..." link, time = seconds,
 --               note, SupportedRolls = list of { name, low, high,
---               priority }, b = { i = boosted roll name, R = { [name-realm
---               in lower case] = "low-high" } } }
+--               priority }, b = { i = bonus roll name, h = a hash of
+--               the ranges, p = where its button goes (9.0.0; none or 0:
+--               last), R = { [name-realm in lower case] = "low-high" } } }
+--               R only comes when the ranges changed since the loot
+--               master's last roll-off; otherwise the ones kept from
+--               before are used, or asked for:
+--   ranges (36) whispered to whoever started it; the reply's content is
+--               { identifier, hash, RangePerPlayer }.
+--               Since 9.0.0 a player can have up to three ranges on an
+--               item (soft-reserve bad luck protection): their own key,
+--               and the same key ending "#s" (button "<name> S") and
+--               "#c" (button "<name>+").
 --   stop (11)   no content; only whoever started it.
 -- A roll is the game's own "X rolls N (low-high)" line; a roll counts
 -- toward the bracket with the same low and high. A lower priority number
@@ -124,7 +134,14 @@ function Rolls.End()
     Changed()
 end
 
-local function Brackets(list, boost)
+-- the bonus-roll ranges each loot master sent, for the session: a
+-- roll-off only carries them again when they changed
+local ranges = {}    -- [lower(loot master)] = { hash, R }
+local asking = {}    -- [lower(loot master) .. ":" .. hash] = true while a request is out
+local EXTRA_RANGES = { { " S", "#s" }, { "+", "#c" } }
+
+-- R: the ranges to use for boost (boost.R when the roll-off carried them)
+local function Brackets(list, boost, R)
     local out = {}
     if type(list) == "table" then
         for i, b in ipairs(list) do
@@ -137,22 +154,66 @@ local function Brackets(list, boost)
             end
         end
     end
-    -- the boosted roll, when this player has a range of their own
-    if type(boost) == "table" and type(boost.i) == "string" and boost.i ~= "" and type(boost.R) == "table" then
-        local mine = boost.R[lower(LT.MyFqn() or "")]
-        local low, high
-        if type(mine) == "string" then low, high = mine:match("^(%d+)-(%d+)$") end
-        if low then
-            local seen = false
-            for _, b in ipairs(out) do if lower(b.name) == lower(boost.i) then seen = true end end
-            if not seen then
-                out[#out + 1] = { name = boost.i, low = tonumber(low), high = tonumber(high), priority = 1, boosted = true }
+    -- the bonus roll, when this player has a range of their own: a
+    -- button where the loot master put it, then the extra ranges they
+    -- have on this item
+    if type(boost) == "table" and R == nil then R = boost.R end
+    if type(boost) == "table" and type(boost.i) == "string" and boost.i ~= "" and type(R) == "table" then
+        local seen = false
+        for _, b in ipairs(out) do if lower(b.name) == lower(boost.i) then seen = true end end
+        if not seen then
+            local me = lower(LT.MyFqn() or "")
+            local at = floor(tonumber(boost.p) or 0)
+            if at < 1 or at > #out then at = #out + 1 end
+            local function Add(label, range)
+                local low, high
+                if type(range) == "string" then low, high = range:match("^(%d+)-(%d+)$") end
+                if not low then return false end
+                table.insert(out, at, { name = label, low = tonumber(low), high = tonumber(high), priority = 1,
+                    boosted = true })
+                at = at + 1
+                return true
+            end
+            if Add(boost.i, R[me]) then
+                for _, extra in ipairs(EXTRA_RANGES) do Add(boost.i .. extra[1], R[me .. extra[2]]) end
             end
         end
     end
     return out
 end
 Rolls._Brackets = Brackets   -- (tests)
+
+-- the ranges for a roll-off that just started: the ones it carries, the
+-- ones kept from this loot master when the hash still fits, or nil after
+-- asking them (the buttons are added when the answer comes)
+local function Ranges(msg, boost)
+    local who = lower(msg.sender or "")
+    if type(boost.R) == "table" then
+        ranges[who] = { hash = boost.h, R = boost.R }
+        return boost.R
+    end
+    local kept = ranges[who]
+    if kept and kept.hash == boost.h then return kept.R end
+    local key = who .. ":" .. tostring(boost.h)
+    if asking[key] then return nil end
+    asking[key] = true
+    C_Timer.After(10, function() asking[key] = nil end)
+    local sender = msg.sender
+    Comm.Send({ action = A.requestRollOffBoostedRanges, channel = "WHISPER", recipient = sender, prio = "NORMAL",
+        onResponse = function(reply)
+            asking[key] = nil
+            local c = reply.content
+            if type(c) ~= "table" or type(c.identifier) ~= "string" or c.identifier == ""
+                or type(c.RangePerPlayer) ~= "table" then return end
+            ranges[who] = { hash = c.hash, R = c.RangePerPlayer }
+            local r = Rolls.cur
+            if not (r and r.running and r.boost and LT.SameName(r.initiator, sender)) then return end
+            r.brackets = Brackets(r.supported, { i = c.identifier, p = r.boost.p }, c.RangePerPlayer)
+            Changed()
+        end })
+    return nil
+end
+function Rolls._ForgetRanges() ranges, asking = {}, {} end   -- (tests)
 
 Comm.On(A.startRollOff, function(msg)
     local c = msg.content
@@ -168,7 +229,9 @@ Comm.On(A.startRollOff, function(msg)
             Rolls.cur = r
         end
         r.note = type(c.note) == "string" and c.note ~= "" and c.note or nil
-        r.brackets = Brackets(c.SupportedRolls, c.b)
+        local boost = type(c.b) == "table" and type(c.b.i) == "string" and c.b.i ~= "" and c.b or nil
+        r.supported, r.boost = c.SupportedRolls, boost
+        r.brackets = Brackets(c.SupportedRolls, boost, boost and Ranges(msg, boost) or nil)
         r.time = t
         r.endsAt = GetTime() + t
         r.running = true

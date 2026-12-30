@@ -180,7 +180,7 @@ Modules.qol = function()
             .. "module is standing down. Disable or delete Leatrix Plus "
             .. "to switch over - your setup is already ported.")
         -- after the login popups (Core_Popups), not under them
-        if ns.Popups then ns.Popups.Say(line) else Print(line) end
+        ns.Popups.Say(line, "qol.leatrix")
         return
     end
     QoL.enabled = true

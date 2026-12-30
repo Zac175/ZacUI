@@ -159,9 +159,12 @@ function LM.Start(items, duration, antiSnipe)
     if duration < 10 then return false, "Give it at least 10 seconds." end
     local ends = GetServerTime() + duration
     LM.state = { auctions = {}, antiSnipe = antiSnipe, precision = tonumber(c.precision) or 0, dirty = {} }
+    -- (a step of 0 would let a bid take the top spot at the same price)
+    local step = (tonumber(c.increment) or 0) >= EPS and tonumber(c.increment) or 1
     for i, it in ipairs(items) do
+        local increment = tonumber(it.increment or it[3]) or step
         LM.state.auctions[i] = { id = i, link = it.link or it[1], minimum = tonumber(it.minimum or it[2]) or c.minimum,
-            increment = tonumber(it.increment or it[3]) or c.increment, endsAt = ends, bids = {}, autos = {} }
+            increment = increment >= EPS and increment or step, endsAt = ends, bids = {}, autos = {} }
     end
     Comm.Send({ action = A.startGDKPMultiAuction, channel = "GROUP", prio = "ALERT", content = {
         ItemDetails = Rows(), antiSnipe = antiSnipe, bth = "", precision = LM.state.precision } })

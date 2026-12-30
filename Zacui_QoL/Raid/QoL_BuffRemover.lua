@@ -182,14 +182,8 @@ local function Cfg()
 end
 BR.Cfg = Cfg
 
-local function ClassCfg()
-    local b = Cfg()
-    local key = cls or select(2, UnitClass("player")) or "?"
-    local c = b.classes[key]
-    if type(c) ~= "table" then
-        c = {}
-        b.classes[key] = c
-    end
+-- A list of ticks: the class's default one, or the one kept for a raid.
+local function InitList(c)
     if type(c.remove) ~= "table" then c.remove = {} end
     if type(c.names) ~= "table" then c.names = {} end
     if type(c.keep) ~= "table" then c.keep = {} end
@@ -202,8 +196,43 @@ local function ClassCfg()
     -- per tick: true = goes even while the master switch holds the rest
     if type(c.always) ~= "table" then c.always = {} end
     if type(c.alwaysName) ~= "table" then c.alwaysName = {} end
+    -- per tick: true = only when the room is needed (see ROOM below)
+    if type(c.room) ~= "table" then c.room = {} end
+    if type(c.roomName) ~= "table" then c.roomName = {} end
+    return c
+end
+
+-- The class's own list: what goes wherever no raid has a list of its own.
+-- The Salvation-while-tanking choice is the class's and lives here only.
+local function ClassBase()
+    local b = Cfg()
+    local key = cls or select(2, UnitClass("player")) or "?"
+    local c = b.classes[key]
+    if type(c) ~= "table" then
+        c = {}
+        b.classes[key] = c
+    end
+    InitList(c)
     if c.salv == nil then c.salv = TANK_CLASSES[key] or false end
     return c
+end
+BR.ClassBase = ClassBase
+
+-- A LIST PER RAID (2026-12-28). A raid can have its own list of ticks
+-- (base.zones[instance id] = a list with a label): standing in that raid
+-- it is the list in force, everywhere else the class's own is. It is made
+-- on the page as a copy of the class's list, and edited by standing in
+-- the raid. The id is kept as a string so the saved table stays a map.
+local zoneKey, zoneName      -- the raid stood in now (nil outside one)
+local function ZoneList(base, key)
+    local z = key and type(base.zones) == "table" and base.zones[key] or nil
+    return type(z) == "table" and z or nil
+end
+local function ClassCfg()
+    local base = ClassBase()
+    local z = ZoneList(base, zoneKey)
+    if z then return InitList(z) end
+    return base
 end
 BR.ClassCfg = ClassCfg
 
@@ -258,6 +287,47 @@ end
 BR.WorldBuffsUp = WorldBuffsUp
 -- does a tick held to world buffs (flag) go now?
 local function WbOk(flag) return not flag or WorldBuffsUp() end
+
+-- ROOM (2026-12-28): a tick marked "only near the cap" stays on you until
+-- the buff slots in use reach the number set (buffRemover.roomAt, 28
+-- unless changed), so a buff that does no harm is only given up when the
+-- room is needed. Off until switched on (buffRemover.roomOn); while off
+-- the marks are ignored and every tick goes as ticked. Out of combat the
+-- one with the least time left goes first, one at a time, until the count
+-- is back under the number. In combat it is decided before the fight, with
+-- the cancel buttons, two slots early (buffs keep landing in a fight).
+local ROOM_DEFAULT, ROOM_EARLY = 28, 2
+local function RoomAt()
+    local v = tonumber(Cfg().roomAt) or ROOM_DEFAULT
+    if v < 8 then v = 8 elseif v > 32 then v = 32 end
+    return v
+end
+BR.RoomAt = RoomAt
+local function Used()
+    local BC = RCB()
+    local st = BC and BC:Current()
+    return st and st.used or 0
+end
+BR.Used = Used
+-- does a tick with that mark go now? noRoom: leave the marked ones out
+local function RoomGo(flag, phase, noRoom)
+    if not flag or Cfg().roomOn ~= true then return true end
+    if noRoom then return false end
+    return Used() >= RoomAt() - (phase == "combat" and ROOM_EARLY or 0)
+end
+
+-- KEEP FOR NOW (2026-12-28): a buff held back for this fight or for some
+-- minutes, whatever its tick says; it goes back to being removed by
+-- itself. Kept for the session only, by the tick's key or the name.
+local holds, holdVer = {}, 0   -- [key or name] = GetTime() it ends, or "fight"
+local function HoldLive(k)
+    local h = k ~= nil and holds[k]
+    if not h then return false end
+    if h == "fight" or h > GetTime() then return true end
+    holds[k] = nil
+    holdVer = holdVer + 1
+    return false
+end
 
 local function Char()
     ZacUICharDB = ZacUICharDB or {}
@@ -392,7 +462,7 @@ BR.TANK_SETTLE = TANK_SETTLE
 -- character on Classic Era, ns.SalvationHere - the tick is the class's,
 -- kept for the Alliance ones, and simply has nothing to do here)
 local function SalvOn()
-    return ClassCfg().salv == true and (ns.SalvationHere == nil or ns.SalvationHere())
+    return ClassBase().salv == true and (ns.SalvationHere == nil or ns.SalvationHere())
 end
 BR.SalvOn = SalvOn
 local function SalvOff(e)
@@ -408,21 +478,30 @@ end
 -- phase ("ooc" / "combat", nil = either) leaves out ticks set to the other.
 -- held (the master switch is holding removal back): only a tick marked
 -- "even with no WBs" counts.
-local function Removes(a, phase, held)
+local function HoldOn(a)
+    return HoldLive(KeyOf(a)) or (a.name ~= nil and HoldLive(a.name))
+end
+
+-- noRoom: leave out the ticks that only go to make room
+local function Removes(a, phase, held, noRoom)
     local c = ClassCfg()
     if a.name and c.keep[a.name] then return false end
+    if HoldOn(a) then return false end
     local e = a.e
     if e then
         if Fixed(e) then return false end
         if SalvOff(e) then return true end
         if c.remove[e.key] == true and Allows(c.when[e.key], phase) and WbOk(c.wb[e.key])
+           and RoomGo(c.room[e.key], phase, noRoom)
            and (not held or c.always[e.key] == true) then return true end
     elseif a.id ~= nil and c.remove[a.id] == true and Allows(c.when[a.id], phase) and WbOk(c.wb[a.id])
+           and RoomGo(c.room[a.id], phase, noRoom)
            and (not held or c.always[a.id] == true) then
         return true
     end
     return a.name ~= nil and c.names[a.name] == true and Allows(c.whenName[a.name], phase)
-        and WbOk(c.wbName[a.name]) and (not held or c.alwaysName[a.name] == true)
+        and WbOk(c.wbName[a.name]) and RoomGo(c.roomName[a.name], phase, noRoom)
+        and (not held or c.alwaysName[a.name] == true)
 end
 
 local function State(a)
@@ -454,12 +533,12 @@ local function Idle() return Paused() or Held() end
 
 -- standing down. Paused by hand: only Salvation-while-tanking still goes.
 -- Held by the master switch: that, and the ticks marked to go regardless.
-local function RemovesNow(a, ignorePause, phase)
+local function RemovesNow(a, ignorePause, phase, noRoom)
     if not ignorePause then
-        if Paused() then return a.e ~= nil and SalvOff(a.e) end
-        if Held() then return Removes(a, phase, true) end
+        if Paused() then return a.e ~= nil and SalvOff(a.e) and not HoldOn(a) end
+        if Held() then return Removes(a, phase, true, noRoom) end
     end
-    return Removes(a, phase)
+    return Removes(a, phase, nil, noRoom)
 end
 
 -- ============================================================
@@ -510,6 +589,7 @@ local function Plan()
     end
     if not Cfg().auto or InCombatLockdown() then return end
     local now = GetTime()
+    local later, laterLeft
     for _, a in ipairs(BC:List()) do
         local id = a.id
         if id and not blocked[id] then
@@ -523,12 +603,20 @@ local function Plan()
                     end
                 end
                 if not blocked[id] and RemovesNow(a, nil, "ooc") then
-                    -- one per pass: the slots behind it shift once it goes
-                    if Cancel(a, now) then return end
+                    if RemovesNow(a, nil, "ooc", true) then
+                        -- one per pass: the slots behind it shift once it goes
+                        if Cancel(a, now) then return end
+                    else
+                        -- it only goes to make room: after every plain
+                        -- tick, and the one with the least time left first
+                        local left = (a.exp and a.exp > 0) and (a.exp - now) or math.huge
+                        if not later or left < laterLeft then later, laterLeft = a, left end
+                    end
                 end
             end
         end
     end
+    if later then Cancel(later, now) end
 end
 
 -- How often each buff name lands on you in raid fights (account-wide,
@@ -559,11 +647,55 @@ end
 -- counted: Bloodthirst is back after every cast, and three quick pulls
 -- in a row used to mark it "keeps coming back" and stop it going in
 -- combat for the rest of the session.
+-- THE REPORT (2026-12-28): every time a buff you have ticked lands on you
+-- from someone else, its name and who cast it are counted (this
+-- character's, kept until cleared): who to ask to stop. Counted as it
+-- lands, so it does not matter which way it then went. The buffs already
+-- on you when the remover starts are not counted.
+local REPORT_ROWS, REPORT_BY = 60, 12
+local startedAt
+local function ReportData()
+    local ch = Char()
+    if type(ch.report) ~= "table" or type(ch.report.rows) ~= "table" then
+        ch.report = { since = time and time() or 0, rows = {} }
+    end
+    return ch.report
+end
+local function Ticked(a)
+    local c = ClassCfg()
+    local k = KeyOf(a)
+    return (k ~= nil and c.remove[k] == true) or (a.name ~= nil and c.names[a.name] == true)
+end
+local function LogLanded(a)
+    local who = a.src and UnitName and UnitName(a.src) or nil
+    if ns.IsSecret and ns.IsSecret(who) then who = nil end
+    local rep = ReportData()
+    local row = rep.rows[a.name]
+    if not row then
+        local n = 0
+        for _ in pairs(rep.rows) do n = n + 1 end
+        if n >= REPORT_ROWS then return end
+        row = { n = 0, by = {} }
+        rep.rows[a.name] = row
+    end
+    row.n = row.n + 1
+    who = who or "someone"
+    if row.by[who] then
+        row.by[who] = row.by[who] + 1
+    else
+        local n = 0
+        for _ in pairs(row.by) do n = n + 1 end
+        if n < REPORT_BY then row.by[who] = 1 end
+    end
+end
+
 local function NoteAdded(added, now)
     local raidFight = InCombatLockdown() and IsInRaid and IsInRaid()
+    local settled = startedAt ~= nil and now - startedAt > 5
     for _, a in ipairs(added) do
         local id = a.id
         if raidFight and a.name then Hit(a.name) end
+        if settled and a.name and a.src ~= "player" and Ticked(a) then LogLanded(a) end
         local t = id and lastCancel[id]
         if t and now - t < 10 and not blocked[id] and a.src ~= "player" then
             comeback[id] = (comeback[id] or 0) + 1
@@ -611,9 +743,10 @@ local function CombatSig(ignorePause, BC, D, c)
     add(ignorePause and 1 or 0) add(Idle() and 1 or 0) add(Held() and 1 or 0) add(Tanking() and 1 or 0)
     add(cls) add(c) add(SalvOn()) add(D.ALL) add(Cfg().seen) add(seenVer) add(Hits()) add(hitsVer) add(blockedVer)
     add(WorldBuffsUp() and 1 or 0)
-    for k, v in pairs(c.remove) do add(k) add(v) add(c.when[k]) add(c.wb[k]) add(c.always[k]) end
+    add(holdVer) add(Cfg().roomOn and 1 or 0) add(RoomGo(true, "combat") and 1 or 0)
+    for k, v in pairs(c.remove) do add(k) add(v) add(c.when[k]) add(c.wb[k]) add(c.always[k]) add(c.room[k]) add(HoldLive(k) and 1 or 0) end
     add("|")
-    for k, v in pairs(c.names) do add(k) add(v) add(c.whenName[k]) add(c.wbName[k]) add(c.alwaysName[k]) end
+    for k, v in pairs(c.names) do add(k) add(v) add(c.whenName[k]) add(c.wbName[k]) add(c.alwaysName[k]) add(c.roomName[k]) add(HoldLive(k) and 1 or 0) end
     add("|")
     for k in pairs(c.keep) do add(k) end
     add("|")
@@ -642,10 +775,12 @@ local function CombatNames(ignorePause)
     local remove, byName = {}, {}
     for k, v in pairs(c.remove) do
         if v == true and Allows(c.when[k], "combat") and WbOk(c.wb[k])
+           and RoomGo(c.room[k], "combat") and not HoldLive(k)
            and (not held or c.always[k] == true) then remove[k] = true end
     end
     for n, v in pairs(c.names) do
         if v == true and Allows(c.whenName[n], "combat") and WbOk(c.wbName[n])
+           and RoomGo(c.roomName[n], "combat") and not HoldLive(n)
            and (not held or c.alwaysName[n] == true) then byName[n] = true end
     end
     if not paused then
@@ -946,6 +1081,173 @@ function BR.SetRemove(key, on)
     c.when[key] = nil
     c.wb[key] = nil
     c.always[key] = nil
+    c.room[key] = nil
+    Changed()
+end
+
+-- "only near the cap" beside a tick (see ROOM)
+function BR.Room(key) return ClassCfg().room[key] == true end
+function BR.RoomName(name) return ClassCfg().roomName[name] == true end
+function BR.SetRoom(key, on)
+    local c = ClassCfg()
+    if not c.remove[key] then return end
+    c.room[key] = on and true or nil
+    Changed()
+end
+function BR.SetRoomName(name, on)
+    local c = ClassCfg()
+    if not c.names[name] then return end
+    c.roomName[name] = on and true or nil
+    Changed()
+end
+
+-- KEEP FOR NOW. what: a tick's key or a buff's name. secs: seconds, or
+-- "fight" (until the fight you are in, or the next one, ends).
+function BR.Hold(what, secs)
+    if what == nil then return end
+    if secs == "fight" then
+        holds[what] = "fight"
+    else
+        secs = tonumber(secs) or 600
+        holds[what] = GetTime() + secs
+        C_Timer.After(secs + 0.2, function()
+            if not HoldLive(what) then Changed() end
+        end)
+    end
+    holdVer = holdVer + 1
+    Changed()
+end
+function BR.Unhold(what)
+    if what == nil or holds[what] == nil then return end
+    holds[what] = nil
+    holdVer = holdVer + 1
+    Changed()
+end
+-- seconds left, "fight", or nil
+function BR.HoldLeft(what)
+    if not HoldLive(what) then return nil end
+    local h = holds[what]
+    return h == "fight" and "fight" or (h - GetTime())
+end
+-- every hold now: { { what =, left = } }
+function BR.Holds()
+    local out = {}
+    for k in pairs(holds) do
+        local left = BR.HoldLeft(k)
+        if left then out[#out + 1] = { what = k, left = left } end
+    end
+    table.sort(out, function(x, y) return tostring(x.what) < tostring(y.what) end)
+    return out
+end
+-- a fight is over: the holds made for it end
+local function EndFightHolds()
+    local any = false
+    for k, h in pairs(holds) do
+        if h == "fight" then holds[k] = nil any = true end
+    end
+    if any then holdVer = holdVer + 1 end
+    return any
+end
+
+-- THE REPORT's readers
+-- rows, most often first: { name =, n =, by = { { who =, n = } } }; since
+function BR.Report()
+    local rep = ReportData()
+    local out = {}
+    for name, row in pairs(rep.rows) do
+        local by = {}
+        for who, n in pairs(row.by) do by[#by + 1] = { who = who, n = n } end
+        table.sort(by, function(x, y) if x.n ~= y.n then return x.n > y.n end return x.who < y.who end)
+        out[#out + 1] = { name = name, n = row.n, by = by }
+    end
+    table.sort(out, function(x, y) if x.n ~= y.n then return x.n > y.n end return x.name < y.name end)
+    return out, rep.since
+end
+function BR.ReportClear()
+    Char().report = nil
+    ReportData()
+end
+function BR.ReportPrint(max)
+    local rows = BR.Report()
+    if #rows == 0 then
+        Print("buffs: nothing you have ticked has landed on you since the report was cleared.")
+        return
+    end
+    Print("buffs: ticked buffs that landed on you, and from whom:")
+    for i = 1, math.min(#rows, max or 8) do
+        local r = rows[i]
+        local who = {}
+        for j = 1, math.min(#r.by, 3) do who[j] = r.by[j].who .. " " .. r.by[j].n end
+        Print("  " .. r.name .. " x" .. r.n .. (#who > 0 and ("  (" .. table.concat(who, ", ") .. ")") or ""))
+    end
+end
+
+-- THE LIST PER RAID's readers and writers
+local function ReadZone()
+    if not GetInstanceInfo then return nil end
+    local name, kind, _, _, _, _, _, id = GetInstanceInfo()
+    if kind == "raid" and id then return tostring(id), name end
+    return nil
+end
+-- the raid stood in: key, name (nil outside one)
+function BR.ZoneHere() return zoneKey, zoneName end
+-- the raid whose list is in force: key, label (nil = the class's own)
+function BR.ZoneInForce()
+    local z = ZoneList(ClassBase(), zoneKey)
+    if z then return zoneKey, z.label or zoneName or zoneKey end
+    return nil
+end
+function BR.ZoneLists()
+    local out = {}
+    local zones = ClassBase().zones
+    if type(zones) == "table" then
+        for key, z in pairs(zones) do
+            if type(z) == "table" then
+                local n = 0
+                for _ in pairs(z.remove or {}) do n = n + 1 end
+                for _ in pairs(z.names or {}) do n = n + 1 end
+                out[#out + 1] = { key = key, label = z.label or key, n = n }
+            end
+        end
+    end
+    table.sort(out, function(x, y) return x.label < y.label end)
+    return out
+end
+local LIST_PARTS = { "remove", "names", "keep", "when", "whenName", "wb", "wbName", "always", "alwaysName", "room", "roomName" }
+-- a list of its own for a raid, started as a copy of the class's
+function BR.MakeZoneList(key, label)
+    if type(key) ~= "string" or key == "" then return false end
+    local base = ClassBase()
+    if type(base.zones) ~= "table" then base.zones = {} end
+    if type(base.zones[key]) == "table" then return false end
+    local z = { label = label or key }
+    for _, part in ipairs(LIST_PARTS) do
+        z[part] = {}
+        for k, v in pairs(base[part]) do z[part][k] = v end
+    end
+    base.zones[key] = z
+    Changed()
+    return true
+end
+function BR.DropZoneList(key)
+    local zones = ClassBase().zones
+    if type(zones) ~= "table" or zones[key] == nil then return false end
+    zones[key] = nil
+    if next(zones) == nil then ClassBase().zones = nil end
+    Changed()
+    return true
+end
+-- called on zoning: says so when the list in force changes
+local function ZoneChanged()
+    local before = BR.ZoneInForce()
+    zoneKey, zoneName = ReadZone()
+    local after, label = BR.ZoneInForce()
+    if before == after then return end
+    if after then
+        Print("buffs: using your list for " .. label .. ".")
+    else
+        Print("buffs: back to your own list.")
+    end
     Changed()
 end
 
@@ -1009,6 +1311,7 @@ function BR.SetName(name, on)
     c.whenName[name] = nil
     c.wbName[name] = nil
     c.alwaysName[name] = nil
+    c.roomName[name] = nil
     if on then c.keep[name] = nil end
     Changed()
 end
@@ -1286,7 +1589,9 @@ end
 -- , ; = separate the fields, so they are dropped from names
 local function SafeName(n) return (tostring(n):gsub("[,;=\r\n]", " "):gsub("%s+", " ")) end
 
-function BR.Export()
+-- ticksOnly: the ticks and names alone (what is sent to a raid): no
+-- linked macros, no takeover
+function BR.Export(ticksOnly)
     local c = ClassCfg()
     local parts = { (cls or select(2, UnitClass("player")) or "?") }
     local ids = SortedKeys(c.remove)
@@ -1320,7 +1625,14 @@ function BR.Export()
     for _, n in ipairs(SortedKeys(c.alwaysName)) do if c.names[n] then aname[#aname + 1] = SafeName(n) end end
     if #aid > 0 then parts[#parts + 1] = "alid=" .. table.concat(aid, ",") end
     if #aname > 0 then parts[#parts + 1] = "alname=" .. table.concat(aname, ",") end
-    parts[#parts + 1] = "salv=" .. (c.salv and "1" or "0")
+    -- only near the cap: rmid=  rmname=
+    local rid, rname = {}, {}
+    for _, k in ipairs(SortedKeys(c.room)) do if c.remove[k] then rid[#rid + 1] = tostring(k) end end
+    for _, n in ipairs(SortedKeys(c.roomName)) do if c.names[n] then rname[#rname + 1] = SafeName(n) end end
+    if #rid > 0 then parts[#parts + 1] = "rmid=" .. table.concat(rid, ",") end
+    if #rname > 0 then parts[#parts + 1] = "rmname=" .. table.concat(rname, ",") end
+    if ticksOnly then return HEADER .. table.concat(parts, ";") end
+    parts[#parts + 1] = "salv=" .. (ClassBase().salv and "1" or "0")
     local macros = {}
     for i, v in ipairs(Char().macros) do macros[i] = SafeName(v) end
     parts[#parts + 1] = "macros=" .. table.concat(macros, ",")
@@ -1346,7 +1658,7 @@ function BR.Decode(text)
     local body = text:sub(#HEADER + 1)
     if #body > 20000 then return nil, "the string is far too long to be a buff setup" end
     local d = { remove = {}, names = {}, keep = {}, macros = {}, when = {}, whenName = {}, wb = {}, wbName = {},
-                always = {}, alwaysName = {} }
+                always = {}, alwaysName = {}, room = {}, roomName = {} }
     local first = true
     for field in (body .. ";"):gmatch("([^;]*);") do
         field = field:gsub("^%s+", ""):gsub("%s+$", "")
@@ -1385,6 +1697,10 @@ function BR.Decode(text)
                 for _, x in ipairs(List(v)) do local n = tonumber(x) if n then d.always[n] = true end end
             elseif k == "alname" then
                 for _, x in ipairs(List(v)) do d.alwaysName[x] = true end
+            elseif k == "rmid" then
+                for _, x in ipairs(List(v)) do local n = tonumber(x) if n then d.room[n] = true end end
+            elseif k == "rmname" then
+                for _, x in ipairs(List(v)) do d.roomName[x] = true end
             elseif k == "keep" then d.keep = List(v)
             elseif k == "macros" then d.macros = List(v)
             elseif k == "salv" then d.salv = (v == "1")
@@ -1428,24 +1744,18 @@ function BR.ApplyImport(text, mode)
     local useMacros = mode ~= "ticks" and #d.macros > 0
     if useMacros and InCombatLockdown() then return false, "not in combat - macros cannot change in a fight" end
     local b = Cfg()
-    local c = b.classes[d.class]
-    if type(c) ~= "table" then
-        c = {}
-        b.classes[d.class] = c
+    local base = b.classes[d.class]
+    if type(base) ~= "table" then
+        base = {}
+        b.classes[d.class] = base
     end
-    if mode == "merge" then
-        if type(c.remove) ~= "table" then c.remove = {} end
-        if type(c.names) ~= "table" then c.names = {} end
-        if type(c.keep) ~= "table" then c.keep = {} end
-        if type(c.when) ~= "table" then c.when = {} end
-        if type(c.whenName) ~= "table" then c.whenName = {} end
-        if type(c.wb) ~= "table" then c.wb = {} end
-        if type(c.wbName) ~= "table" then c.wbName = {} end
-        if type(c.always) ~= "table" then c.always = {} end
-        if type(c.alwaysName) ~= "table" then c.alwaysName = {} end
-    else
-        c.remove, c.names, c.keep, c.when, c.whenName, c.wb, c.wbName = {}, {}, {}, {}, {}, {}, {}
-        c.always, c.alwaysName = {}, {}
+    InitList(base)
+    -- this class's ticks go into the list in force (a raid's own, when
+    -- standing in one that has it); another class's into that class's own
+    local c = base
+    if d.class == (cls or select(2, UnitClass("player"))) then c = ClassCfg() end
+    if mode ~= "merge" then
+        for _, part in ipairs(LIST_PARTS) do c[part] = {} end
     end
     -- merge keeps a "when" already chosen here unless the string sets one
     local merge = mode == "merge"
@@ -1454,19 +1764,21 @@ function BR.ApplyImport(text, mode)
         if not merge or d.when[id] ~= nil then c.when[id] = d.when[id] end
         if not merge or d.wb[id] then c.wb[id] = d.wb[id] end
         if not merge or d.always[id] then c.always[id] = d.always[id] end
+        if not merge or d.room[id] then c.room[id] = d.room[id] end
     end
     for _, n in ipairs(d.names) do
         c.names[n] = true
         if not merge or d.whenName[n] ~= nil then c.whenName[n] = d.whenName[n] end
         if not merge or d.wbName[n] then c.wbName[n] = d.wbName[n] end
         if not merge or d.alwaysName[n] then c.alwaysName[n] = d.alwaysName[n] end
+        if not merge or d.roomName[n] then c.roomName[n] = d.roomName[n] end
     end
     for _, n in ipairs(d.keep) do
         c.keep[n] = true
         c.names[n] = nil
     end
-    if d.salv ~= nil then c.salv = d.salv end
-    if c.salv == nil then c.salv = TANK_CLASSES[d.class] or false end
+    if d.salv ~= nil then base.salv = d.salv end
+    if base.salv == nil then base.salv = TANK_CLASSES[d.class] or false end
     b.enabled = true
     local msg = ClassLabel(d.class) .. ": " .. (#d.remove + #d.names) .. " buff(s) set to go"
         .. (#d.keep > 0 and (", " .. table.concat(d.keep, ", ") .. " always kept") or "") .. "."
@@ -1571,8 +1883,10 @@ local function Start()
     local BC = RCB()
     if running or not BC then return end
     running = true
+    startedAt = GetTime()
     cls = select(2, UnitClass("player"))
     race = select(2, UnitRace("player"))
+    zoneKey, zoneName = ReadZone()
     for k in pairs(pending) do pending[k] = nil end
     for k in pairs(lastCancel) do lastCancel[k] = nil end
     for k in pairs(fails) do fails[k] = nil end
@@ -1587,6 +1901,8 @@ local function Start()
     events:RegisterEvent("PLAYER_REGEN_ENABLED")
     events:RegisterEvent("UPDATE_MACROS")
     events:RegisterEvent("UPDATE_SHAPESHIFT_FORM")
+    events:RegisterEvent("PLAYER_ENTERING_WORLD")
+    events:RegisterEvent("ZONE_CHANGED_NEW_AREA")
     Sync()
 end
 
@@ -1601,6 +1917,8 @@ local function Stop()
     end
     events:UnregisterEvent("UPDATE_MACROS")
     events:UnregisterEvent("UPDATE_SHAPESHIFT_FORM")
+    events:UnregisterEvent("PLAYER_ENTERING_WORLD")
+    events:UnregisterEvent("ZONE_CHANGED_NEW_AREA")
     events:UnregisterEvent("PLAYER_REGEN_DISABLED")
     if Shutdown() then
         events:UnregisterEvent("PLAYER_REGEN_ENABLED")
@@ -1619,6 +1937,7 @@ events:SetScript("OnEvent", function(_, event)
             end
             return
         end
+        EndFightHolds()
         Sync()
         -- a fresh read first (Plan runs from it): slots may have moved
         local BC = RCB()
@@ -1629,6 +1948,9 @@ events:SetScript("OnEvent", function(_, event)
         local BC = RCB()
         if BC then BC:Refresh() end
         Sync()
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+        -- into or out of a raid that has a list of its own
+        if running then ZoneChanged() end
     elseif event == "UPDATE_SHAPESHIFT_FORM" then
         -- into or out of a tanking form decides Salvation. The event also
         -- comes for stance-bar bookkeeping with nothing changed, and a
@@ -1690,6 +2012,10 @@ function BR.Refresh()
 end
 QoL.BuffRemoverRefresh = BR.Refresh
 function BR.Running() return running end
+function BR.Counter() return RCB() end
+function BR.Data() return DATA() end
+function BR.Class() return cls or select(2, UnitClass("player")) end
+BR.HEADER = HEADER
 function BR.HasCounter() return RCB() ~= nil end
 
 -- PLAYER_ENTERING_WORLD comes after the apply pass at login, so

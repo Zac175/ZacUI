@@ -28,7 +28,10 @@
 --   ns.Popups.Hold(frame)  something the player opened from a popup (the
 --                          reload question): the queue waits for it too
 --   ns.Popups.Busy()       a popup is up, held or waiting
---   ns.Popups.Say(text)    a login chat line: now, or after the popups
+--   ns.Popups.Say(text, key)  a login chat line: now, or after the popups.
+--                          With a key it is said once per ZacUI version
+--   ns.Popups.Due(key)     true the first time it is asked on this version
+--                          (and the version it was last said on, if any)
 --   ns.Popups.Cancel(key)  drop one that has not shown yet
 --
 -- Nothing is made at load: the one event frame (the wait for the end of a
@@ -234,8 +237,28 @@ end
 function Q.Current() return current and current.key or nil end
 function Q.Waiting(key) return items[key] ~= nil end
 
-function Q.Say(text)
+-- LOGIN LINES, ONCE PER VERSION (2026-12-27, Zac: "only show the login
+-- messages on new versions installed then never again until the next
+-- version"). A line ZacUI would repeat at every login - "loaded", or a part
+-- standing down for another addon - has a key: it is said the first time
+-- it comes up on each ZacUI version, on any character of the account, and
+-- stays out of the chat after that. ZacUIDB.saidOn[key] = version is
+-- account bookkeeping, in no profile. Due() answers and writes it down;
+-- its second answer is the version the line was last said on (nil: never).
+function Q.Due(key)
+    local db = ZacUIDB
+    local v = ns.ZUI and ns.ZUI.VERSION
+    if type(db) ~= "table" or type(key) ~= "string" or not v then return true end
+    if type(db.saidOn) ~= "table" then db.saidOn = {} end
+    local from = db.saidOn[key]
+    if from == v then return false end
+    db.saidOn[key] = v
+    return true, type(from) == "string" and from or nil
+end
+
+function Q.Say(text, key)
     if type(text) ~= "string" then return end
+    if key and not Q.Due(key) then return end
     if Q.Busy() then
         lines[#lines + 1] = text
         return

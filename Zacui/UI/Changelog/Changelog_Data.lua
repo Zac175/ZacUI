@@ -28,6 +28,26 @@ local ADDON_NAME, ns = ...
 
 ns.CHANGELOG = {
     {
+        version = "3.0.37", date = "2026-12-29", title = "Ready for Gargul 9.0.0, a smarter buff remover, and fresh WoW Forever boss timers",
+        titles = { era = "Ready for Gargul 9.0.0 and a smarter buff remover", tbc = "Ready for Gargul 9.0.0",
+            forever = "Ready for Gargul 9.0.0 and fresh boss timers", retail = "Quieter logins" },
+        sections = {
+            { type = "added", items = {
+                { "Buff remover: remove a buff only when you are near the buff cap, keep a list of its own for each raid, start from a ready-made list, keep a buff for now, see who keeps giving you the buffs you remove, and send your list to your group.", feature = "buff_remover" },
+                { "Loot windows: up to three bonus-roll buttons, placed where the loot master put them. Soft reserves the loot master changes in game update as they change, and in a session with hidden reserves you see your own.", feature = "loot" },
+            } },
+            { type = "changed", items = {
+                "The lines ZacUI prints at login show once after an install or an update, not at every login. After an update the line says what is new.",
+                { "Boss timers for the WoW Forever raids are brought up to date, with Umbrinoth added in Barrow Deeps.", only = "forever" },
+            } },
+            { type = "fixed", items = {
+                { "Gargul Master Loot with a master looter on Gargul 9.0.0: you were left out of the session as \"covers different items\".", feature = "loot" },
+                { "Roll-offs: your bonus-roll button was missing from a loot master's second roll-off on.", feature = "loot" },
+                { "Action bars: a chat line at login said the click handler is not the secure one when nothing was wrong.", feature = "bars" },
+            } },
+        },
+    },
+    {
         version = "3.0.36", date = "2026-12-26", title = "A tank check on nameplates, smoother windows, and your hits on WoW Forever",
         titles = { era = "A tank check on nameplates and smoother windows", tbc = "A tank check on nameplates and smoother windows" },
         sections = {

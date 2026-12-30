@@ -170,13 +170,17 @@ local function CleanBids(t)
 end
 
 local function Auction(id, link, minimum, increment, endsAt, top, bids)
+    -- a step of 0 (a loot master on Gargul before 9.0.0 can send one)
+    -- would let a bid take the top spot at the same price: 1, as on 9.0.0
+    increment = tonumber(increment) or 1
+    if increment < EPS then increment = 1 end
     return {
         id = id,
         link = link,
         itemID = LT.ItemID(link),
         icon = LT.Icon(link),
         minimum = tonumber(minimum) or 0,
-        increment = tonumber(increment) or 1,
+        increment = increment,
         endsAt = tonumber(endsAt) or 0,
         top = top,
         bids = CleanBids(bids),

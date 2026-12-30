@@ -244,8 +244,15 @@ local function Paint()
     if d then
         local n = 0
         for _ in pairs(d.byItem) do n = n + 1 end
-        f.srState:SetText(n .. " items reserved" .. (d.id and d.id ~= "" and ("  -  softres.it/raid/" .. d.id) or "")
-            .. (d.hidden and "  -  hidden: shared only when you click Share" or ""))
+        if d.partial then
+            -- a session on Gargul 9.0.0 that hides the reserves until it is locked
+            f.srState:SetText("A hidden session run by " .. LT.Colored(d.host or d.from or "?")
+                .. ": only your own reserves and the hard reserves are known until it is locked.")
+        else
+            f.srState:SetText(n .. " items reserved"
+                .. (d.id and d.id ~= "" and not d.inGame and ("  -  softres.it/raid/" .. d.id) or "")
+                .. (d.hidden and d.importString and "  -  hidden: shared only when you click Share" or ""))
+        end
     else
         f.srState:SetText(W.Hex("gray") .. "None yet.|r")
     end

@@ -26,6 +26,7 @@ local frame
 local function Build()
     local height = 30 + 10 + 38 + 10 + 16 + 10 + 22 + 10 + LINE_H + 6 + LINES * LINE_H + 14
     local f = UI.Window("ZacUILootRoll", WIDTH, height, "Roll-off")
+    f._height, f._extra = height, 0
     local top = f.headerHeight + 10
 
     f.icon = W.ItemIcon(f, 38)
@@ -78,25 +79,41 @@ local function Build()
     return f
 end
 
+-- the roll buttons, four to a row beside Pass (a loot master on Gargul
+-- can hand out six: main spec, off spec and up to three bonus rolls).
+-- Returns how far the rows after the first push the rest down.
+local PER_ROW, BUTTON_W, BUTTON_GAP, ROW_H = 4, 70, 4, 26
 local function Buttons(f, r)
     for _, b in ipairs(f.buttons) do b:Hide() end
-    local prev
     for i, bk in ipairs(r.brackets) do
         local b = f.buttons[i]
         if not b then
-            b = UI.Button(f, "", { width = 70, onClick = function(self) Rolls.Roll(self._zIndex) end })
+            b = UI.Button(f, "", { width = BUTTON_W, onClick = function(self) Rolls.Roll(self._zIndex) end })
             f.buttons[i] = b
         end
         b._zIndex = i
         b:SetLabel(bk.name)
         UI.Tooltip(b, bk.name, "Rolls " .. bk.low .. "-" .. bk.high .. ".")
         b:ClearAllPoints()
-        if prev then b:SetPoint("LEFT", prev, "RIGHT", 4, 0)
-        else b:SetPoint("TOPLEFT", f.clock, "BOTTOMLEFT", 0, -10) end
+        b:SetPoint("TOPLEFT", f.clock, "BOTTOMLEFT", ((i - 1) % PER_ROW) * (BUTTON_W + BUTTON_GAP),
+            -10 - math.floor((i - 1) / PER_ROW) * ROW_H)
         UI.SetEnabled(b, r.running, "The roll-off has ended.")
         b:Show()
-        prev = b
     end
+    return math.max(0, math.ceil(#r.brackets / PER_ROW) - 1) * ROW_H
+end
+
+-- everything under the buttons, moved down by the extra button rows
+local function Below(f, extra)
+    if f._extra == extra then return end
+    f._extra = extra
+    f.sr:ClearAllPoints()
+    f.sr:SetPoint("TOPLEFT", f.clock, "BOTTOMLEFT", 2, -(10 + 22 + 10) - extra)
+    for i, line in ipairs(f.lines) do
+        line:ClearAllPoints()
+        line:SetPoint("TOPLEFT", f.clock, "BOTTOMLEFT", 2, -(10 + 22 + 10 + LINE_H + 6) - (i - 1) * LINE_H - extra)
+    end
+    f:SetHeight(f._height + extra)
 end
 
 local function Paint()
@@ -105,13 +122,15 @@ local function Paint()
     f.icon:SetItem(r.item, r.icon)
     f.name:SetText(r.item)
     f.note:SetText((r.note and (r.note .. "  -  ") or "") .. "run by " .. LT.Colored(r.initiator))
-    Buttons(f, r)
+    Below(f, Buttons(f, r))
     local list, hard
     if LT.SoftRes then list, hard = LT.SoftRes.ForItem(r.itemID) end
     if hard then
         f.sr:SetText(W.Hex("red") .. "Hard-reserved" .. (hard.who ~= "" and (" for " .. hard.who) or "") .. "|r")
     elseif list then
         f.sr:SetText(W.Hex("gold") .. "Soft-reserved by|r " .. LT.SoftRes.Names(list))
+    elseif LT.SoftRes and LT.SoftRes.Hidden() then
+        f.sr:SetText(W.Hex("gray") .. "Soft reserves are hidden until the loot master locks them|r")
     else
         f.sr:SetText(W.Hex("gray") .. "No soft reserves on it|r")
     end

@@ -2693,9 +2693,9 @@ Modules.inventory = function()
                                  "ArkInventory", "Baggins", "OneBag3" }) do
             local ok, res = pcall(isLoaded, other)
             if ok and res then
-                Print("inventory: " .. other .. " is loaded - ZacUI's own bag "
+                ns.Popups.Say("inventory: " .. other .. " is loaded - ZacUI's own bag "
                     .. "stays out of the way. Disable " .. other
-                    .. " (or turn this module off) to pick one.")
+                    .. " (or turn this module off) to pick one.", "inventory." .. other)
                 return
             end
         end

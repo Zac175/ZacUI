@@ -2150,8 +2150,8 @@ Modules.auctionhouse = function()
     if isLoaded then
         local ok, res = pcall(isLoaded, "Auctionator")
         if ok and res then
-            Print("auctionhouse: Auctionator is loaded and does the same job "
-                .. "- ZacUI's auction window stays off. Disable one to pick.")
+            ns.Popups.Say("auctionhouse: Auctionator is loaded and does the same job "
+                .. "- ZacUI's auction window stays off. Disable one to pick.", "auctionhouse.auctionator")
             return
         end
     end

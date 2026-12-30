@@ -63,7 +63,7 @@ Comm.PREFIX = "GargulComm2"
 -- the Gargul release this part's messages were last checked against
 -- (its Comm actions, its minimum version and the content of every
 -- message read or sent here: claude/gargul-wire-facts)
-Comm.BUILT_FOR = "8.1.6"
+Comm.BUILT_FOR = "9.0.0"
 
 -- the actions this part uses (Gargul's numbers)
 local A = {
@@ -71,6 +71,8 @@ local A = {
     requestAppVersion = 7,
     broadcastSoftRes = 3,
     requestSoftResData = 8,
+    broadcastSoftResSession = 50,   -- (9.0.0) a session whose reserves are hidden: its state, our own reserves
+    broadcastSoftResChanges = 52,   -- (9.0.0) the players whose reserves changed since the last list
     startRollOff = 10,
     stopRollOff = 11,
     startGDKPAuction = 17,
@@ -84,7 +86,8 @@ local A = {
     requestRunningGDKPMultiAuctionHash = 31,
     requestRunningGDKPMultiAuctionDetails = 32,
     broadcastAwardMutations = 35,
-    -- Gargul Master Loot (8.1.6: group loot, rolled for everyone who
+    requestRollOffBoostedRanges = 36,   -- the bonus-roll ranges, when a roll-off came without them
+    -- Gargul Master Loot (since 8.1.6: group loot, rolled for everyone who
     -- opted in the way the master looter set it). LT_MasterLoot is the
     -- raider's side of it.
     gmlActivate = 38,
@@ -104,6 +107,7 @@ Comm.A = A
 -- one could not be read
 local KIND = {
     [A.broadcastSoftRes] = "soft-reserve list", [A.requestSoftResData] = "soft-reserve request",
+    [A.broadcastSoftResSession] = "soft-reserve session", [A.broadcastSoftResChanges] = "soft-reserve changes",
     [A.startRollOff] = "roll-off", [A.stopRollOff] = "roll-off",
     [A.startGDKPAuction] = "auction", [A.stopGDKPAuction] = "auction", [A.rescheduleGDKPAuction] = "auction",
     [A.startGDKPMultiAuction] = "multi-auction", [A.bidOnGDKPMultiAuction] = "multi-auction bid",
@@ -125,6 +129,10 @@ local function IsSecs(v) return type(v) == "number" and v == v and v > 0 and v <
 local SHAPES = {
     [A.broadcastSoftRes] = function(c) return type(c) == "string" end,
     [A.requestSoftResData] = function(c) return c == nil or type(c) == "table" end,
+    [A.broadcastSoftResSession] = function(c) return type(c) == "table" and type(c.id) == "string" end,
+    [A.broadcastSoftResChanges] = function(c)
+        return type(c) == "table" and type(c.id) == "string" and type(c.Players) == "table"
+    end,
     [A.startRollOff] = function(c) return type(c) == "table" and IsItem(c.item) and IsSecs(c.time) end,
     [A.startGDKPAuction] = function(c) return type(c) == "table" and IsItem(c.item) and IsSecs(c.duration) end,
     [A.rescheduleGDKPAuction] = function(c) local n = tonumber(c) return n ~= nil and n == n end,

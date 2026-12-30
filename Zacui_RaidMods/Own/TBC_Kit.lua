@@ -220,7 +220,8 @@ function T.Ability(boss, a)
     -- Slam, the next Ground Slam a minute after the Shatter); they are
     -- not counted as the ability going off.
     -- Forever: after = "<another ability of this boss>" in place of a log
-    -- line: that ability going off sets this countdown.
+    -- line: that ability going off sets this countdown (every = n with
+    -- it: from then on this one repeats n seconds apart).
     local restarts, afters = {}, {}
     for _, r in ipairs(a.restart or {}) do
         if r.after then
@@ -360,7 +361,13 @@ function T.Ability(boss, a)
                 if not a.loop then Went(env, nil, offset) end
             elseif afters[k] then
                 local r = afters[k]
-                if r.stop then Stop(env) env.running = true else Schedule(env, r.secs - (offset or 0)) end
+                if r.stop then
+                    Stop(env)
+                    env.running = true
+                else
+                    if r.every then env.every = r.every end
+                    Schedule(env, r.secs - (offset or 0))
+                end
             end
             return false
         end
@@ -1159,7 +1166,9 @@ function T.Build(raidKey, extras)
                 if a.shape and boss.enc then
                     local list = T.shapes[boss.enc]
                     if not list then list = {} T.shapes[boss.enc] = list end
-                    list[#list + 1] = { key = a.key, shape = a.shape, every = a.every, gap = a.gap, window = a.window }
+                    local need = a.shape.after
+                    list[#list + 1] = { key = a.key, shape = a.shape, every = a.every, gap = a.gap, window = a.window,
+                        need = need and Key(boss.key, need[1]) or nil, needTimes = need and need[2] or nil }
                 end
                 if a.call ~= false and (a.call or a.say or a.shape) then
                     local cm, cev = T.FvCall(boss, a)

@@ -281,7 +281,7 @@ Modules.bars = function()
             end
         else
             local line = "Bartender4 is still enabled - ZacUI's action bars are standing down. Disable it to switch."
-            if ns.Popups then ns.Popups.Say(line) else Print(line) end
+            ns.Popups.Say(line, "bars.bartender")
         end
         return
     end

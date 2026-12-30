@@ -6,16 +6,18 @@
 -- stays on group loot, a leader or assistant (the master looter) asks
 -- everyone to opt in, and from then on each raider's addon answers every
 -- group loot roll for them the way the master looter set it, per item
--- quality (item rules first):
+-- quality, or per item where the master looter made a rule for one:
 --   random   everyone with bag space Greeds
 --   self     everyone passes, the master looter Needs and hands it out
 --   assign   everyone waits; the master looter names who Needs, the rest
 --            pass. Items the master looter could not trade on (bind on
---            pickup outside a raid, legendaries, a short list) are always
---            assigned.
+--            pickup outside a raid, legendaries, a short list) are
+--            assigned unless they have an item rule (before Gargul 9.0.0:
+--            always).
 -- This file does that for a raider on ZacUI, message for message what a
--- raider on Gargul 8.1.6 sends and does (facts read from Gargul's
--- behaviour, none of its code; claude/gargul-master-loot-2026-12-12).
+-- raider on Gargul sends and does (facts read from Gargul's behaviour,
+-- none of its code; claude/gargul-master-loot-2026-12-12 and
+-- claude/gargul-900-check-2026-12-29).
 -- Running a session as the master looter is not here: that still takes
 -- Gargul.
 --
@@ -24,11 +26,15 @@
 -- same "coverage" fingerprint (which items the rules reach). So these
 -- messages carry LT.Comm.BUILT_FOR as their version - the release this
 -- file follows - and the fingerprint is worked out here from the same
--- lists that release ships. If a newer Gargul changes either, the answer
--- stays honest: the master looter is shown "outdated" or "covers
--- different items", the player is told to update ZacUI, and nothing is
--- rolled for them. tools/gargul_wirecheck.sh compares these numbers and
--- lists with every new Gargul release.
+-- lists that release ships. Gargul numbers its rules and raises the
+-- number when a rule changes which item gets which answer; the rule
+-- sets followed here are in RULE_SETS, and a session runs on the one the
+-- master looter's Gargul asked with, so a master looter on 8.1.6 - 8.1.9
+-- and one on 9.0.0 both get a raider who answers their way. A number
+-- that is not there stays honest: the master looter is shown "covers
+-- different items" (or "outdated"), the player is told to update ZacUI,
+-- and nothing is rolled for them. tools/gargul/check.sh compares these
+-- numbers and lists with a new Gargul release.
 --
 -- NO WAY OUT WHILE IT RUNS, as on Gargul: a session ends when the master
 -- looter (or the leader) ends it, when the loot method or the master
@@ -49,10 +55,23 @@ local A = Comm.A
 local floor, max, lower, fmod, byte = math.floor, math.max, string.lower, math.fmod, string.byte
 
 -- ============================================================
--- GARGUL 8.1.6's NUMBERS AND LISTS (facts; checked against each new
--- release by tools/gargul_wirecheck.sh)
+-- GARGUL's NUMBERS AND LISTS (facts; checked against each new release
+-- by tools/gargul/check.sh)
 -- ============================================================
-ML.COVERAGE_RULES = 3        -- its number for "which items are covered"
+-- its numbers for "which item gets which answer", and what each means
+-- here. A session keeps the one it was started with (session.cover).
+ML.RULE_SETS = {
+    -- 8.1.6 - 8.1.9: a legendary, or an item the master looter cannot
+    -- trade on, is held whatever its item rule says; a rule is for the
+    -- one item id
+    [3] = {},
+    -- 9.0.0: an item rule is a choice, so it comes first and beats those
+    -- two checks; it also counts for another item of the same name; and
+    -- a session picked up after a /reload ends when the master looter's
+    -- Gargul no longer covers the same items
+    [5] = { ruleFirst = true, byName = true, syncCoverage = true },
+}
+ML.COVERAGE_RULES = 5        -- the newest of them (Gargul 9.0.0)
 ML.HEARTBEAT = 15            -- seconds between "still here" messages
 ML.HOLD_MARGIN = 4           -- a held roll is passed this long before it ends
 ML.UNCONFIRMED = 300         -- opted in but never confirmed: give up after
@@ -114,14 +133,25 @@ local function Sorted(list)
     return table.concat(out, ",")
 end
 
--- which items the rules reach: the same on both ends or no session
-local coverage
-function ML.Coverage()
-    if not coverage then
-        coverage = tostring(ML.Hash(table.concat({ tostring(ML.COVERAGE_RULES), Sorted(ML.TRADABLE),
+-- which items the rules reach, for one of Gargul's rule numbers: the
+-- same on both ends or no session
+local coverage = {}
+function ML.Coverage(rules)
+    rules = rules or ML.COVERAGE_RULES
+    if not coverage[rules] then
+        coverage[rules] = tostring(ML.Hash(table.concat({ tostring(rules), Sorted(ML.TRADABLE),
             Sorted(ML.UNTRADABLE), Sorted(ML.IGNORED_CLASSES) }, ";")))
     end
-    return coverage
+    return coverage[rules]
+end
+-- the rule number a master looter's fingerprint stands for; nil: rules
+-- this file does not follow
+function ML.RulesOf(fingerprint)
+    if type(fingerprint) ~= "string" then return nil end
+    for rules in pairs(ML.RULE_SETS) do
+        if ML.Coverage(rules) == fingerprint then return rules end
+    end
+    return nil
 end
 
 -- only the qualities and answers known here
@@ -157,8 +187,10 @@ end
 -- THE SESSION
 -- ============================================================
 -- { id, ml = "Name-Realm" of the master looter, confirmed, startedAt,
---   passes, actions = { quality key = answer }, rules = { itemID = answer } }
+--   passes, actions = { quality key = answer }, rules = { itemID = answer },
+--   cover = Gargul's rule number the session runs on (RULE_SETS) }
 -- kept in this character's saved variables so a /reload stays opted in.
+-- (a session kept from before 9.0.0 was followed has no cover: it is 3)
 ML.session = nil
 local armed = false
 local resumePending = false
@@ -172,6 +204,7 @@ local reportedTamper
 local beat, unconfirmedTimer, resumeTimer, validateTimer, loadedTimer
 
 function ML.Active() return ML.session ~= nil end
+local function Cover(s) return (s and ML.RULE_SETS[s.cover] and s.cover) or 3 end
 function ML.Armed() return armed end
 
 local function Persist()
@@ -225,8 +258,38 @@ local function LootMethod()
 end
 
 -- ============================================================
--- WHAT HAPPENS TO AN ITEM (Gargul 8.1.6's rules, in its order)
+-- WHAT HAPPENS TO AN ITEM (Gargul's rules, in its order)
 -- ============================================================
+local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+local RequestItem = C_Item and C_Item.RequestLoadItemDataByID
+
+-- the master looter's rule for an item: its own, or (byName) the rule of
+-- the lowest other item id that carries the same name - the same drop
+-- under two ids. A name the game has not loaded yet matches nothing, so
+-- the rules' items are asked for as soon as the rules arrive.
+local function RuleFor(rules, itemID, byName)
+    if not rules then return nil end
+    local rule = rules[itemID]
+    if rule or not byName then return rule end
+    local name = GetInfo(itemID)
+    if not name then return nil end
+    local best
+    for id in pairs(rules) do
+        if id ~= itemID and (not best or id < best) and GetInfo(id) == name then best = id end
+    end
+    return best and rules[best] or nil
+end
+local function LoadRuleNames(rules)
+    if not RequestItem then return end
+    for id in pairs(rules) do
+        if not GetInfo(id) then RequestItem(id) end
+    end
+end
+local function SetRules(s, rules)
+    s.rules = ML.CleanRules(rules)
+    if ML.RULE_SETS[Cover(s)].byName then LoadRuleNames(s.rules) end
+end
+
 -- can the master looter trade it on?  recipes are judged as under master
 -- loot (bind on pickup or not), everything else as under group loot
 local function Tradable(d, itemID, recipe)
@@ -259,10 +322,14 @@ function ML.ItemAction(d, itemID)
     local threshold = GetLootThreshold and tonumber(GetLootThreshold())
     if threshold and d.quality < threshold then return nil end
     if Excluded(d, itemID) then return nil end
+    local set = ML.RULE_SETS[Cover(s)]
     local recipe = d.class == CLASS_RECIPE
-    if d.quality >= LEGENDARY or not Tradable(d, itemID, recipe) then return ASSIGN end
-    local rule = s.rules and s.rules[itemID]
+    -- the master looter cannot trade it on: the winner has to win the roll
+    local byHand = d.quality >= LEGENDARY or not Tradable(d, itemID, recipe)
+    if byHand and not set.ruleFirst then return ASSIGN end
+    local rule = RuleFor(s.rules, itemID, set.byName)
     if rule then return rule end
+    if byHand then return ASSIGN end
     local actions = s.actions or {}
     if recipe then return actions.recipe or ASSIGN end
     return actions[ML.QUALITY_KEY[d.quality]] or SELF
@@ -282,7 +349,6 @@ function ML.ActionsPrint()
     return tostring(ML.Hash(table.concat(parts, ",")))
 end
 
-local GetInfo = (C_Item and C_Item.GetItemInfo) or GetItemInfo
 -- the item's quality, class and binding, once the game knows the item
 local function Details(link, fn)
     LT.Hydrate(link, function(full)
@@ -329,11 +395,16 @@ local function Say(action, content, extra)
     return true
 end
 
+-- the fingerprint goes back in the rule number the session runs on, or
+-- the one the request was made with; rules not followed here get the
+-- newest, which the master looter's Gargul shows as "covers different items"
 local function Answer(msg, sessionID, state, extra)
     local content = extra or {}
     content.sessionID = sessionID
     content.state = state
-    content.coverage = ML.Coverage()
+    local s = ML.session
+    content.coverage = ML.Coverage((s and s.id == sessionID and Cover(s))
+        or ML.RulesOf(type(msg.content) == "table" and msg.content.coverage or nil))
     if state == "accepted" and ML.session then content.actionsFingerprint = ML.ActionsPrint() end
     Comm.Respond(msg, content, true)
 end
@@ -595,11 +666,16 @@ local function RequestSync()
         local c = reply.content
         if type(c) ~= "table" or c.sessionID ~= id or not ML.session or ML.session.id ~= id then return end
         if not Same(reply.sender, ML.session.ml) then return end
+        local cover = Cover(ML.session)
         if c.active == false then
             Finish("the master looter ended it while you were away")
+        elseif c.active == true and (ML.RULE_SETS[cover].syncCoverage or c.coverage ~= nil)
+            and c.coverage ~= ML.Coverage(cover) then
+            -- one of the two updated in the meantime: the same check as at the opt-in
+            Finish("the master looter's Gargul now covers different items than when you opted in")
         elseif c.active == true and c.actions ~= nil then
             ML.session.actions = ML.CleanActions(c.actions)
-            ML.session.rules = ML.CleanRules(c.itemRules)
+            SetRules(ML.session, c.itemRules)
             Persist()
         end
     end })
@@ -676,8 +752,9 @@ local function Accept(msg)
         startedAt = GetServerTime and GetServerTime() or 0,
         passes = 0,
         actions = ML.CleanActions(c.actions),
-        rules = ML.CleanRules(c.itemRules),
+        cover = ML.RulesOf(c.coverage),
     }
+    SetRules(ML.session, c.itemRules)
     Persist()
     Arm()
     Answer(msg, c.sessionID, "accepted")
@@ -704,9 +781,11 @@ Comm.On(A.gmlOptInRequest, function(msg)
     -- already in this session: confirm (the rules may have changed)
     if s and s.id == c.sessionID then
         if FromMasterLooter(msg) then
+            -- (the master looter updated Gargul and came back to the session)
+            s.cover = ML.RulesOf(c.coverage) or s.cover
             s.actions = ML.CleanActions(c.actions)
             -- (after the master looter's reload the item rules come on their own)
-            if c.itemRules ~= nil then s.rules = ML.CleanRules(c.itemRules) end
+            if c.itemRules ~= nil then SetRules(s, c.itemRules) end
             Persist()
         end
         return Answer(msg, c.sessionID, "accepted")
@@ -737,7 +816,7 @@ Comm.On(A.gmlOptInRequest, function(msg)
         return
     end
     -- rules that reach different items: passing would not match
-    if c.coverage ~= ML.Coverage() then
+    if not ML.RulesOf(c.coverage) then
         Answer(msg, c.sessionID, "mismatch")
         if not refused[c.sessionID] then
             refused[c.sessionID] = true
@@ -797,7 +876,7 @@ Comm.On(A.gmlActions, function(msg)
     local s = ML.session
     if msg.isSelf or not s or s.id ~= msg.content.sessionID or not FromMasterLooter(msg) then return end
     s.actions = ML.CleanActions(msg.content.actions)
-    s.rules = ML.CleanRules(msg.content.itemRules)
+    SetRules(s, msg.content.itemRules)
     Persist()
 end)
 
@@ -830,7 +909,7 @@ function ML.Start()
     local saved = LT.Char().gml
     if type(saved) == "table" and saved.active and type(saved.id) == "string" and type(saved.ml) == "string" then
         saved.actions = ML.CleanActions(saved.actions)
-        saved.rules = ML.CleanRules(saved.rules)
+        SetRules(saved, saved.rules)
         ML.session = saved
         -- the group is not known yet right after a login: checking now
         -- could end a session that is perfectly fine
@@ -894,7 +973,8 @@ function ML.Status()
         local a = (s.actions or {})[key] or (key == "recipe" and ASSIGN or SELF)
         lines[#lines + 1] = "  " .. KEY_WORDS[key] .. ": " .. ACTION_WORDS[a]
     end
-    lines[#lines + 1] = "  Legendaries and items the master looter could not trade on: held until they pick."
+    lines[#lines + 1] = "  Legendaries and items the master looter could not trade on: held until they pick"
+        .. (ML.RULE_SETS[Cover(s)].ruleFirst and ", unless they have a rule of their own." or ".")
     if n > 0 then lines[#lines + 1] = "  " .. n .. " item" .. (n == 1 and " has" or "s have") .. " a rule of their own." end
     lines[#lines + 1] = "  Passed for you so far: " .. (tonumber(s.passes) or 0) .. ". It ends when they stop it or you "
         .. "leave the group."

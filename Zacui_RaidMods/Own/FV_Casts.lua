@@ -10,7 +10,14 @@
 --
 --   shape = { cast = { lo, hi } }   its cast bar runs lo..hi seconds (hi
 --                                   left out: lo or longer); len = the
---                                   cast's stated length, for its bar
+--                                   cast's stated length, for its bar;
+--                                   aimed = true: the cast is at someone
+--                                   (it has a spell target), false: it is
+--                                   at nobody - whether a cast has a
+--                                   target is open, who it is is not asked
+--   shape.max = n                   it comes at most n times a fight
+--   shape.after = { "Ability", n }  it only comes once that ability of the
+--                                   same boss has been seen n times
 --   shape = { channel = secs }      a channel (true when its length is not known)
 --   shape = { yell = true }         the boss yells when it comes
 --   shape = { plates = true }       new enemies appear when it comes
@@ -36,6 +43,7 @@ if not (T and T.fv) then return end
 
 local GetTime, pairs, ipairs, type, next, strbyte = GetTime, pairs, ipairs, type, next, string.byte
 local UnitCanAttack, UnitLevel, UnitCastingInfo = UnitCanAttack, UnitLevel, UnitCastingInfo
+local UnitSpellTargetName = UnitSpellTargetName
 local Hidden = issecretvalue or function() return false end
 
 local F = {}
@@ -47,6 +55,7 @@ local YELL_WINDOW, PLATE_WINDOW = 4, 6
 
 local shapes              -- the running encounter's abilities, or nil
 local due, last = {}, {}  -- [key] = when its countdown ends / when it was last seen
+local times = {}          -- [key] = how often it was seen this fight
 local group               -- the cast being watched: { start, ids = { [castBarID] = unit }, key, timers = {} }
 local frame = CreateFrame("Frame")
 
@@ -68,6 +77,9 @@ local function MinGap(a)
     return a.gap or (a.every and a.every * 0.6) or 5
 end
 local function Ready(a, now)
+    local sh = a.shape
+    if sh.max and (times[a.key] or 0) >= sh.max then return false end
+    if a.need and (times[a.need] or 0) < a.needTimes then return false end
     local l = last[a.key]
     return l == nil or now - l >= MinGap(a)
 end
@@ -89,6 +101,7 @@ end
 local function Seen(a, began, left)
     local now = GetTime()
     last[a.key] = began
+    times[a.key] = (times[a.key] or 0) + 1
     local elapsed = now - began
     RM.Fire("WA_FV_SEEN", a.key, elapsed, left)
     RM.Fire("WA_FV_WENT", a.key, elapsed)
@@ -109,15 +122,26 @@ local function StillCasting(g)
     return false
 end
 
--- the shapes a cast of this length (so far) can still be
-local function Fits(now, elapsed, done)
+-- is this unit's cast at someone? true / false, nil where the client
+-- cannot say (a hidden name is still a name)
+local function Aimed(unit)
+    if not UnitSpellTargetName then return nil end
+    local who = UnitSpellTargetName(unit)
+    if Hidden(who) then return true end
+    return who ~= nil
+end
+
+-- the shapes a cast of this length (so far) can still be; aimed: whether
+-- the cast is at someone (nil: not known, every shape stays possible)
+local function Fits(now, elapsed, done, aimed)
     local out = {}
     local began = now - elapsed
     for i = 1, #shapes do
         local a = shapes[i]
         local c = a.shape.cast
         local o = c and a.window and Off(a, began)
-        if c and Ready(a, now) and not (o and o > a.window) then
+        local wrongAim = aimed ~= nil and a.shape.aimed ~= nil and a.shape.aimed ~= aimed
+        if c and not wrongAim and Ready(a, now) and not (o and o > a.window) then
             local lo, hi = c[1], c[2]
             if done then
                 if elapsed >= lo and (hi == nil or elapsed < hi) then out[#out + 1] = a end
@@ -135,7 +159,7 @@ local function Look(g)
     if not StillCasting(g) then return end
     local now = GetTime()
     local elapsed = now - g.start
-    local fits = Fits(now, elapsed, false)
+    local fits = Fits(now, elapsed, false, g.aimed)
     local sure
     for i = 1, #fits do
         local a = fits[i]
@@ -162,7 +186,7 @@ local function CastStart(unit, castBarID)
         return
     end
     if group then CancelLooks(group) end
-    local g = { start = now, ids = { [castBarID] = unit }, timers = {} }
+    local g = { start = now, ids = { [castBarID] = unit }, timers = {}, aimed = Aimed(unit) }
     group = g
     -- a look just past each shape's start (the shortest is known only at its end)
     local asked = {}
@@ -183,7 +207,7 @@ local function CastDone(castBarID)
     group = nil
     if g.key then return end                 -- known already, while it ran
     local elapsed = now - g.start
-    local fits = Fits(now, elapsed, true)
+    local fits = Fits(now, elapsed, true, g.aimed)
     if #fits == 0 then return end
     Seen(#fits == 1 and fits[1] or Nearest(fits, g.start), g.start, nil)
 end
@@ -265,6 +289,7 @@ local function Stop(keepDue)
     if group then CancelLooks(group) end
     group, shapes = nil, nil
     wipe(last)
+    wipe(times)
     if not keepDue then wipe(due) end
     Listen(false)
 end

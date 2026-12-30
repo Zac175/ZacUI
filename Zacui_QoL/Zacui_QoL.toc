@@ -2,7 +2,7 @@
 ## Title: ZacUI |cff33ff99QoL|r
 ## Notes: ZacUI quality of life: automation, mutes, raid performance mode. Replaces Leatrix Plus.
 ## Author: Zac
-## Version: 3.0.36
+## Version: 3.0.37
 ## IconTexture: Interface\AddOns\ZacUI\Media\addonIcon
 ## X-Category: Interface Enhancements
 ## Dependencies: Zacui
@@ -21,6 +21,7 @@ Automation\QoL_Automation.lua
 Raid\QoL_RaidPerf.lua
 Raid\QoL_BossFX.lua
 Raid\QoL_BuffRemover.lua
+Raid\QoL_BuffRemoverMore.lua
 Automation\QoL_MacroCleanup.lua
 # The macro cleaner's window (2026-11-20): every macro with a tick, /zui macros.
 Automation\QoL_MacroWindow.lua

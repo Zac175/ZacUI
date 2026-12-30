@@ -1650,7 +1650,7 @@ Modules.meter = function()
             .. "down. Disable or delete Details to switch over - your "
             .. "windows, skin and threat setup are already ported.")
         -- after the login popups (Core_Popups), not under them
-        if ns.Popups then ns.Popups.Say(line) else Print(line) end
+        ns.Popups.Say(line, "meter.details")
         return
     end
     Meter.enabled = true

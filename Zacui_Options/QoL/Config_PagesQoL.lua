@@ -276,7 +276,7 @@ local function BuffsTab(L, QoL)
     -- Horde character on Classic Era - 2026-11-14)
     local salvHere = not ns.SalvationHere or ns.SalvationHere()
     if salvHere and (cls == "WARRIOR" or cls == "DRUID" or cls == "PALADIN") then
-        BindCheck(L, c, "salv", "Drop Blessing of Salvation while tanking",
+        BindCheck(L, BR.ClassBase(), "salv", "Drop Blessing of Salvation while tanking",
             "Defensive Stance, bear form or Righteous Fury. Neither pausing nor "
             .. "\"Only while world buffs are out\" stops this.")
     end
@@ -298,10 +298,148 @@ local function BuffsTab(L, QoL)
     elseif BR.Held and BR.Held() then
         L:Desc("Standing by: no world buff on you, so of the " .. n .. " buff(s) ticked for your class "
             .. "only the ones marked \"even with no WBs\" go"
-            .. (salvHere and (cls == "WARRIOR" or cls == "DRUID" or cls == "PALADIN") and c.salv
+            .. (salvHere and (cls == "WARRIOR" or cls == "DRUID" or cls == "PALADIN") and BR.ClassBase().salv
                 and " (and Salvation while tanking)." or "."))
     else
-        L:Desc(n .. " buff(s) ticked for your class. Ticks are per class, so each class keeps its own list.")
+        local _, raidLabel = BR.ZoneInForce()
+        L:Desc(n .. " buff(s) ticked " .. (raidLabel and ("in your list for " .. raidLabel .. ".")
+            or "for your class. Ticks are per class, so each class keeps its own list."))
+    end
+    L:EndCard()
+
+    -- ============================================================
+    -- starter lists, and a list of its own for a raid
+    L:Card("Lists")
+    do
+        local hereKey, hereName = BR.ZoneHere()
+        local forceKey, forceLabel = BR.ZoneInForce()
+        if forceKey then
+            L:Desc("You are editing your list for |cffffd200" .. forceLabel .. "|r: it is the one in force while you stand "
+                .. "in that raid. Everywhere else your own list is.")
+        elseif hereKey then
+            L:Desc("You are in " .. (hereName or "a raid") .. " on your own list. A raid can have a list of its own, "
+                .. "for buffs you want kept in one raid and gone in another.")
+            L:Row(UI.Button(L.current, "Make a list for " .. (hereName or "this raid"), { width = 240,
+                onClick = function()
+                    BR.MakeZoneList(hereKey, hereName)
+                    RefreshPage()
+                end }), 30)
+            L:Desc("It starts as a copy of your own list. To change it, open this page while you are in the raid.")
+        else
+            L:Desc("A raid can have a list of its own, for buffs you want kept in one raid and gone in another. "
+                .. "Open this page inside the raid to make one; it is edited there too.")
+        end
+        for _, z in ipairs(BR.ZoneLists()) do
+            local row = UI.Holder(L.current)
+            row:SetSize(460, 24)
+            local t = UI.Font(row, F.LABEL, { text = z.label .. "  |cff8a90a0" .. z.n .. " ticked|r" })
+            t:SetPoint("LEFT", row, "LEFT", 0, 0)
+            local asking = cfg.buffZoneDrop == z.key
+            local del = UI.Button(row, asking and "Really delete" or "Delete", { width = 110, onClick = function()
+                if cfg.buffZoneDrop == z.key then
+                    cfg.buffZoneDrop = nil
+                    BR.DropZoneList(z.key)
+                else
+                    cfg.buffZoneDrop = z.key
+                end
+                RefreshPage()
+            end })
+            del:SetPoint("LEFT", row, "LEFT", 300, 0)
+            L:Row(row, 28)
+        end
+        local presets = BR.Presets and BR.Presets() or {}
+        if #presets > 0 then
+            L:Desc("|cffffd200Starter lists.|r Each adds its ticks to what is ticked already; nothing is unticked and no macro changes.")
+            for _, p in ipairs(presets) do
+                L:Row(UI.Button(L.current, "Add: " .. p.label, { width = 200, onClick = function()
+                    local ok, msg = BR.ApplyPreset(p.id)
+                    Print("buffs: " .. tostring(msg))
+                    RefreshPage()
+                end }), 30)
+                L:Desc(p.desc)
+            end
+        end
+    end
+    L:EndCard()
+
+    -- ============================================================
+    L:Card("Only near the cap")
+    do
+        local on = UI.Checkbox(L.current, "Let me mark buffs that only go when the room is needed", b.roomOn == true,
+            function(v)
+                b.roomOn = v and true or false
+                Refresh()
+                RefreshPage()
+            end)
+        L:Row(on, 17)
+        L:Desc("A tick marked \"near cap\" stays on you until your buff slots fill up to the number below. Then they go one at "
+            .. "a time, the one with the least time left first, until you are back under it. For buffs that do no harm, "
+            .. "like a heal over time. In a fight it is decided as the fight starts, two slots early.")
+        if b.roomOn == true then
+            if b.roomAt == nil then b.roomAt = BR.RoomAt() end
+            BindSlider(L, b, "roomAt", "Make room at this many slots in use", { min = 16, max = 31, step = 1 })
+            local st = BR.Counter and BR.Counter() and BR.Counter():Current()
+            if st and st.used then L:Desc(st.used .. " slots in use right now, hidden ones counted.") end
+        end
+    end
+    L:EndCard()
+
+    -- ============================================================
+    L:Card("Keep for now")
+    do
+        L:Desc("Hold one ticked buff back for a fight or for ten minutes, without unticking it. It goes back to being "
+            .. "removed by itself.")
+        local picks = {}
+        for key in pairs(c.remove) do
+            local e = D.BY_ID[key]
+            local label = e and e.name or (b.seen[key] and b.seen[key].n) or tostring(key)
+            picks[#picks + 1] = { text = label, value = "k" .. tostring(key), what = key }
+        end
+        for nm in pairs(c.names) do picks[#picks + 1] = { text = nm, value = "n" .. nm, what = nm } end
+        table.sort(picks, function(x, y) return x.text < y.text end)
+        local function Picked()
+            for _, it in ipairs(picks) do if it.value == cfg.buffHoldPick then return it end end
+            return nil
+        end
+        if #picks == 0 then
+            L:Desc("Nothing is ticked yet.")
+        else
+            local row = UI.Holder(L.current)
+            row:SetSize(460, 24)
+            local dd = UI.Dropdown(row, { width = 200,
+                items = function() return picks end,
+                selected = function() local it = Picked() return it and it.text or "Pick a ticked buff" end,
+                selectedValue = function() return cfg.buffHoldPick end,
+                onSelect = function(v) cfg.buffHoldPick = v end,
+            })
+            dd:SetPoint("LEFT", row, "LEFT", 0, 0)
+            local fight = UI.Button(row, "This fight", { width = 90, onClick = function()
+                local it = Picked()
+                if it then BR.Hold(it.what, "fight") RefreshPage() end
+            end })
+            fight:SetPoint("LEFT", dd, "RIGHT", 6, 0)
+            local ten = UI.Button(row, "10 minutes", { width = 90, onClick = function()
+                local it = Picked()
+                if it then BR.Hold(it.what, 600) RefreshPage() end
+            end })
+            ten:SetPoint("LEFT", fight, "RIGHT", 6, 0)
+            L:Row(row, 30)
+        end
+        for _, h in ipairs(BR.Holds()) do
+            local e = type(h.what) == "number" and D.BY_ID[h.what] or nil
+            local label = e and e.name or (type(h.what) == "number" and b.seen[h.what] and b.seen[h.what].n) or tostring(h.what)
+            local left = h.left == "fight" and "this fight" or (math.ceil(h.left / 60) .. " min left")
+            local row = UI.Holder(L.current)
+            row:SetSize(460, 24)
+            local go = UI.Button(row, "Let it go", { width = 90, onClick = function()
+                BR.Unhold(h.what)
+                RefreshPage()
+            end })
+            go:SetPoint("LEFT", row, "LEFT", 0, 0)
+            local t = UI.Font(row, F.LABEL, { text = label .. "  |cff8a90a0kept, " .. left .. "|r" })
+            t:SetPoint("LEFT", go, "RIGHT", 8, 0)
+            L:Row(row, 28)
+        end
     end
     L:EndCard()
 
@@ -527,35 +665,54 @@ local function BuffsTab(L, QoL)
         wb:SetShown(ticked)
         return wb
     end
+    -- "near cap" beside a tick, while that rule is switched on
+    local roomOn = b.roomOn == true
+    local function RoomTick(after, get, set, ticked)
+        if not roomOn then return nil end
+        local rm = UI.Checkbox(L.current, "near cap", get(), function(v) set(v) end,
+            { tooltip = "Only goes when your buff slots fill up to the number set under \"Only near the cap\". "
+                .. "Untick it and the buff goes whenever it is on you." })
+        rm:SetPoint("LEFT", after, "RIGHT", 8, 0)
+        rm:SetShown(ticked)
+        return rm
+    end
+    -- a ticked buff whose name another buff shares says so on its row
+    local CLASH = "  |cffffcc00(shared name)|r"
     local function Tick(key, label)
-        local dd, wb
-        local cb = UI.Checkbox(L.current, WithIcon(KeyIcon(key), label), c.remove[key] == true,
+        local dd, wb, rm
+        local clash = c.remove[key] == true and BR.ClashOfKey and BR.ClashOfKey(key) or nil
+        local cb = UI.Checkbox(L.current, WithIcon(KeyIcon(key), label .. (clash and CLASH or "")), c.remove[key] == true,
             function(v)
                 BR.SetRemove(key, v)
                 if dd then dd:SetShown(v and true or false) if v then dd:SetText(WhenText("both")) end end
                 if wb then wb:SetShown(v and true or false) if v then wb:SetChecked(false) end end
-            end)
+                if rm then rm:SetShown(v and true or false) if v then rm:SetChecked(false) end end
+            end, clash and { tooltip = clash } or nil)
         L:Row(cb, 24)
         dd = WhenPicker(cb, function() return BR.Phase(key) end,
             function(v) BR.SetPhase(key, v) end, c.remove[key] == true)
         wb = WbTick(dd, function() return BR.Wb(key) end,
             function(v) BR.SetWb(key, v) end, c.remove[key] == true,
             function() return BR.Always(key) end, function(v) BR.SetAlways(key, v) end)
+        rm = RoomTick(wb, function() return BR.Room(key) end, function(v) BR.SetRoom(key, v) end, c.remove[key] == true)
     end
     local function NameTick(name, label)
-        local dd, wb
-        local cb = UI.Checkbox(L.current, WithIcon(NameIcon(name), label or name), c.names[name] == true,
+        local dd, wb, rm
+        local clash = c.names[name] == true and BR.ClashOfName and BR.ClashOfName(name) or nil
+        local cb = UI.Checkbox(L.current, WithIcon(NameIcon(name), (label or name) .. (clash and CLASH or "")), c.names[name] == true,
             function(v)
                 BR.SetName(name, v)
                 if dd then dd:SetShown(v and true or false) if v then dd:SetText(WhenText("both")) end end
                 if wb then wb:SetShown(v and true or false) if v then wb:SetChecked(false) end end
-            end)
+                if rm then rm:SetShown(v and true or false) if v then rm:SetChecked(false) end end
+            end, clash and { tooltip = clash } or nil)
         L:Row(cb, 24)
         dd = WhenPicker(cb, function() return BR.PhaseName(name) end,
             function(v) BR.SetPhaseName(name, v) end, c.names[name] == true)
         wb = WbTick(dd, function() return BR.WbName(name) end,
             function(v) BR.SetWbName(name, v) end, c.names[name] == true,
             function() return BR.AlwaysName(name) end, function(v) BR.SetAlwaysName(name, v) end)
+        rm = RoomTick(wb, function() return BR.RoomName(name) end, function(v) BR.SetRoomName(name, v) end, c.names[name] == true)
     end
     local function EntryLabel(e)
         local label = e.name
@@ -702,6 +859,70 @@ local function BuffsTab(L, QoL)
     end })
     keepB:SetPoint("LEFT", goB, "RIGHT", 6, 0)
     L:Row(row, 30)
+    L:EndCard()
+
+    -- ============================================================
+    L:Card("Who keeps buffing you")
+    do
+        local rows = BR.Report()
+        L:Desc("Every time a buff you have ticked lands on you from someone else it is counted here, with who cast it: "
+            .. "who to ask to stop. Kept for this character until you clear it.")
+        if #rows == 0 then
+            L:Desc("Nothing counted yet.")
+        else
+            for i = 1, math.min(#rows, 10) do
+                local r = rows[i]
+                local who = {}
+                for j = 1, math.min(#r.by, 3) do who[j] = r.by[j].who .. " " .. r.by[j].n end
+                L:Desc("|cffffffff" .. r.name .. "|r  x" .. r.n .. (#who > 0 and ("  |cff8a90a0" .. table.concat(who, ", ") .. "|r") or ""))
+            end
+            local row = UI.Holder(L.current)
+            row:SetSize(460, 24)
+            local pr = UI.Button(row, "Print in chat", { width = 110, onClick = function() BR.ReportPrint(10) end })
+            pr:SetPoint("LEFT", row, "LEFT", 0, 0)
+            local cl = UI.Button(row, "Clear", { width = 80, onClick = function() BR.ReportClear() RefreshPage() end })
+            cl:SetPoint("LEFT", pr, "RIGHT", 6, 0)
+            L:Row(row, 30)
+        end
+    end
+    L:EndCard()
+
+    -- ============================================================
+    L:Card("Share with your group")
+    do
+        L:Desc("Sends this list's ticks (never your macros) to everyone in your raid or party who has the buff remover. "
+            .. "Nothing changes for them until they add it on this page, and only players of your class keep it.")
+        L:Row(UI.Button(L.current, "Send my list to the group", { width = 220, onClick = function()
+            local ok, msg = BR.SendList()
+            Print("buffs: " .. tostring(msg))
+        end }), 30)
+        local inbox = BR.Inbox and BR.Inbox() or {}
+        for _, it in ipairs(inbox) do
+            local row = UI.Holder(L.current)
+            row:SetSize(460, 24)
+            local add = UI.Button(row, "Add", { width = 60, onClick = function()
+                local ok, msg = BR.InboxApply(it.from, "merge")
+                Print("buffs: " .. tostring(msg))
+                RefreshPage()
+            end })
+            add:SetPoint("LEFT", row, "LEFT", 0, 0)
+            local swap = UI.Button(row, "Replace mine", { width = 100, onClick = function()
+                local ok, msg = BR.InboxApply(it.from, "ticks")
+                Print("buffs: " .. tostring(msg))
+                RefreshPage()
+            end })
+            swap:SetPoint("LEFT", add, "RIGHT", 6, 0)
+            local no = UI.Button(row, "Dismiss", { width = 80, onClick = function()
+                BR.InboxDrop(it.from)
+                RefreshPage()
+            end })
+            no:SetPoint("LEFT", swap, "RIGHT", 6, 0)
+            local t = UI.Font(row, F.LABEL, { text = "from " .. it.from .. ": " .. it.n .. " buffs" })
+            t:SetPoint("LEFT", no, "RIGHT", 8, 0)
+            L:Row(row, 28)
+        end
+        if #inbox == 0 then L:Desc("No list is waiting.") end
+    end
     L:EndCard()
 
     -- ============================================================
